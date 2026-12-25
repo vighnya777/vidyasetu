@@ -63,6 +63,27 @@
     </div>
   </div>
 
+  <!-- Latest Published Result (Auto-Synced from Admin Panel) -->
+  {% if report_cards %}
+  {% set latest_rc = report_cards[0] %}
+  <div class="vs-card p-5 sm:p-6 border-emerald-200 bg-gradient-to-r from-emerald-50/70 to-white">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-[#0D3B26] text-amber-300 flex items-center justify-center shrink-0">{{ ui_icon('exams', 20) }}</div>
+        <div>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Latest Published Result • Auto-Synced</span>
+          <h3 class="text-base font-extrabold text-[#0D3B26]">{{ latest_rc.exam.name }} — {{ latest_rc.percentage }}% ({{ latest_rc.overall_grade }})</h3>
+          <p class="text-xs text-gray-600 mt-0.5">Status: <strong>{{ latest_rc.result_status }}</strong> • Class Rank #{{ latest_rc.class_rank or '—' }}</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" data-st-jump="results" class="px-4 py-2 rounded-xl border border-emerald-300 bg-white text-xs font-bold text-[#0D3B26] hover:bg-emerald-50">View Full Marksheet</button>
+        <a href="{{ url_for('public.download_result_pdf', rc_id=latest_rc.id) }}" class="vs-btn-primary px-4 py-2 text-xs font-bold rounded-xl">Download PDF ↓</a>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   <!-- Scheduled Online MCQ Exams (Only when teacher/admin schedules) -->
   {% if quizzes %}
   <div class="vs-card p-6 space-y-4 border-emerald-200">
@@ -242,19 +263,60 @@
 
 <!-- TAB 5: PUBLISHED RESULTS -->
 <div data-st-panel="results" class="hidden space-y-4">
-  <div class="vs-card p-6 space-y-3">
-    {% for rc in report_cards %}
-      <div class="flex justify-between items-center p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+  {% for rc in report_cards %}
+    {% set rmarks = report_marks.get(rc.id, []) if report_marks is defined else [] %}
+    <div class="vs-card p-5 sm:p-6 space-y-4">
+      <div class="flex flex-wrap justify-between items-center gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
         <div>
-          <div class="font-bold text-sm text-[#0D3B26]">{{ rc.exam.name }}</div>
-          <div class="text-emerald-800 mt-0.5">Score: {{ rc.percentage }}% • Status: <strong>{{ rc.result_status }}</strong></div>
+          <div class="font-extrabold text-base text-[#0D3B26]">{{ rc.exam.name }}</div>
+          <div class="text-xs text-emerald-800 mt-0.5">
+            Published {{ rc.exam.published_at.strftime('%d %b %Y') if rc.exam.published_at else 'Recently' }} • Class Rank #{{ rc.class_rank or '—' }} • Grade {{ rc.overall_grade }}
+          </div>
         </div>
-        <a href="{{ url_for('public.download_result_pdf', rc_id=rc.id) }}" class="vs-btn-primary px-4 py-2 text-xs">Download PDF ↓</a>
+        <div class="flex items-center gap-2">
+          <span class="px-3 py-1 rounded-full text-xs font-bold {{ 'bg-emerald-600 text-white' if rc.result_status == 'PASS' else 'bg-red-600 text-white' }}">
+            {{ rc.result_status }} • {{ rc.percentage }}%
+          </span>
+          <a href="{{ url_for('public.download_result_pdf', rc_id=rc.id) }}" class="vs-btn-primary px-4 py-2 text-xs font-bold rounded-xl">Download PDF ↓</a>
+        </div>
       </div>
-    {% else %}
-      <p class="text-xs text-gray-500 py-4 text-center">Published report cards will appear here once exams are graded.</p>
-    {% endfor %}
-  </div>
+      {% if rmarks %}
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm border-collapse">
+            <thead>
+              <tr class="bg-[#0D3B26] text-white text-left text-xs">
+                <th class="p-3 rounded-tl-xl">Subject</th>
+                <th class="p-3">Max</th>
+                <th class="p-3">Obtained</th>
+                <th class="p-3 rounded-tr-xl">Grade</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for m in rmarks %}
+                <tr class="border-b border-gray-100">
+                  <td class="p-3 font-medium text-gray-900">{{ m.subject.name if m.subject else 'Subject' }}</td>
+                  <td class="p-3 text-gray-600">{{ "%.0f"|format(m.max_marks) }}</td>
+                  <td class="p-3 font-bold text-[#0D3B26]">{{ "%.0f"|format(m.marks_obtained) }}</td>
+                  <td class="p-3">{{ m.grade }}</td>
+                </tr>
+              {% endfor %}
+              <tr class="bg-[#F7F6F2] font-bold">
+                <td class="p-3 text-[#0D3B26]">TOTAL</td>
+                <td class="p-3">{{ "%.0f"|format(rc.total_max) }}</td>
+                <td class="p-3 text-[#0D3B26]">{{ "%.0f"|format(rc.total_obtained) }}</td>
+                <td class="p-3">{{ rc.overall_grade }} ({{ rc.percentage }}%)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="vs-card p-6 text-center space-y-1.5">
+      <div class="text-sm font-bold text-[#0D3B26]">No Published Results Yet</div>
+      <p class="text-xs text-gray-500">As soon as the Admin Panel publishes your exam results, your full marksheet and Report Card PDF will appear here automatically.</p>
+    </div>
+  {% endfor %}
 </div>
 
 <!-- TAB 6: CLASS TIMETABLE -->

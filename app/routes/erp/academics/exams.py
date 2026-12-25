@@ -4,7 +4,7 @@ from flask_login import current_user
 from app.core.runtime.extensions import db
 from app.models import AttendanceStudent, Exam, Mark, ReportCard, SchoolClass, Student, Subject
 from app.services.system.audit_service import log_audit
-from app.services.messaging.channels import send_whatsapp
+from app.services.messaging.channels import send_email, send_whatsapp
 from app.services.documents.pdf_service import generate_admit_card_pdf, generate_report_card_pdf
 from app.core.security.decorators import current_school_id, roles_required
 
@@ -156,15 +156,20 @@ def publish_exam(exam_id):
     ex.published_at = datetime.utcnow()
     db.session.commit()
 
-    # Notify parents via WhatsApp (duplicate-safe)
+    # Notify students & parents via WhatsApp + MailSetu Email (duplicate-safe)
     notified = 0
+    emails_sent = 0
     for rc in generated:
         parent = rc.student.primary_parent
-        if parent:
+        student_email = rc.student.user.email if getattr(rc.student, "user", None) and rc.student.user.email else None
+        parent_email = parent.email if parent and getattr(parent, "email", None) else None
+        target_email = student_email or parent_email
+
+        if parent and parent.whatsapp_number:
             _, created = send_whatsapp(
                 sid,
                 parent.whatsapp_number,
-                f"Result Published! {ex.name} result for {rc.student.full_name} (Roll {rc.student.roll_number}) is now live on {g.school.name} website. Verify with your mobile OTP to view marks & download Report Card PDF. - Powered by VidyaSetu",
+                f"Result Published! {ex.name} result for {rc.student.full_name} ({rc.percentage}% • {rc.result_status}) is now automatically available in your {g.school.name} Student/Parent login. Sign in to view subject-wise marks & download the Report Card PDF. - Powered by VidyaSetu",
                 template_code="result_published",
                 recipient_name=parent.father_name or "Parent",
                 dedupe_key=f"result-pub-{ex.id}-{rc.student_id}",
@@ -172,9 +177,29 @@ def publish_exam(exam_id):
             if created:
                 rc.notified_at = datetime.utcnow()
                 notified += 1
+
+        if target_email:
+            email_body = (
+                f"Dear {rc.student.full_name},\n\n"
+                f"Your {ex.name} examination result has been published by {g.school.name}.\n\n"
+                f"Overall Score: {rc.total_obtained:.0f} / {rc.total_max:.0f} ({rc.percentage}%)\n"
+                f"Grade: {rc.overall_grade} | Status: {rc.result_status} | Class Rank: #{rc.class_rank}\n\n"
+                "Your full subject-wise marksheet and official Report Card PDF are now automatically available inside your VidyaSetu Student/Parent login — no Roll Number lookup required."
+            )
+            _, mail_created = send_email(
+                sid,
+                target_email,
+                f"{ex.name} Result Published — {rc.student.full_name} ({g.school.name})",
+                email_body,
+                template_code="result_published",
+                recipient_name=rc.student.full_name,
+                dedupe_key=f"result-email-{ex.id}-{rc.student_id}",
+            )
+            if mail_created:
+                emails_sent += 1
     db.session.commit()
-    log_audit("PUBLISH_EXAM", "Exam", ex.id, f"Published {ex.name}; {len(generated)} report cards; {notified} WhatsApp alerts")
-    flash(f"Exam '{ex.name}' published! {len(generated)} report cards computed and {notified} parent WhatsApp alerts logged.", "success")
+    log_audit("PUBLISH_EXAM", "Exam", ex.id, f"Published {ex.name}; {len(generated)} report cards; {notified} WhatsApp; {emails_sent} Email alerts")
+    flash(f"Exam '{ex.name}' published! {len(generated)} report cards are now automatically live in student/parent logins ({notified} WhatsApp, {emails_sent} Email alerts).", "success")
     return redirect(url_for("exams.index", exam_id=ex.id))
 
 

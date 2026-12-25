@@ -560,61 +560,84 @@ def download_receipt_pdf(receipt_no):
     )
 
 
-@public_bp.route("/results", methods=["GET", "POST"])
+@public_bp.route("/results", methods=["GET"])
 def results():
-    """Verify roll number and registered parent mobile to show published results directly (no OTP)."""
-    school = g.school
-    step = "request"
-    student = None
-    report_cards = []
-    selected_card = None
-    marks = []
-    roll_no = request.values.get("roll_number", "").strip()
-    phone = request.values.get("phone", "").strip()
+    """Automatically display published results for the signed-in Student or Parent (no Roll No lookup)."""
+    from flask_login import current_user
+    from app.models import Parent
 
-    if request.method == "POST":
-        st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
-        norm = normalize_indian_mobile(phone)
-        parent = st.primary_parent if st else None
-        if not st or not parent or parent.whatsapp_number != norm:
-            flash("Roll Number and registered Parent Mobile do not match.", "danger")
-        else:
-            session["verified_result_student_id"] = st.id
-            student = st
-            report_cards = [
-                rc
-                for rc in ReportCard.query.filter_by(school_id=school.id, student_id=st.id).all()
-                if rc.exam and rc.exam.is_published
-            ]
-            if report_cards:
-                selected_card = report_cards[0]
-                marks = Mark.query.filter_by(
-                    school_id=school.id,
-                    exam_id=selected_card.exam_id,
-                    student_id=st.id,
-                ).all()
-            step = "result"
+    school = g.school
+    if not current_user.is_authenticated:
+        return render_template(
+            "public/results.html",
+            auth_required=True,
+            is_staff=False,
+            student_bundles=[],
+        )
+
+    if current_user.role_slug in ("super_admin", "school_admin", "vice_principal", "teacher", "accountant"):
+        return render_template(
+            "public/results.html",
+            auth_required=False,
+            is_staff=True,
+            student_bundles=[],
+        )
+
+    students = []
+    if current_user.role_slug == "student":
+        st = Student.query.filter_by(school_id=school.id, user_id=current_user.id).first()
+        if st:
+            students = [st]
+    elif current_user.role_slug == "parent":
+        parent = Parent.query.filter_by(school_id=school.id, user_id=current_user.id).first()
+        if parent:
+            students = list(parent.students)
+
+    student_bundles = []
+    for st in students:
+        published_cards = [
+            rc
+            for rc in ReportCard.query.filter_by(school_id=school.id, student_id=st.id)
+            .order_by(ReportCard.id.desc())
+            .all()
+            if rc.exam and rc.exam.is_published
+        ]
+        cards_with_marks = []
+        for rc in published_cards:
+            card_marks = Mark.query.filter_by(
+                school_id=school.id,
+                exam_id=rc.exam_id,
+                student_id=st.id,
+            ).all()
+            cards_with_marks.append({"card": rc, "marks": card_marks})
+        student_bundles.append({"student": st, "cards": cards_with_marks})
 
     return render_template(
         "public/results.html",
-        step=step,
-        roll_no=roll_no,
-        phone=phone,
-        student=student,
-        report_cards=report_cards,
-        selected_card=selected_card,
-        marks=marks,
+        auth_required=False,
+        is_staff=False,
+        student_bundles=student_bundles,
     )
 
 
 @public_bp.route("/results/<int:rc_id>/pdf")
 def download_result_pdf(rc_id):
+    from flask_login import current_user
+
+    if not current_user.is_authenticated:
+        flash("Please sign in to your Student or Parent account to download your report card.", "warning")
+        return redirect(url_for("auth.login", next=url_for("public.results")))
+
     rc = ReportCard.query.filter_by(id=rc_id, school_id=g.school.id).first_or_404()
-    verified_sid = session.get("verified_result_student_id")
-    allowed = (verified_sid == rc.student_id) or _can_access_student_record(rc.student_id)
-    if not allowed:
-        flash("Please verify your Roll Number and Parent Mobile on the Results page to download this report card.", "warning")
+    if not _can_access_student_record(rc.student_id):
+        flash("You can only download report cards linked to your own login.", "danger")
         return redirect(url_for("public.results"))
+
+    is_staff = current_user.role_slug in ("super_admin", "school_admin", "vice_principal", "teacher", "accountant")
+    if not is_staff and not (rc.exam and rc.exam.is_published):
+        flash("This exam result has not been published yet.", "warning")
+        return redirect(url_for("public.results"))
+
     marks = Mark.query.filter_by(school_id=g.school.id, exam_id=rc.exam_id, student_id=rc.student_id).all()
     pdf_buf = generate_report_card_pdf(g.school, rc, marks)
     return send_file(

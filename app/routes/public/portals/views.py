@@ -18,6 +18,7 @@ from app.models import (
     HomeworkSubmission,
     Invoice,
     LeaveRequest,
+    Mark,
     Notice,
     OnlineQuiz,
     Parent,
@@ -111,7 +112,7 @@ def parent_dashboard():
         invoices = Invoice.query.filter_by(school_id=sid, student_id=st.id).all()
         activity_fees = ActivityFee.query.filter_by(school_id=sid, student_id=st.id).all()
         receipts = Receipt.query.filter_by(school_id=sid, student_id=st.id).order_by(Receipt.created_at.desc()).all()
-        cards = [rc for rc in ReportCard.query.filter_by(school_id=sid, student_id=st.id).all() if rc.exam and rc.exam.is_published]
+        cards = [rc for rc in ReportCard.query.filter_by(school_id=sid, student_id=st.id).order_by(ReportCard.id.desc()).all() if rc.exam and rc.exam.is_published]
         hw = Homework.query.filter_by(school_id=sid, class_id=st.class_id).order_by(Homework.due_date.desc()).limit(5).all()
         tt = TimetableSlot.query.filter_by(school_id=sid, section_id=st.section_id).limit(8).all()
         tr = TransportAssignment.query.filter_by(school_id=sid, student_id=st.id).first()
@@ -220,7 +221,17 @@ def student_dashboard():
             if a.status != "In Progress":
                 attempts[a.quiz_id] = a
     tt = TimetableSlot.query.filter_by(school_id=sid, section_id=st.section_id).all() if st else []
-    cards = [rc for rc in ReportCard.query.filter_by(school_id=sid, student_id=st.id).all() if rc.exam and rc.exam.is_published] if st else []
+    cards = [
+        rc
+        for rc in ReportCard.query.filter_by(school_id=sid, student_id=st.id)
+        .order_by(ReportCard.id.desc())
+        .all()
+        if rc.exam and rc.exam.is_published
+    ] if st else []
+    report_marks = {
+        rc.id: Mark.query.filter_by(school_id=sid, exam_id=rc.exam_id, student_id=st.id).all()
+        for rc in cards
+    } if st else {}
     books = BookIssue.query.filter_by(school_id=sid, student_id=st.id).all() if st else []
     notices = Notice.query.filter_by(school_id=sid, is_public=True).order_by(Notice.created_at.desc()).limit(6).all()
     my_admissions = []
@@ -250,6 +261,7 @@ def student_dashboard():
         attempts=attempts,
         timetable=tt,
         report_cards=cards,
+        report_marks=report_marks,
         books=books,
         notices=notices,
     )
