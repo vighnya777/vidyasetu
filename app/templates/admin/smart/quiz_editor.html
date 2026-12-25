@@ -1,0 +1,209 @@
+{% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}Edit Exam — {{ quiz.title }}{% endblock %}
+{% block page_title %}Exam Builder &amp; Question Editor{% endblock %}
+{% block content %}
+<div class="space-y-6 text-xs">
+  <!-- Header Bar -->
+  <div class="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-2 mb-1">
+        <a href="{{ url_for('smart.quizzes') }}" class="text-emerald-700 font-bold hover:underline">← Back to All Exams</a>
+        <span class="text-gray-300">|</span>
+        {% set st = quiz.schedule_status %}
+        <span class="px-2.5 py-0.5 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-900' if st == 'Live' else ('bg-amber-100 text-amber-900' if st == 'Upcoming' else 'bg-slate-100 text-slate-700') }}">
+          {{ st }}
+        </span>
+      </div>
+      <h2 class="text-lg font-extrabold text-[#0D3B26]">{{ quiz.title }}</h2>
+      <p class="text-gray-500 mt-0.5">
+        {{ quiz.school_class.name if quiz.school_class else '' }} · {{ quiz.subject.name if quiz.subject else '' }} · {{ quiz.questions|length }} Questions · {{ '%g'|format(quiz.total_marks) }} Total Marks
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {% if not quiz.is_published %}
+        <form method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="publish_now">
+          <button class="vs-btn-primary px-5 py-2.5 font-bold">Schedule &amp; Publish to Students →</button>
+        </form>
+      {% else %}
+        <span class="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">✓ Published &amp; Visible to Enrolled Students</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Left: Exam Settings & Schedule Editor -->
+    <div class="vs-card p-6 space-y-4">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Exam Schedule &amp; Proctoring Settings</h3>
+      <form method="POST" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="update_quiz">
+
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Exam Title</label>
+          <input name="title" required value="{{ quiz.title }}" class="w-full px-3 py-2 border rounded-xl">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Instructions</label>
+          <textarea name="description" rows="2" class="w-full px-3 py-2 border rounded-xl">{{ quiz.description or '' }}</textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Class</label>
+            <select name="class_id" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+              {% for c in classes %}<option value="{{ c.id }}" {{ 'selected' if c.id == quiz.class_id }}>{{ c.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Subject</label>
+            <select name="subject_id" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+              {% for s in subjects %}<option value="{{ s.id }}" {{ 'selected' if s.id == quiz.subject_id }}>{{ s.name }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Start Date/Time</label>
+            <input type="datetime-local" name="scheduled_start" value="{{ quiz.scheduled_start.strftime('%Y-%m-%dT%H:%M') if quiz.scheduled_start else '' }}" class="w-full px-2 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">End Date/Time</label>
+            <input type="datetime-local" name="scheduled_end" value="{{ quiz.scheduled_end.strftime('%Y-%m-%dT%H:%M') if quiz.scheduled_end else '' }}" class="w-full px-2 py-2 border rounded-xl">
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Duration</label>
+            <input name="duration_minutes" type="number" min="5" value="{{ quiz.duration_minutes }}" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Pass %</label>
+            <input name="passing_percentage" type="number" min="1" max="100" value="{{ '%g'|format(quiz.passing_percentage or 40) }}" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Neg. Marks</label>
+            <input name="negative_marking" type="number" step="0.25" min="0" value="{{ '%g'|format(quiz.negative_marking or 0) }}" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Max Cheating Warnings (Auto-Submit Threshold)</label>
+          <input name="max_warnings" type="number" min="1" max="10" value="{{ quiz.max_warnings or 3 }}" class="w-full px-3 py-2 border rounded-xl">
+        </div>
+        <div class="p-3 rounded-xl bg-[#F7F6F2] space-y-2">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="strict_proctoring" value="1" {{ 'checked' if quiz.strict_proctoring }}>
+            <span class="font-semibold text-[#0D3B26]">Strict Fullscreen &amp; Anti-Cheat Detection</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="shuffle_questions" value="1" {{ 'checked' if quiz.shuffle_questions }}>
+            <span>Shuffle Questions per Student</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="show_answers_after_submit" value="1" {{ 'checked' if quiz.show_answers_after_submit }}>
+            <span>Show Live Answers After Submit</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="is_published" value="1" {{ 'checked' if quiz.is_published }}>
+            <span class="font-bold text-emerald-800">Published / Scheduled for Students</span>
+          </label>
+        </div>
+        <button class="w-full vs-btn-primary py-2.5 font-bold">Save Exam Settings</button>
+      </form>
+    </div>
+
+    <!-- Right 2 Columns: Add Question + Full Editable Question Bank -->
+    <div class="lg:col-span-2 space-y-6">
+      <!-- Add New Question -->
+      <div class="vs-card p-6 space-y-3">
+        <h3 class="font-bold text-sm text-[#0D3B26]">Add New MCQ Question &amp; Select Correct Answer</h3>
+        <form method="POST" class="space-y-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_question">
+          <textarea name="question_text" rows="2" required placeholder="Enter question statement..." class="w-full px-3 py-2 border rounded-xl"></textarea>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input name="option_a" required placeholder="Option A" class="px-3 py-2 border rounded-xl">
+            <input name="option_b" required placeholder="Option B" class="px-3 py-2 border rounded-xl">
+            <input name="option_c" required placeholder="Option C" class="px-3 py-2 border rounded-xl">
+            <input name="option_d" required placeholder="Option D" class="px-3 py-2 border rounded-xl">
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label class="block font-semibold text-emerald-800 mb-1">Correct Answer *</label>
+              <select name="correct_option" class="w-full px-3 py-2 border border-emerald-300 rounded-xl bg-emerald-50 font-bold text-emerald-900">
+                <option value="A">Option A</option>
+                <option value="B">Option B</option>
+                <option value="C">Option C</option>
+                <option value="D">Option D</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-[#0D3B26] mb-1">Marks</label>
+              <input name="marks" type="number" step="0.5" min="0.5" value="2" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+              <label class="block font-semibold text-[#0D3B26] mb-1">Explanation (Shown Live After Submit)</label>
+              <input name="explanation" placeholder="Why this answer is correct..." class="w-full px-3 py-2 border rounded-xl">
+            </div>
+          </div>
+          <button class="vs-btn-primary px-5 py-2.5 font-bold">+ Add Question to Exam</button>
+        </form>
+      </div>
+
+      <!-- Editable Question Bank -->
+      <div class="vs-card p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm text-[#0D3B26]">Question Bank ({{ quiz.questions|length }} Questions)</h3>
+          <span class="text-[11px] text-gray-500">Edit any question, option, or correct answer directly below</span>
+        </div>
+
+        {% for q in quiz.questions %}
+          <div class="p-4 rounded-xl bg-[#F7F6F2] border border-gray-200 space-y-3">
+            <form method="POST" class="space-y-2.5">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="update_question">
+              <input type="hidden" name="question_id" value="{{ q.id }}">
+
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white font-bold">Q{{ loop.index }}</span>
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">Correct Answer: {{ q.correct_option }}</span>
+              </div>
+
+              <textarea name="question_text" rows="2" required class="w-full px-3 py-2 border rounded-xl bg-white">{{ q.question_text }}</textarea>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input name="option_a" required value="{{ q.option_a }}" placeholder="Option A" class="px-3 py-1.5 border rounded-lg bg-white">
+                <input name="option_b" required value="{{ q.option_b }}" placeholder="Option B" class="px-3 py-1.5 border rounded-lg bg-white">
+                <input name="option_c" required value="{{ q.option_c }}" placeholder="Option C" class="px-3 py-1.5 border rounded-lg bg-white">
+                <input name="option_d" required value="{{ q.option_d }}" placeholder="Option D" class="px-3 py-1.5 border rounded-lg bg-white">
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <select name="correct_option" class="px-3 py-1.5 border border-emerald-300 rounded-lg bg-emerald-50 font-bold text-emerald-900">
+                  {% for opt in ['A','B','C','D'] %}
+                    <option value="{{ opt }}" {{ 'selected' if q.correct_option == opt }}>Correct: Option {{ opt }}</option>
+                  {% endfor %}
+                </select>
+                <input name="marks" type="number" step="0.5" min="0.5" value="{{ '%g'|format(q.marks) }}" class="px-3 py-1.5 border rounded-lg bg-white">
+                <input name="explanation" value="{{ q.explanation or '' }}" placeholder="Explanation (optional)" class="px-3 py-1.5 border rounded-lg bg-white">
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <button class="px-4 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold">Save Changes</button>
+              </div>
+            </form>
+            <form method="POST" class="flex justify-end -mt-9">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="delete_question">
+              <input type="hidden" name="question_id" value="{{ q.id }}">
+              <button class="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 font-bold hover:bg-red-100">Delete</button>
+            </form>
+          </div>
+        {% else %}
+          <div class="p-8 text-center rounded-xl bg-[#F7F6F2] text-gray-500">
+            No questions added yet. Add your first MCQ question above and select its correct answer.
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

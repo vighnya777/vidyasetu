@@ -1,107 +1,267 @@
 {% extends 'base_admin.html' %}
-{% block title %}Online MCQ Exams{% endblock %}
-{% block page_title %}Online MCQ Tests, Auto-Grading & Gradebook Sync{% endblock %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}Online MCQ Exams & Live Proctoring{% endblock %}
+{% block page_title %}Online MCQ Exam Builder, Scheduler & Live Anti-Cheating Monitor{% endblock %}
 {% block content %}
 <div class="space-y-6">
+  <!-- KPI Strip -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="vs-card p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Exams</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ quizzes|length }}</div>
+      <div class="text-xs text-emerald-700 mt-0.5">{{ quizzes|selectattr('is_published')|list|length }} Scheduled / Published</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Live Right Now</div>
+      <div class="text-2xl font-extrabold text-emerald-700 mt-1 flex items-center gap-2">
+        <span class="vs-live-dot"></span> {{ live_count }}
+      </div>
+      <div class="text-xs text-gray-500 mt-0.5">Students actively in exam room</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Attempts</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ attempts|length }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">Auto-graded with live answer keys</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Proctor Flags</div>
+      <div class="text-2xl font-extrabold {{ 'text-red-600' if flagged_count else 'text-emerald-700' }} mt-1">{{ flagged_count }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">Cheating warnings detected live</div>
+    </div>
+  </div>
+
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
-    <div class="vs-card p-6 space-y-5">
-      <div>
-        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Create MCQ Quiz</h2>
-        <form method="POST" class="space-y-2.5">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="action" value="create_quiz">
-          <input name="title" required placeholder="Quiz Title (e.g. Science Unit Test 1)" class="w-full px-3 py-2 border rounded-xl">
-          <div class="grid grid-cols-2 gap-2">
-            <select name="class_id" required class="px-3 py-2 border rounded-xl bg-white">
+    <!-- Left Column: Create & Schedule Exam -->
+    <div class="vs-card p-6 space-y-4">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">{{ ui_icon('exams', 16) }}</div>
+        <div>
+          <h2 class="font-bold text-sm text-[#0D3B26]">Create New MCQ Exam</h2>
+          <p class="text-[11px] text-gray-500">Build as Draft, add/edit questions &amp; answers, then schedule</p>
+        </div>
+      </div>
+
+      <form method="POST" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="create_quiz">
+
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Exam Title *</label>
+          <input name="title" required placeholder="e.g. Class 10 Science Unit Test 2" class="w-full px-3 py-2 border rounded-xl">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Instructions / Description</label>
+          <textarea name="description" rows="2" placeholder="Exam syllabus, rules, or instructions..." class="w-full px-3 py-2 border rounded-xl"></textarea>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Class *</label>
+            <select name="class_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
               {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
             </select>
-            <select name="subject_id" required class="px-3 py-2 border rounded-xl bg-white">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Subject *</label>
+            <select name="subject_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
               {% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
             </select>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <input name="duration_minutes" type="number" min="5" value="20" placeholder="Minutes" class="px-3 py-2 border rounded-xl">
-            <select name="exam_id" class="px-3 py-2 border rounded-xl bg-white">
-              <option value="">Link Exam (Optional)</option>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Schedule Start (Optional)</label>
+            <input type="datetime-local" name="scheduled_start" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Schedule End (Optional)</label>
+            <input type="datetime-local" name="scheduled_end" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Duration (Min)</label>
+            <input name="duration_minutes" type="number" min="5" value="30" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Pass %</label>
+            <input name="passing_percentage" type="number" min="1" max="100" value="40" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Neg. Marks</label>
+            <input name="negative_marking" type="number" step="0.25" min="0" value="0" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Max Cheat Warnings</label>
+            <input name="max_warnings" type="number" min="1" max="10" value="3" class="w-full px-2.5 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Link Gradebook Exam</label>
+            <select name="exam_id" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+              <option value="">None</option>
               {% for e in exams %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}
             </select>
           </div>
-          <button class="w-full vs-btn-primary py-2.5">Publish Quiz</button>
-        </form>
-      </div>
+        </div>
 
-      <div class="pt-4 border-t">
-        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Add MCQ Question</h2>
-        <form method="POST" class="space-y-2">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="action" value="add_question">
-          <select name="quiz_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
-            {% for q in quizzes %}<option value="{{ q.id }}">{{ q.title }} ({{ q.questions|length }} Qs)</option>{% endfor %}
-          </select>
-          <textarea name="question_text" rows="2" required placeholder="Question text..." class="w-full px-3 py-2 border rounded-xl"></textarea>
-          <div class="grid grid-cols-2 gap-2">
-            <input name="option_a" required placeholder="Option A" class="px-3 py-2 border rounded-xl">
-            <input name="option_b" required placeholder="Option B" class="px-3 py-2 border rounded-xl">
-            <input name="option_c" required placeholder="Option C" class="px-3 py-2 border rounded-xl">
-            <input name="option_d" required placeholder="Option D" class="px-3 py-2 border rounded-xl">
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <select name="correct_option" class="px-3 py-2 border rounded-xl bg-white">
-              <option value="A">Correct: A</option><option value="B">Correct: B</option>
-              <option value="C">Correct: C</option><option value="D">Correct: D</option>
-            </select>
-            <input name="marks" type="number" step="0.5" value="2" placeholder="Marks" class="px-3 py-2 border rounded-xl">
-          </div>
-          <button class="w-full vs-btn-primary py-2.5">Add Question</button>
-        </form>
-      </div>
+        <div class="p-3 rounded-xl bg-[#F7F6F2] space-y-2">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="strict_proctoring" value="1" checked class="rounded text-emerald-600">
+            <span class="font-semibold text-[#0D3B26]">Strict Anti-Cheat &amp; Fullscreen Proctoring</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="shuffle_questions" value="1" checked class="rounded text-emerald-600">
+            <span>Shuffle Question Order per Student</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="show_answers_after_submit" value="1" checked class="rounded text-emerald-600">
+            <span>Show Live Answers &amp; Explanations After Submit</span>
+          </label>
+        </div>
+
+        <button class="w-full vs-btn-primary py-2.5 font-bold">Create Draft &amp; Open Question Builder →</button>
+      </form>
     </div>
 
+    <!-- Right Column: Scheduled Exams & Live Proctoring Table -->
     <div class="lg:col-span-2 space-y-6">
       <div class="vs-card p-6 overflow-x-auto">
-        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Active Online Quizzes ({{ quizzes|length }})</h2>
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-sm text-[#0D3B26]">MCQ Exams &amp; Schedule Status ({{ quizzes|length }})</h2>
+          <span class="text-[11px] text-gray-500">Only Scheduled / Published exams appear in confirmed Student Portals</span>
+        </div>
         <table class="w-full text-xs text-left">
-          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Quiz</th><th class="pb-2">Class / Subject</th><th class="pb-2">Timer</th><th class="pb-2">Questions</th></tr></thead>
+          <thead>
+            <tr class="text-gray-500 border-b">
+              <th class="pb-2">Exam &amp; Schedule</th>
+              <th class="pb-2">Class / Subject</th>
+              <th class="pb-2">Config</th>
+              <th class="pb-2">Status</th>
+              <th class="pb-2 text-right">Actions</th>
+            </tr>
+          </thead>
           <tbody class="divide-y">
             {% for q in quizzes %}
+              {% set st = q.schedule_status %}
               <tr>
-                <td class="py-2 font-semibold">{{ q.title }}</td>
-                <td class="py-2">{{ q.school_class.name if q.school_class else '-' }} · {{ q.subject.name if q.subject else '-' }}</td>
-                <td class="py-2">{{ q.duration_minutes }} min</td>
-                <td class="py-2"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{{ q.questions|length }} Qs</span></td>
+                <td class="py-3 pr-2">
+                  <div class="font-bold text-[#0D3B26]">{{ q.title }}</div>
+                  <div class="text-[11px] text-gray-500 mt-0.5">
+                    {% if q.scheduled_start %}
+                      {{ q.scheduled_start.strftime('%d %b, %I:%M %p') }}
+                      {% if q.scheduled_end %} → {{ q.scheduled_end.strftime('%d %b, %I:%M %p') }}{% endif %}
+                    {% else %}
+                      Open whenever published
+                    {% endif %}
+                  </div>
+                </td>
+                <td class="py-3 pr-2">
+                  <div class="font-semibold">{{ q.school_class.name if q.school_class else '-' }}</div>
+                  <div class="text-[11px] text-gray-500">{{ q.subject.name if q.subject else '-' }}</div>
+                </td>
+                <td class="py-3 pr-2">
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold">{{ q.questions|length }} Qs</span>
+                  <div class="text-[11px] text-gray-500 mt-0.5">{{ q.duration_minutes }} min · {{ 'Proctored' if q.strict_proctoring else 'Standard' }}</div>
+                </td>
+                <td class="py-3 pr-2">
+                  {% if st == 'Live' %}
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold"><span class="vs-live-dot"></span> Live</span>
+                  {% elif st == 'Upcoming' %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">Upcoming</span>
+                  {% elif st == 'Ended' %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 font-bold">Closed</span>
+                  {% else %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">Draft</span>
+                  {% endif %}
+                </td>
+                <td class="py-3 text-right whitespace-nowrap space-x-1">
+                  <a href="{{ url_for('smart.edit_quiz', quiz_id=q.id) }}" class="inline-block px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-bold hover:bg-emerald-100">Edit &amp; Questions</a>
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="toggle_publish">
+                    <input type="hidden" name="quiz_id" value="{{ q.id }}">
+                    <button class="px-2.5 py-1 rounded-lg {{ 'bg-amber-100 text-amber-900' if q.is_published else 'bg-[#0D3B26] text-white' }} font-bold">
+                      {{ 'Unpublish' if q.is_published else 'Schedule / Publish' }}
+                    </button>
+                  </form>
+                </td>
               </tr>
             {% else %}
-              <tr><td colspan="4" class="py-4 text-center text-gray-400">No quizzes created yet.</td></tr>
+              <tr><td colspan="5" class="py-6 text-center text-gray-400">No exams created yet. Use the Exam Builder on the left to create your first MCQ test.</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
 
+      <!-- Live Anti-Cheating & Proctoring Monitor -->
       <div class="vs-card p-6 overflow-x-auto">
-        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Student Attempts & Gradebook Sync ({{ attempts|length }})</h2>
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-sm text-[#0D3B26]">Live Proctoring, Cheating Alerts &amp; Gradebook Sync ({{ attempts|length }})</h2>
+          {% if flagged_count %}
+            <span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">{{ flagged_count }} Flagged</span>
+          {% else %}
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">All Clean</span>
+          {% endif %}
+        </div>
         <table class="w-full text-xs text-left">
-          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Quiz</th><th class="pb-2">Score</th><th class="pb-2">Gradebook</th></tr></thead>
+          <thead>
+            <tr class="text-gray-500 border-b">
+              <th class="pb-2">Student &amp; Exam</th>
+              <th class="pb-2">Score &amp; Status</th>
+              <th class="pb-2">Live Integrity / Violations</th>
+              <th class="pb-2 text-right">Gradebook</th>
+            </tr>
+          </thead>
           <tbody class="divide-y">
             {% for a in attempts %}
               <tr>
-                <td class="py-2 font-semibold">{{ a.student.full_name if a.student else '-' }}</td>
-                <td class="py-2">{{ a.quiz.title if a.quiz else '-' }}</td>
-                <td class="py-2 font-semibold">{{ '%.0f'|format(a.score) }}/{{ '%.0f'|format(a.max_score) }} ({{ a.percentage }}%)</td>
-                <td class="py-2">
-                  {% if a.synced_to_gradebook %}
+                <td class="py-3 pr-2">
+                  <div class="font-bold text-[#0D3B26]">{{ a.student.full_name if a.student else '-' }}</div>
+                  <div class="text-[11px] text-gray-500">{{ a.quiz.title if a.quiz else '-' }}</div>
+                </td>
+                <td class="py-3 pr-2">
+                  {% if a.status == 'In Progress' %}
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold"><span class="vs-live-dot"></span> In Exam</span>
+                  {% else %}
+                    <div class="font-bold">{{ '%g'|format(a.score) }}/{{ '%g'|format(a.max_score) }} ({{ a.percentage }}%)</div>
+                    <div class="text-[11px] {{ 'text-amber-700 font-semibold' if a.auto_submitted else 'text-gray-500' }}">
+                      {{ a.status }}{% if a.auto_submit_reason %} · {{ a.auto_submit_reason }}{% endif %}
+                    </div>
+                  {% endif %}
+                </td>
+                <td class="py-3 pr-2">
+                  {% if a.flagged_for_cheating %}
+                    <span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">⚠ {{ a.violation_count }} Violation{{ 's' if a.violation_count != 1 else '' }}</span>
+                    <div class="text-[10px] text-red-700 mt-1">
+                      Tabs: {{ a.tab_switches or 0 }} · FS Exit: {{ a.fullscreen_exits or 0 }} · Copy: {{ a.copy_attempts or 0 }} · Keys: {{ a.devtools_attempts or 0 }}
+                    </div>
+                  {% else %}
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">✓ Clean (0 Alerts)</span>
+                  {% endif %}
+                </td>
+                <td class="py-3 text-right">
+                  {% if a.status == 'In Progress' %}
+                    <span class="text-[11px] text-gray-400">Monitoring...</span>
+                  {% elif a.synced_to_gradebook %}
                     <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Synced ✓</span>
                   {% else %}
                     <form method="POST" class="inline">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                       <input type="hidden" name="action" value="sync_gradebook">
                       <input type="hidden" name="attempt_id" value="{{ a.id }}">
-                      <button class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-semibold">Sync to Marks</button>
+                      <button class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-semibold">Sync Marks</button>
                     </form>
                   {% endif %}
                 </td>
               </tr>
             {% else %}
-              <tr><td colspan="4" class="py-4 text-center text-gray-400">No student quiz attempts yet.</td></tr>
+              <tr><td colspan="4" class="py-5 text-center text-gray-400">No student attempts yet.</td></tr>
             {% endfor %}
           </tbody>
         </table>

@@ -47,6 +47,43 @@ from app.models import (
 def ensure_database_ready(app):
     with app.app_context():
         db.create_all()
+        migrations = [
+            ("users", "email_verified", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("online_quizzes", "description", "TEXT DEFAULT ''"),
+            ("online_quizzes", "scheduled_start", "DATETIME"),
+            ("online_quizzes", "scheduled_end", "DATETIME"),
+            ("online_quizzes", "passing_percentage", "FLOAT DEFAULT 40.0"),
+            ("online_quizzes", "negative_marking", "FLOAT DEFAULT 0.0"),
+            ("online_quizzes", "max_warnings", "INTEGER DEFAULT 3"),
+            ("online_quizzes", "strict_proctoring", "BOOLEAN DEFAULT 1"),
+            ("online_quizzes", "shuffle_questions", "BOOLEAN DEFAULT 0"),
+            ("online_quizzes", "show_answers_after_submit", "BOOLEAN DEFAULT 1"),
+            ("quiz_questions", "explanation", "TEXT DEFAULT ''"),
+            ("quiz_attempts", "correct_count", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "wrong_count", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "unanswered_count", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "answers_json", "TEXT DEFAULT '{}'"),
+            ("quiz_attempts", "time_taken_seconds", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "violation_count", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "tab_switches", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "fullscreen_exits", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "copy_attempts", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "devtools_attempts", "INTEGER DEFAULT 0"),
+            ("quiz_attempts", "violation_log_json", "TEXT DEFAULT '[]'"),
+            ("quiz_attempts", "flagged_for_cheating", "BOOLEAN DEFAULT 0"),
+            ("quiz_attempts", "auto_submitted", "BOOLEAN DEFAULT 0"),
+            ("quiz_attempts", "auto_submit_reason", "VARCHAR(120) DEFAULT ''"),
+            ("quiz_attempts", "status", "VARCHAR(20) DEFAULT 'Submitted'"),
+            ("quiz_attempts", "started_at", "DATETIME"),
+        ]
+        for tbl, col, ddl in migrations:
+            try:
+                cols = [row[1] for row in db.session.execute(db.text(f"PRAGMA table_info({tbl})")).fetchall()]
+                if cols and col not in cols:
+                    db.session.execute(db.text(f"ALTER TABLE {tbl} ADD COLUMN {col} {ddl}"))
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
         if School.query.first():
             return
 
