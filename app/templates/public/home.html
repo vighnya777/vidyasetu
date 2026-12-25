@@ -1,88 +1,277 @@
 {% extends 'base_public.html' %}
 {% from 'macros/icons.html' import ui_icon %}
-{% block title %}{{ school.name }} — {{ school.tagline }}{% endblock %}
+{% block title %}{{ school.name }} — Unified School &amp; College Campus Portal{% endblock %}
 {% block content %}
+
+<!-- 1. HERO SECTION -->
 <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
     <div class="lg:col-span-7 space-y-6">
-      <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900">
-        Admissions Open {{ school.academic_year_label }}
-      </span>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900">
+          {{ ui_icon('admissions', 14) }}
+          Admissions Open {{ school.academic_year_label }} • School &amp; College
+        </span>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+          K-12 • Junior College • UG Programs
+        </span>
+      </div>
+
       <h1 class="text-4xl sm:text-5xl font-extrabold text-[#0D3B26] tracking-tight leading-tight">
-        A school website that does the office work for you
+        VidyaSetu — A Modern School &amp; College Managed End-to-End Through One Portal
       </h1>
+
       <p class="text-gray-600 text-base sm:text-lg max-w-2xl leading-relaxed">
-        Automate WhatsApp &amp; MailSetu email confirmations, fee reminders, daily attendance alerts, and instant online results. Designed to save hours of manual school office work and keep every parent connected.
+        From Foundational Nursery and Secondary Schooling to Junior College (Science, Commerce, Arts) and Undergraduate Degree programs — VidyaSetu brings academics, admissions, attendance, exams, fees, transport, and instant WhatsApp &amp; MailSetu alerts into a single transparent campus portal.
       </p>
+
       <div class="flex flex-wrap gap-3 pt-1">
         {% if toggles.get('enable_admissions', True) %}
-        <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-6 py-3.5 text-sm shadow-sm">
-          Apply for Admission →
-        </a>
+          {% if current_user.is_authenticated %}
+            <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-6 py-3.5 text-sm shadow-sm inline-flex items-center gap-2">
+              {{ ui_icon('admissions', 16) }} Open Admission Portal →
+            </a>
+          {% else %}
+            <a href="{{ url_for('auth.login', next=url_for('public.admission_apply')) }}" class="vs-btn-primary px-6 py-3.5 text-sm shadow-sm inline-flex items-center gap-2">
+              {{ ui_icon('shield', 16) }} Student Login to Apply →
+            </a>
+            <a href="{{ url_for('auth.register') }}" class="px-6 py-3.5 text-sm font-semibold text-[#0D3B26] bg-white border border-gray-300 rounded-xl hover:bg-gray-50 inline-flex items-center gap-2">
+              Create Student Account
+            </a>
+          {% endif %}
         {% endif %}
         {% if toggles.get('auto_public_results', True) %}
-        <a href="{{ url_for('public.results') }}" class="px-6 py-3.5 text-sm font-semibold text-[#0D3B26] bg-white border border-gray-300 rounded-xl hover:bg-gray-50">
-          View Result
-        </a>
+          <a href="{{ url_for('public.results') }}" class="px-5 py-3.5 text-sm font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100">
+            View Results
+          </a>
         {% endif %}
         {% if toggles.get('auto_public_fee_pay', True) %}
-        <a href="{{ url_for('public.pay_fees') }}" class="px-6 py-3.5 text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100">
-          Pay Fees Online
-        </a>
+          <a href="{{ url_for('public.pay_fees') }}" class="px-5 py-3.5 text-sm font-semibold text-[#0D3B26] bg-white border border-gray-300 rounded-xl hover:bg-gray-50">
+            Pay Fees Online
+          </a>
         {% endif %}
       </div>
+
       <div class="flex flex-wrap gap-5 text-xs font-medium text-emerald-800 pt-2">
-        <span>✓ Automated via WhatsApp &amp; MailSetu</span>
-        <span>✓ Powered by VidyaSetu</span>
-        <span>✓ 100% Browser-Based Portal</span>
+        <span class="inline-flex items-center gap-1.5">{{ ui_icon('shield', 14) }} Login-Verified Online Admissions</span>
+        <span class="inline-flex items-center gap-1.5">{{ ui_icon('communication', 14) }} Automated WhatsApp &amp; MailSetu Alerts</span>
+        <span class="inline-flex items-center gap-1.5">{{ ui_icon('dashboard', 14) }} 100% Unified Campus ERP</span>
       </div>
     </div>
 
     <div class="lg:col-span-5">
       <div class="vs-card p-6 sm:p-7">
-        <h2 class="text-lg font-bold text-[#0D3B26]">Quick Admission Enquiry</h2>
-        <p class="text-xs text-gray-500 mt-1 mb-5">Get instant admission details on WhatsApp</p>
+        <div class="flex items-center justify-between mb-1">
+          <h2 class="text-lg font-bold text-[#0D3B26]">Quick Admission Enquiry</h2>
+          <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800">24×7 Desk</span>
+        </div>
+        <p class="text-xs text-gray-500 mb-5">Have questions about School, Junior College, or Degree seats? Get brochure &amp; fee details directly on WhatsApp.</p>
         <form method="POST" action="{{ url_for('public.quick_enquiry') }}" class="space-y-4">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div>
-            <label class="block text-xs font-semibold text-gray-700 mb-1">Student Name</label>
+            <label class="block text-xs font-semibold text-gray-700 mb-1">Student Full Name</label>
             <input name="student_name" required placeholder="Enter student name" class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
           </div>
           <div>
-            <label class="block text-xs font-semibold text-gray-700 mb-1">Class</label>
+            <label class="block text-xs font-semibold text-gray-700 mb-1">Program / Class Applying For</label>
             <select name="class_applying" required class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl bg-white">
-              <option value="">Select Class / Grade</option>
+              <option value="">Select Class / Stream / Program</option>
               {% for c in classes %}
                 <option value="{{ c.name }}">{{ c.name }}</option>
               {% endfor %}
+              <option value="Class 11 — Science">Class 11 — Junior College (Science)</option>
+              <option value="Class 11 — Commerce">Class 11 — Junior College (Commerce)</option>
+              <option value="Class 11 — Arts">Class 11 — Junior College (Arts)</option>
+              <option value="B.Sc. Computer Science">UG — B.Sc. Computer Science</option>
+              <option value="B.Com (Honours)">UG — B.Com (Honours)</option>
+              <option value="BBA (Management)">UG — BBA (Management)</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-gray-700 mb-1">Parent WhatsApp Number</label>
+            <label class="block text-xs font-semibold text-gray-700 mb-1">Parent / Student WhatsApp Number</label>
             <input name="parent_whatsapp" required placeholder="+91 9876543210" class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
           </div>
           <button type="submit" class="w-full vs-btn-primary py-3 text-sm">
-            Submit Enquiry →
+            Request Brochure &amp; Call Back →
           </button>
-          <p class="text-[11px] text-gray-400">By submitting, you consent to receiving admission updates from {{ school.name }}.</p>
+          <p class="text-[11px] text-gray-400">
+            Ready to apply directly?
+            {% if current_user.is_authenticated %}
+              <a href="{{ url_for('public.admission_apply') }}" class="text-emerald-700 font-semibold hover:underline">Go to Admission Form →</a>
+            {% else %}
+              <a href="{{ url_for('auth.login', next=url_for('public.admission_apply')) }}" class="text-emerald-700 font-semibold hover:underline">Sign in first to unlock the Admission Form →</a>
+            {% endif %}
+          </p>
         </form>
       </div>
     </div>
   </div>
 </section>
 
-<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-  <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">All-in-One Automation</div>
-  <h2 class="text-2xl font-extrabold text-[#0D3B26] mb-6">Features that handle the office work for you</h2>
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-    {% for title, desc, icon_name in [
-      ('Online Admission', 'Paperless registration, document upload, and OTP status tracking.', 'admissions'),
-      ('Fee Reminders', 'Automated WhatsApp & email payment alerts and instant PDF receipts.', 'finance'),
-      ('Attendance Alerts', 'Real-time daily absence alerts sent directly to parents by 10 AM.', 'attendance'),
-      ('Online Results', 'OTP-verified digital mark sheets and downloadable report cards.', 'students'),
-      ('Instant Notices', 'Circulars, holiday updates, and PTM invites delivered in one click.', 'communication')
+<!-- 2. INSTITUTIONAL METRICS STRIP -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+  <div class="rounded-2xl bg-[#0D3B26] text-white p-6 sm:p-8 shadow-sm">
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-6 text-center">
+      <div>
+        <div class="text-2xl sm:text-3xl font-extrabold text-amber-400">2,400+</div>
+        <div class="text-xs text-emerald-100 mt-1 font-medium">Students Across Campus</div>
+      </div>
+      <div>
+        <div class="text-2xl sm:text-3xl font-extrabold text-white">145+</div>
+        <div class="text-xs text-emerald-100 mt-1 font-medium">Educators &amp; Professors</div>
+      </div>
+      <div>
+        <div class="text-2xl sm:text-3xl font-extrabold text-white">4 Wings</div>
+        <div class="text-xs text-emerald-100 mt-1 font-medium">Primary to UG College</div>
+      </div>
+      <div>
+        <div class="text-2xl sm:text-3xl font-extrabold text-amber-400">99.2%</div>
+        <div class="text-xs text-emerald-100 mt-1 font-medium">Board &amp; University Pass Rate</div>
+      </div>
+      <div class="">
+        <div class="text-2xl sm:text-3xl font-extrabold text-white">100%</div>
+        <div class="text-xs text-emerald-100 mt-1 font-medium">Portal-Managed Operations</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. ABOUT VIDYASETU — OUR INSTITUTION & MISSION -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+    <div class="space-y-4">
+      <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">About VidyaSetu Campus</div>
+      <h2 class="text-3xl font-extrabold text-[#0D3B26] leading-tight">
+        One Integrated Campus. Complete Academic &amp; Digital Continuity.
+      </h2>
+      <p class="text-sm text-gray-600 leading-relaxed">
+        <strong>VidyaSetu</strong> was built with a single conviction: great schools and colleges should spend their energy mentoring learners, not chasing paper registers, scattered spreadsheets, or missed parent messages. Our integrated campus brings K-12 schooling, Junior College, and Undergraduate Degree programs under one cohesive roof — powered by our own purpose-built VidyaSetu Operating Portal.
+      </p>
+      <p class="text-sm text-gray-600 leading-relaxed">
+        Every student journey — from creating a verified student portal account and submitting an online admission form to daily QR/RFID attendance, interactive LMS homework, online MCQ assessments, fee receipts, and graduation certificates — is tracked cleanly in real time with full transparency for students, parents, teachers, and campus leadership.
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <div class="p-4 rounded-xl bg-white border border-gray-200">
+          <div class="text-xs font-bold text-[#0D3B26] mb-1">Our Vision</div>
+          <p class="text-xs text-gray-600 leading-relaxed">To deliver rigorous, future-ready school and college education backed by transparent, zero-friction digital governance.</p>
+        </div>
+        <div class="p-4 rounded-xl bg-white border border-gray-200">
+          <div class="text-xs font-bold text-[#0D3B26] mb-1">Our Promise</div>
+          <p class="text-xs text-gray-600 leading-relaxed">Every parent stays informed, every student has measurable growth tracking, and every faculty member has modern tools.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {% for title, desc, icon_name in [
+        ('Structured Governance', 'Role-based dashboards for Principal, Teachers, Accountants, Librarians, and Front Desk — protected by 6-digit OTP security.', 'shield'),
+        ('Academic Continuity', 'Seamless transition from Class 1 through Class 12 Junior College and Degree programs with unified student transcripts.', 'students'),
+        ('Instant Communication', 'Automated 10 AM absence alerts, fee reminders, PTM invites, and exam notices via WhatsApp and MailSetu email.', 'communication'),
+        ('Smart Campus Analytics', 'Early at-risk student alerts, attendance trends, and transparent fee collection reports available in real time.', 'analytics')
+      ] %}
+        <div class="vs-card p-5 space-y-2.5">
+          <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+            {{ ui_icon(icon_name, 20) }}
+          </div>
+          <h3 class="font-bold text-sm text-[#0D3B26]">{{ title }}</h3>
+          <p class="text-xs text-gray-600 leading-relaxed">{{ desc }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- 4. ACADEMIC WINGS & PROGRAMS -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+  <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+    <div>
+      <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">Academic Wings</div>
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26]">Programs From Foundational Years to Degree</h2>
+    </div>
+    <a href="{{ url_for('public.cms_page', slug='academics') }}" class="text-xs font-bold text-emerald-700 hover:underline">Explore Full Curriculum →</a>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+    {% for badge, title, grades, desc, highlights in [
+      ('Wing 01', 'Foundational & Primary', 'Nursery – Class 5', 'Activity-led literacy, numeracy, environmental discovery, phonics, and creative arts in joyful, safe classrooms.', ['Small 1:20 mentor ratio', 'Weekly parent progress updates', 'Foundational coding & arts']),
+      ('Wing 02', 'Middle & Secondary', 'Class 6 – Class 10', 'Concept-first STEM, humanities, languages, Olympiad prep, and board exam mastery with continuous digital assessment.', ['Dedicated Physics, Chem & Bio labs', 'Online MCQ practice banks', 'Individual mentor counseling']),
+      ('Wing 03', 'Junior College', 'Class 11 – Class 12', 'Focused streams in Science (PCM/PCB), Commerce, and Arts with integrated JEE, NEET, CET, and CA Foundation guidance.', ['Weekly mock test analytics', 'Smart LMS lecture notes', 'Career & university guidance']),
+      ('Wing 04', 'Undergraduate College', 'B.Sc. CS • B.Com • BBA', 'Industry-aligned 3-year degree programs combining core theory, real software/business projects, and placement training.', ['Live capstone & internship track', 'Coding, Finance & Startup clubs', 'Dedicated placement cell'])
     ] %}
-      <div class="vs-card p-5">
+      <div class="vs-card p-6 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800">{{ badge }}</span>
+            <span class="text-xs font-semibold text-amber-700">{{ grades }}</span>
+          </div>
+          <h3 class="text-lg font-extrabold text-[#0D3B26] mb-2">{{ title }}</h3>
+          <p class="text-xs text-gray-600 leading-relaxed mb-4">{{ desc }}</p>
+        </div>
+        <ul class="space-y-1.5 pt-3 border-t border-gray-100 text-xs text-gray-700">
+          {% for h in highlights %}
+            <li class="flex items-center gap-2">
+              <span class="text-emerald-600 font-bold">•</span>
+              <span>{{ h }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- 5. STEP-BY-STEP LOGIN-GATED ADMISSION PROCESS -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+  <div class="vs-card p-6 sm:p-8 bg-gradient-to-br from-white to-[#F7F6F2]">
+    <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">Transparent Paperless Admissions</div>
+        <h2 class="text-2xl font-extrabold text-[#0D3B26]">How to Apply at VidyaSetu (4 Simple Steps)</h2>
+        <p class="text-xs text-gray-600 mt-1">To keep every application verified and traceable, students create an account and sign in before opening the Admission Form.</p>
+      </div>
+      {% if toggles.get('enable_admissions', True) %}
+        {% if current_user.is_authenticated %}
+          <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-5 py-2.5 text-xs">Open Admission Form →</a>
+        {% else %}
+          <a href="{{ url_for('auth.login', next=url_for('public.admission_apply')) }}" class="vs-btn-primary px-5 py-2.5 text-xs">Sign In to Start Application →</a>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {% for step_no, title, desc, icon_name in [
+        ('Step 01', 'Create Student Account', 'Register in 30 seconds with a unique username, email, and password with live availability verification.', 'students'),
+        ('Step 02', 'Sign In to Portal', 'Log in through our unified VidyaSetu Portal to unlock your personal dashboard and the Online Admission Form.', 'shield'),
+        ('Step 03', 'Submit Admission Form', 'Choose your Class, Junior College stream, or UG program, enter parent details, and upload supporting documents.', 'admissions'),
+        ('Step 04', 'Review & Enrollment', 'Track status live, receive WhatsApp & MailSetu email approval, pay fees online, and get your Digital Campus ID.', 'certificates')
+      ] %}
+        <div class="p-5 rounded-xl bg-white border border-gray-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-extrabold text-emerald-700 uppercase tracking-wider">{{ step_no }}</span>
+            <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">{{ ui_icon(icon_name, 16) }}</div>
+          </div>
+          <h3 class="font-bold text-sm text-[#0D3B26]">{{ title }}</h3>
+          <p class="text-xs text-gray-600 leading-relaxed">{{ desc }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- 6. UNIFIED PORTAL ECOSYSTEM -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+  <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">All-in-One Digital Campus</div>
+  <h2 class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26] mb-6">Everything Managed Through Your VidyaSetu Portal</h2>
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+    {% for title, desc, icon_name in [
+      ('Login-Gated Online Admissions', 'Verified student accounts, digital document uploads, automated application numbers, and one-click principal approval.', 'admissions'),
+      ('QR / RFID Smart Attendance', 'Fast daily classroom & gate check-ins with automatic 10 AM WhatsApp absence alerts sent straight to parents.', 'qr'),
+      ('Online MCQ Exams & Report Cards', 'Conduct timed online tests, auto-grade marks, publish OTP-verified results, and generate printable PDF mark sheets.', 'quizzes'),
+      ('Transparent Fee & Receipt Ledger', 'Installment schedules, online fee checkout, automated due reminders, and instant official PDF fee receipts.', 'finance'),
+      ('WhatsApp & MailSetu Engine', 'Instant circulars, holiday notices, birthday wishes, PTM slot confirmations, and bus pickup-drop alerts.', 'communication'),
+      ('Dedicated Role Portals', 'Tailored workspaces for Students, Parents, Teachers, Accountants, Librarians, Receptionists, and School Admins.', 'dashboard')
+    ] %}
+      <div class="vs-card p-6">
         <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3">{{ ui_icon(icon_name, 20) }}</div>
         <h3 class="font-bold text-sm text-[#0D3B26] mb-1.5">{{ title }}</h3>
         <p class="text-xs text-gray-600 leading-relaxed">{{ desc }}</p>
@@ -91,63 +280,155 @@
   </div>
 </section>
 
-<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 lg:grid-cols-3 gap-6">
-  <div class="vs-card p-6">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="font-bold text-[#0D3B26]">Latest Notices</h3>
-      <a href="{{ url_for('public.notices') }}" class="text-xs font-semibold text-emerald-700">View All →</a>
-    </div>
-    <div class="space-y-3">
-      {% for n in notices %}
-        <div class="p-3 rounded-xl bg-[#F7F6F2]">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-[#0D3B26]">{{ n.title }}</span>
-            <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">{{ n.category }}</span>
-          </div>
-          <p class="text-xs text-gray-600 mt-1">{{ n.content }}</p>
+<!-- 7. CAMPUS INFRASTRUCTURE & STUDENT LIFE -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+  <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">Campus Facilities</div>
+  <h2 class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26] mb-6">Designed for Deep Learning, Safety &amp; Holistic Growth</h2>
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    {% for title, desc, icon_name in [
+      ('STEM, Coding & AI Labs', 'Modern computer science, robotics, physics, chemistry, and biology laboratories built for hands-on experimentation.', 'academics'),
+      ('Digital Library & Reading Hall', '18,000+ physical books, academic journals, e-book catalog, and automated book issue/return tracking.', 'library'),
+      ('GPS-Tracked Campus Transport', 'Safe bus routes across the city with live boarding logs and automated pickup & drop WhatsApp alerts for parents.', 'transport'),
+      ('Residential Hostels & Dining', 'Clean, warden-supervised student residences with structured study hours, nutritious meals, and digital visitor logs.', 'hostel'),
+      ('Sports, Houses & Clubs', 'Inter-house athletics, cricket, football, chess, debate, robotics, and cultural festivals tracked in the campus calendar.', 'events'),
+      ('Health, Wellness & Career Cell', 'On-campus infirmary, annual health records, student counseling, and college/career readiness workshops.', 'health')
+    ] %}
+      <div class="p-5 rounded-2xl bg-white border border-gray-200 flex items-start gap-4">
+        <div class="w-10 h-10 rounded-xl bg-[#0D3B26] text-white flex items-center justify-center shrink-0">
+          {{ ui_icon(icon_name, 18) }}
         </div>
-      {% else %}
-        <p class="text-xs text-gray-500">No public notices published yet.</p>
-      {% endfor %}
-    </div>
+        <div>
+          <h3 class="font-bold text-sm text-[#0D3B26]">{{ title }}</h3>
+          <p class="text-xs text-gray-600 mt-1 leading-relaxed">{{ desc }}</p>
+        </div>
+      </div>
+    {% endfor %}
   </div>
+</section>
 
-  <div class="vs-card p-6">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="font-bold text-[#0D3B26]">Upcoming Events</h3>
-      <a href="{{ url_for('public.cms_page', slug='events') }}" class="text-xs font-semibold text-emerald-700">Calendar →</a>
-    </div>
-    <div class="space-y-3">
-      {% for ev in events %}
-        <div class="flex items-start gap-3 p-3 rounded-xl bg-[#F7F6F2]">
-          <div class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white text-center shrink-0">
-            <div class="text-[10px] uppercase">{{ ev.event_date.strftime('%b') }}</div>
-            <div class="text-sm font-bold leading-none">{{ ev.event_date.strftime('%d') }}</div>
+<!-- 8. LIVE CAMPUS BOARD (NOTICES, EVENTS, ACHIEVERS) -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+  <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">Live From Campus</div>
+  <h2 class="text-2xl font-extrabold text-[#0D3B26] mb-6">Notices, Events &amp; Academic Achievers</h2>
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="vs-card p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-bold text-[#0D3B26]">Latest Notices</h3>
+        <a href="{{ url_for('public.notices') }}" class="text-xs font-semibold text-emerald-700">View All →</a>
+      </div>
+      <div class="space-y-3">
+        {% for n in notices %}
+          <div class="p-3 rounded-xl bg-[#F7F6F2]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-[#0D3B26]">{{ n.title }}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">{{ n.category }}</span>
+            </div>
+            <p class="text-xs text-gray-600 mt-1">{{ n.content }}</p>
           </div>
-          <div>
-            <div class="text-xs font-bold text-[#0D3B26]">{{ ev.title }}</div>
-            <div class="text-[11px] text-gray-500">{{ ev.venue }} • {{ ev.category }}</div>
-          </div>
-        </div>
-      {% endfor %}
+        {% else %}
+          <p class="text-xs text-gray-500">No public notices published yet.</p>
+        {% endfor %}
+      </div>
     </div>
-  </div>
 
-  <div class="vs-card p-6">
-    <h3 class="font-bold text-[#0D3B26] mb-4">Academic Achievers</h3>
-    <div class="space-y-3">
-      {% for t in toppers %}
-        <div class="flex items-center justify-between p-3 rounded-xl bg-emerald-50/70 border border-emerald-100">
-          <div>
-            <div class="text-sm font-bold text-[#0D3B26]">{{ t.student.full_name }}</div>
-            <div class="text-xs text-gray-600">{{ t.student.class_section }} • {{ t.exam.name }}</div>
+    <div class="vs-card p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-bold text-[#0D3B26]">Upcoming Events</h3>
+        <a href="{{ url_for('public.cms_page', slug='events') }}" class="text-xs font-semibold text-emerald-700">Calendar →</a>
+      </div>
+      <div class="space-y-3">
+        {% for ev in events %}
+          <div class="flex items-start gap-3 p-3 rounded-xl bg-[#F7F6F2]">
+            <div class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white text-center shrink-0">
+              <div class="text-[10px] uppercase">{{ ev.event_date.strftime('%b') }}</div>
+              <div class="text-sm font-bold leading-none">{{ ev.event_date.strftime('%d') }}</div>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-[#0D3B26]">{{ ev.title }}</div>
+              <div class="text-[11px] text-gray-500">{{ ev.venue }} • {{ ev.category }}</div>
+            </div>
           </div>
-          <span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold">{{ t.percentage }}%</span>
-        </div>
-      {% else %}
-        <p class="text-xs text-gray-500">Published toppers will appear here.</p>
-      {% endfor %}
+        {% else %}
+          <p class="text-xs text-gray-500">Upcoming campus events will appear here.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="vs-card p-6">
+      <h3 class="font-bold text-[#0D3B26] mb-4">Academic Achievers</h3>
+      <div class="space-y-3">
+        {% for t in toppers %}
+          <div class="flex items-center justify-between p-3 rounded-xl bg-emerald-50/70 border border-emerald-100">
+            <div>
+              <div class="text-sm font-bold text-[#0D3B26]">{{ t.student.full_name }}</div>
+              <div class="text-xs text-gray-600">{{ t.student.class_section }} • {{ t.exam.name }}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold">{{ t.percentage }}%</span>
+          </div>
+        {% else %}
+          <p class="text-xs text-gray-500">Published toppers will appear here.</p>
+        {% endfor %}
+      </div>
     </div>
   </div>
 </section>
+
+<!-- 9. FOUNDERS & LEADERSHIP MESSAGE -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+  <div class="vs-card p-7 sm:p-9 border-l-4 border-l-[#0D3B26]">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+      <div class="lg:col-span-8 space-y-3">
+        <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">From the Founders &amp; Campus Leadership</div>
+        <h2 class="text-2xl font-extrabold text-[#0D3B26]">Built to Run a Real School &amp; College With Clarity, Care, and Speed</h2>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          “VidyaSetu is our shared vision of what a modern Indian school and college should feel like — academically ambitious, deeply personal, and effortlessly organized. By running every admission, classroom, exam, fee ledger, library, and parent update on one unified portal, our educators stay focused on what matters most: helping every student discover their potential.”
+        </p>
+        <div class="text-xs font-bold text-[#0D3B26] pt-1">
+          VidyaSetu Founding &amp; Governance Board • {{ school.name }}
+        </div>
+      </div>
+      <div class="lg:col-span-4 flex flex-col gap-2.5">
+        <a href="{{ url_for('public.cms_page', slug='about') }}" class="px-5 py-3 rounded-xl bg-[#F7F6F2] hover:bg-emerald-50 text-xs font-bold text-[#0D3B26] flex items-center justify-between">
+          <span>Read Institutional Profile</span>
+          <span>→</span>
+        </a>
+        <a href="{{ url_for('public.cms_page', slug='faculty') }}" class="px-5 py-3 rounded-xl bg-[#F7F6F2] hover:bg-emerald-50 text-xs font-bold text-[#0D3B26] flex items-center justify-between">
+          <span>Meet Our Faculty &amp; Mentors</span>
+          <span>→</span>
+        </a>
+        <a href="{{ url_for('public.contact') }}" class="px-5 py-3 rounded-xl bg-[#F7F6F2] hover:bg-emerald-50 text-xs font-bold text-[#0D3B26] flex items-center justify-between">
+          <span>Schedule a Campus Visit</span>
+          <span>→</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 10. CLOSING PORTAL & ADMISSION CTA BAND -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-16">
+  <div class="rounded-2xl bg-[#0D3B26] text-white p-8 sm:p-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+    <div class="space-y-2 max-w-2xl">
+      <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Ready to Join the VidyaSetu Campus?</h2>
+      <p class="text-sm text-emerald-100 leading-relaxed">
+        Create your student account and sign in to unlock the Online Admission Portal, check application status, access study materials, or sign in as a Parent or Staff member.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-3 shrink-0">
+      {% if current_user.is_authenticated %}
+        <a href="{{ url_for('public.admission_apply') }}" class="px-6 py-3.5 rounded-xl font-extrabold text-sm" style="background:#F59E0B;color:#0D3B26;">
+          Open Admission Form →
+        </a>
+      {% else %}
+        <a href="{{ url_for('auth.register') }}" class="px-6 py-3.5 rounded-xl font-extrabold text-sm" style="background:#F59E0B;color:#0D3B26;">
+          Register Student Account →
+        </a>
+        <a href="{{ url_for('auth.login', next=url_for('public.admission_apply')) }}" class="px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/25 font-semibold text-sm">
+          Portal Sign In
+        </a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
 {% endblock %}
