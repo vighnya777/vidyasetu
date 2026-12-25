@@ -145,119 +145,180 @@ def _build_vidyasetu_email_html(
     safe_subj = html_lib.escape(subject or "VidyaSetu Notification")
     safe_name = html_lib.escape((recipient_name or "").strip())
     raw_body = str(body or "").strip()
-    safe_body = html_lib.escape(raw_body).replace("\n", "<br>")
+    tcode = (template_code or "").lower()
+    subj_low = (subject or "").lower()
 
-    # Detect 6-digit OTP to render a dedicated high-contrast OTP Vault Card
+    # Detect 6-digit OTP for dedicated verification strip
     otp_match = re.search(r"\b(\d{6})\b", raw_body)
     is_otp = bool(otp_match) and (
-        "otp" in (template_code or "").lower()
-        or "otp" in (subject or "").lower()
-        or "otp" in raw_body.lower()
+        "otp" in tcode or "otp" in subj_low or "otp" in raw_body.lower()
     )
 
     if is_otp:
         badge_label = "SECURITY VERIFICATION"
-        badge_bg = "#ECFDF5"
-        badge_fg = "#065F46"
-    elif (template_code or "").lower() == "admission_approved":
+        badge_bg = "#065F46"
+        badge_fg = "#ECFDF5"
+        accent_color = "#059669"
+    elif tcode == "admission_approved":
         badge_label = "ADMISSION APPROVED"
-        badge_bg = "#D1FAE5"
-        badge_fg = "#065F46"
-    elif (template_code or "").lower() == "admission_rejected":
+        badge_bg = "#065F46"
+        badge_fg = "#D1FAE5"
+        accent_color = "#059669"
+    elif tcode == "admission_rejected":
         badge_label = "ADMISSION UPDATE"
-        badge_bg = "#FEE2E2"
-        badge_fg = "#991B1B"
-    elif "admission" in (template_code or "").lower() or "admission" in (subject or "").lower():
+        badge_bg = "#991B1B"
+        badge_fg = "#FEE2E2"
+        accent_color = "#DC2626"
+    elif "result" in tcode or "result" in subj_low:
+        badge_label = "RESULT PUBLISHED"
+        badge_bg = "#92400E"
+        badge_fg = "#FEF3C7"
+        accent_color = "#D97706"
+    elif "fee" in tcode or "receipt" in tcode or "upi" in tcode or "payment" in subj_low:
+        badge_label = "FEE &amp; PAYMENT"
+        badge_bg = "#065F46"
+        badge_fg = "#D1FAE5"
+        accent_color = "#059669"
+    elif "admission" in tcode or "admission" in subj_low:
         badge_label = "ADMISSIONS DESK"
-        badge_bg = "#FEF3C7"
-        badge_fg = "#92400E"
+        badge_bg = "#92400E"
+        badge_fg = "#FEF3C7"
+        accent_color = "#D97706"
     else:
         badge_label = "OFFICIAL NOTIFICATION"
-        badge_bg = "#ECFDF5"
-        badge_fg = "#065F46"
+        badge_bg = "#065F46"
+        badge_fg = "#ECFDF5"
+        accent_color = "#059669"
 
-    greeting_html = (
-        f"<p style='margin:0 0 14px;font-size:15px;color:#374151;font-weight:600;'>Hello {safe_name},</p>"
-        if safe_name and "@" not in safe_name
-        else "<p style='margin:0 0 14px;font-size:15px;color:#374151;font-weight:600;'>Hello,</p>"
-    )
+    # Format body into clean editorial paragraphs (skip duplicate greeting if already in body)
+    body_blocks = [blk.strip() for blk in re.split(r"\n\s*\n", raw_body) if blk.strip()]
+    has_greeting = bool(body_blocks and re.match(r"^(dear|hello|hi)\b", body_blocks[0], re.IGNORECASE))
+    greeting_html = ""
+    if not has_greeting:
+        greeting_label = f"Hello {safe_name}," if safe_name and "@" not in safe_name else "Hello,"
+        greeting_html = (
+            f"<p style='margin:0 0 16px;font-size:15px;line-height:1.6;color:#111827;font-weight:700;'>"
+            f"{greeting_label}</p>"
+        )
 
-    otp_card_html = ""
+    paragraphs_html = []
+    for blk in body_blocks:
+        lines = [ln.strip() for ln in blk.splitlines() if ln.strip()]
+        # Render multi-line "Key: Value" detail blocks as a clean borderless hairline list
+        kv_lines = [ln for ln in lines if ":" in ln and len(ln.split(":", 1)[0]) <= 28 and not ln.lower().startswith(("http", "dear ", "hello "))]
+        if len(lines) >= 2 and len(kv_lines) == len(lines):
+            rows = []
+            for ln in lines:
+                k, v = ln.split(":", 1)
+                rows.append(
+                    "<tr>"
+                    f"<td style='padding:10px 12px 10px 0;border-bottom:1px solid #E5E7EB;font-size:13px;font-weight:600;color:#6B7280;white-space:nowrap;vertical-align:top;'>{html_lib.escape(k.strip())}</td>"
+                    f"<td style='padding:10px 0;border-bottom:1px solid #E5E7EB;font-size:14px;font-weight:700;color:#0D3B26;text-align:right;vertical-align:top;'>{html_lib.escape(v.strip())}</td>"
+                    "</tr>"
+                )
+            paragraphs_html.append(
+                "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:18px 0 22px;border-top:1px solid #E5E7EB;'>"
+                + "".join(rows)
+                + "</table>"
+            )
+        else:
+            safe_blk = html_lib.escape(blk).replace("\n", "<br>")
+            paragraphs_html.append(
+                f"<p style='margin:0 0 16px;font-size:15px;line-height:1.72;color:#374151;'>{safe_blk}</p>"
+            )
+
+    body_html = "".join(paragraphs_html)
+
+    # Full-width left-accented OTP strip (clean, no outer dashed box card)
+    otp_strip_html = ""
     if is_otp:
         otp_digits = otp_match.group(1)
-        otp_card_html = (
-            "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:24px 0;'>"
-            "<tr><td align='center' style='background:#F0FDF4;border:2px dashed #10B981;border-radius:16px;padding:24px 16px;'>"
-            "<div style='font-size:11px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase;color:#047857;margin-bottom:10px;'>"
+        spaced_digits = "&nbsp;".join(list(otp_digits))
+        otp_strip_html = (
+            "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:24px 0 26px;'>"
+            "<tr><td style='background:#F0FDF4;border-left:4px solid #059669;padding:22px 24px;'>"
+            "<div style='font-size:11px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:#047857;margin-bottom:10px;'>"
             "One-Time Verification Code</div>"
-            f"<div style='font-family:Courier New,Consolas,monospace;font-size:38px;font-weight:800;letter-spacing:10px;color:#0D3B26;line-height:1.1;'>{otp_digits}</div>"
-            "<div style='font-size:12px;color:#6B7280;margin-top:10px;'>Valid for <strong>10 minutes</strong> • Do not share this code with anyone</div>"
+            f"<div style='font-family:Consolas,Courier New,monospace;font-size:36px;font-weight:800;letter-spacing:4px;color:#0D3B26;line-height:1.15;'>{spaced_digits}</div>"
+            "<div style='font-size:12px;color:#4B5563;margin-top:10px;line-height:1.5;'>"
+            "Valid for <strong style='color:#0D3B26;'>10 minutes</strong> &bull; Never share this verification code with anyone."
+            "</div>"
             "</td></tr></table>"
         )
 
+    # Full-page edge-to-edge layout — ZERO outer card, ZERO side gutters, ZERO outer border-radius
     return (
         "<!DOCTYPE html>"
         "<html lang='en'>"
         "<head>"
         "<meta charset='UTF-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1.0'>"
+        "<meta name='color-scheme' content='light'>"
+        "<meta name='supported-color-schemes' content='light'>"
         f"<title>{safe_subj}</title>"
         "</head>"
-        "<body style='margin:0;padding:0;width:100%;min-height:100vh;background-color:#EEF3EF;"
-        "font-family:Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;'>"
-        # Full-page outer wrapper table
-        "<table role='presentation' width='100%' height='100%' cellpadding='0' cellspacing='0' "
-        "style='width:100%;min-height:100vh;background-color:#EEF3EF;background-image:linear-gradient(180deg,#0D3B26 0%,#0D3B26 190px,#EEF3EF 190px,#EEF3EF 100%);'>"
-        "<tr><td align='center' valign='top' style='padding:36px 20px 48px;'>"
-        # Full-width centered container (up to 680px)
+        "<body style='margin:0;padding:0;width:100%;background-color:#FFFFFF;"
+        "font-family:Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;"
+        "-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;'>"
+        # 1. FULL-BLEED FOREST EMERALD MASTHEAD
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='width:100%;background-color:#0D3B26;'>"
+        "<tr><td align='center' style='padding:0;'>"
         "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='max-width:680px;width:100%;margin:0 auto;'>"
-        # Top Brand Bar above main card
-        "<tr><td style='padding:0 4px 18px;'>"
+        "<tr><td style='padding:22px 24px;'>"
         "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
         "<td align='left' valign='middle'>"
         "<span style='display:inline-block;vertical-align:middle;width:36px;height:36px;line-height:36px;text-align:center;"
-        "border-radius:10px;background:#10B981;color:#ffffff;font-weight:800;font-size:18px;margin-right:10px;'>V</span>"
+        "border-radius:8px;background:#10B981;color:#FFFFFF;font-weight:800;font-size:18px;margin-right:10px;'>V</span>"
         "<span style='display:inline-block;vertical-align:middle;'>"
-        "<span style='display:block;font-size:20px;font-weight:800;color:#ffffff;letter-spacing:-0.3px;line-height:1.1;'>VidyaSetu</span>"
+        "<span style='display:block;font-size:19px;font-weight:800;color:#FFFFFF;letter-spacing:-0.3px;line-height:1.15;'>VidyaSetu</span>"
         "<span style='display:block;font-size:11px;color:#A7F3D0;letter-spacing:0.3px;'>Smart School. Brighter Future.</span>"
         "</span></td>"
         "<td align='right' valign='middle'>"
-        f"<span style='display:inline-block;padding:6px 12px;border-radius:999px;background:{badge_bg};color:{badge_fg};"
-        f"font-size:10px;font-weight:800;letter-spacing:1px;'>{badge_label}</span>"
-        "</td></tr></table></td></tr>"
-        # Main Elevated White Card
-        "<tr><td style='background:#ffffff;border-radius:22px;border:1px solid #D1FAE5;"
-        "box-shadow:0 18px 40px rgba(13,59,38,0.12);overflow:hidden;'>"
-        # Top Emerald Accent Bar
-        "<div style='height:5px;background:linear-gradient(90deg,#0D3B26 0%,#059669 60%,#F59E0B 100%);'></div>"
-        # Card Body
-        "<div style='padding:36px 36px 28px;'>"
-        f"<h1 style='margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:800;color:#0D3B26;letter-spacing:-0.3px;'>{safe_subj}</h1>"
+        f"<span style='display:inline-block;padding:5px 11px;border-radius:4px;background:{badge_bg};color:{badge_fg};"
+        f"border:1px solid rgba(255,255,255,0.18);font-size:10px;font-weight:800;letter-spacing:1.1px;'>{badge_label}</span>"
+        "</td></tr></table>"
+        "</td></tr></table>"
+        "</td></tr>"
+        # Full-bleed Emerald-to-Amber accent stripe
+        "<tr><td style='height:4px;line-height:4px;font-size:4px;background:linear-gradient(90deg,#059669 0%,#10B981 55%,#F59E0B 100%);'>&nbsp;</td></tr>"
+        "</table>"
+        # 2. FULL-BLEED EDITORIAL BODY (NO OUTER CARD)
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='width:100%;background-color:#FFFFFF;'>"
+        "<tr><td align='center' style='padding:0;'>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='max-width:680px;width:100%;margin:0 auto;'>"
+        "<tr><td style='padding:32px 24px 28px;'>"
+        f"<div style='font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:{accent_color};margin-bottom:8px;'>{badge_label}</div>"
+        f"<h1 style='margin:0 0 20px;font-size:24px;line-height:1.28;font-weight:800;color:#0D3B26;letter-spacing:-0.4px;'>{safe_subj}</h1>"
         f"{greeting_html}"
-        f"<p style='margin:0;font-size:15px;line-height:1.7;color:#374151;'>{safe_body}</p>"
-        f"{otp_card_html}"
-        # Security Advisory Box
-        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin-top:26px;'>"
-        "<tr><td style='background:#F7F6F2;border:1px solid #E5E7EB;border-radius:14px;padding:14px 18px;'>"
-        "<div style='font-size:12px;font-weight:700;color:#0D3B26;margin-bottom:4px;'>Security &amp; Privacy Notice</div>"
-        "<div style='font-size:12px;line-height:1.55;color:#6B7280;'>"
-        "If you did not request this message, you can safely ignore it. VidyaSetu staff will never call or message you asking for your OTP or password."
-        "</div></td></tr></table>"
-        "</div>"
-        # Card Footer
-        "<div style='padding:18px 36px;background:#F9FAFB;border-top:1px solid #E5E7EB;'>"
+        f"{body_html}"
+        f"{otp_strip_html}"
+        # Minimal editorial security notice (borderless, left accent only)
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin-top:28px;border-top:1px solid #E5E7EB;'>"
+        "<tr><td style='padding:18px 0 0;'>"
+        "<div style='border-left:3px solid #F59E0B;padding-left:14px;'>"
+        "<div style='font-size:12px;font-weight:700;color:#0D3B26;margin-bottom:3px;'>Security &amp; Privacy Notice</div>"
+        "<div style='font-size:12px;line-height:1.6;color:#6B7280;'>"
+        "If you did not request this email, you can safely ignore it. VidyaSetu staff will never call or message you asking for your OTP or password."
+        "</div></div>"
+        "</td></tr></table>"
+        "</td></tr></table>"
+        "</td></tr></table>"
+        # 3. FULL-BLEED INSTITUTIONAL FOOTER BAND
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='width:100%;background-color:#F7F6F2;border-top:1px solid #E5E7EB;'>"
+        "<tr><td align='center' style='padding:0;'>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='max-width:680px;width:100%;margin:0 auto;'>"
+        "<tr><td style='padding:20px 24px 28px;'>"
         "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
-        "<td align='left' style='font-size:11px;color:#6B7280;'>"
-        "<strong style='color:#0D3B26;'>VidyaSetu School &amp; College ERP</strong> • Academic Session 2026–27"
+        "<td align='left' style='font-size:12px;color:#4B5563;'>"
+        "<strong style='color:#0D3B26;'>VidyaSetu School &amp; College ERP</strong> &bull; Academic Session 2026&ndash;27"
         "</td>"
         "<td align='right' style='font-size:11px;color:#6B7280;'>Delivered via MailSetu</td>"
-        "</tr></table></div>"
-        "</td></tr>"
-        # Outer Sub-Footer
-        "<tr><td align='center' style='padding:20px 12px 0;font-size:11px;color:#6B7280;'>"
-        "Automated transactional email from VidyaSetu • Please do not reply directly to this address."
-        "</td></tr>"
-        "</table></td></tr></table>"
+        "</tr></table>"
+        "<div style='margin-top:10px;font-size:11px;line-height:1.5;color:#9CA3AF;'>"
+        "Automated transactional email from VidyaSetu. Please do not reply directly to this message."
+        "</div>"
+        "</td></tr></table>"
+        "</td></tr></table>"
         "</body></html>"
     )
 
