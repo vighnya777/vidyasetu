@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime
 from app.core.runtime.extensions import db
 from app.models.identity.core import TimestampMixin
@@ -25,13 +26,44 @@ class OnlineQuiz(TimestampMixin, db.Model):
     subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), nullable=False)
     exam_id = db.Column(db.Integer, db.ForeignKey("exams.id"), nullable=True)
     title = db.Column(db.String(180), nullable=False)
+    description = db.Column(db.Text, default="")
     duration_minutes = db.Column(db.Integer, default=20)
-    is_published = db.Column(db.Boolean, default=True)
+    scheduled_start = db.Column(db.DateTime, nullable=True)
+    scheduled_end = db.Column(db.DateTime, nullable=True)
+    passing_percentage = db.Column(db.Float, default=40.0)
+    negative_marking = db.Column(db.Float, default=0.0)
+    max_warnings = db.Column(db.Integer, default=3)
+    strict_proctoring = db.Column(db.Boolean, default=True)
+    shuffle_questions = db.Column(db.Boolean, default=False)
+    show_answers_after_submit = db.Column(db.Boolean, default=True)
+    is_published = db.Column(db.Boolean, default=False)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+
     school_class = db.relationship("SchoolClass")
     subject = db.relationship("Subject")
     exam = db.relationship("Exam")
-    questions = db.relationship("QuizQuestion", back_populates="quiz", cascade="all, delete-orphan")
+    creator = db.relationship("User", foreign_keys=[created_by])
+    questions = db.relationship(
+        "QuizQuestion",
+        back_populates="quiz",
+        cascade="all, delete-orphan",
+        order_by="QuizQuestion.id.asc()",
+    )
+
+    @property
+    def total_marks(self) -> float:
+        return round(sum(float(q.marks or 0.0) for q in self.questions), 2)
+
+    @property
+    def schedule_status(self) -> str:
+        if not self.is_published:
+            return "Draft"
+        now = datetime.utcnow()
+        if self.scheduled_start and now < self.scheduled_start:
+            return "Upcoming"
+        if self.scheduled_end and now > self.scheduled_end:
+            return "Ended"
+        return "Live"
 
 
 class QuizQuestion(TimestampMixin, db.Model):
@@ -45,7 +77,17 @@ class QuizQuestion(TimestampMixin, db.Model):
     option_d = db.Column(db.String(255), nullable=False)
     correct_option = db.Column(db.String(1), nullable=False)
     marks = db.Column(db.Float, default=1.0)
+    explanation = db.Column(db.Text, default="")
     quiz = db.relationship("OnlineQuiz", back_populates="questions")
+
+    def option_text(self, letter: str) -> str:
+        mapping = {
+            "A": self.option_a,
+            "B": self.option_b,
+            "C": self.option_c,
+            "D": self.option_d,
+        }
+        return mapping.get((letter or "").upper(), "")
 
 
 class QuizAttempt(TimestampMixin, db.Model):
@@ -57,10 +99,45 @@ class QuizAttempt(TimestampMixin, db.Model):
     score = db.Column(db.Float, default=0.0)
     max_score = db.Column(db.Float, default=0.0)
     percentage = db.Column(db.Float, default=0.0)
+    correct_count = db.Column(db.Integer, default=0)
+    wrong_count = db.Column(db.Integer, default=0)
+    unanswered_count = db.Column(db.Integer, default=0)
+    answers_json = db.Column(db.Text, default="{}")
+    time_taken_seconds = db.Column(db.Integer, default=0)
+    violation_count = db.Column(db.Integer, default=0)
+    tab_switches = db.Column(db.Integer, default=0)
+    fullscreen_exits = db.Column(db.Integer, default=0)
+    copy_attempts = db.Column(db.Integer, default=0)
+    devtools_attempts = db.Column(db.Integer, default=0)
+    violation_log_json = db.Column(db.Text, default="[]")
+    flagged_for_cheating = db.Column(db.Boolean, default=False)
+    auto_submitted = db.Column(db.Boolean, default=False)
+    auto_submit_reason = db.Column(db.String(120), default="")
+    status = db.Column(db.String(20), default="Submitted")
+    started_at = db.Column(db.DateTime, default=datetime.utcnow)
     synced_to_gradebook = db.Column(db.Boolean, default=False)
     submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
     quiz = db.relationship("OnlineQuiz")
     student = db.relationship("Student")
+
+    @property
+    def answers_map(self) -> dict:
+        try:
+            return json.loads(self.answers_json or "{}")
+        except Exception:
+            return {}
+
+    @property
+    def violation_logs(self) -> list:
+        try:
+            return json.loads(self.violation_log_json or "[]")
+        except Exception:
+            return []
+
+    @property
+    def passed(self) -> bool:
+        passing = float(self.quiz.passing_percentage or 40.0) if self.quiz else 40.0
+        return float(self.percentage or 0.0) >= passing
 
 
 class StudyMaterial(TimestampMixin, db.Model):
@@ -118,7 +195,6 @@ class TransportTripAlert(TimestampMixin, db.Model):
     message = db.Column(db.Text, default="")
     notified_count = db.Column(db.Integer, default=0)
     route = db.relationship("Route")
-    student = db.relationship("Student")
 
 
 class ActivityFee(TimestampMixin, db.Model):

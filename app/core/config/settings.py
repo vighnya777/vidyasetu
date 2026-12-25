@@ -45,6 +45,15 @@ class Config:
     MAILSETU_SMTP_ID = os.environ.get("MAILSETU_SMTP_ID", "").strip()
     MAILSETU_FROM_EMAIL = os.environ.get("MAILSETU_FROM_EMAIL", "").strip()
 
+    # Self-Hosted UPI Payment Gateway (mynkdev-21/upi-gateway) + Direct UPI Fallback
+    UPI_GATEWAY_BASE_URL = os.environ.get("UPI_GATEWAY_BASE_URL", "").strip().rstrip("/")
+    UPI_GATEWAY_API_KEY = os.environ.get("UPI_GATEWAY_API_KEY", "").strip()
+    UPI_GATEWAY_API_SECRET = os.environ.get("UPI_GATEWAY_API_SECRET", "").strip()
+    UPI_GATEWAY_WEBHOOK_SECRET = os.environ.get("UPI_GATEWAY_WEBHOOK_SECRET", "").strip()
+    UPI_MERCHANT_VPA = os.environ.get("UPI_MERCHANT_VPA", "").strip()
+    UPI_MERCHANT_NAME = os.environ.get("UPI_MERCHANT_NAME", "").strip()
+    UPI_ORDER_EXPIRY_MINUTES = int(os.environ.get("UPI_ORDER_EXPIRY_MINUTES", "15") or 15)
+
     # Razorpay
     RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "").strip()
     RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
@@ -74,6 +83,10 @@ class Config:
     @classmethod
     def mailsetu_live(cls):
         return bool(cls.MAILSETU_API_URL and cls.MAILSETU_API_KEY)
+
+    @classmethod
+    def upi_gateway_live(cls):
+        return bool(cls.UPI_GATEWAY_BASE_URL and cls.UPI_GATEWAY_API_KEY)
 
     @classmethod
     def razorpay_live(cls):

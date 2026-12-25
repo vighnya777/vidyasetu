@@ -4,6 +4,7 @@ from datetime import datetime, date
 from flask import (
     Blueprint,
     flash,
+    jsonify,
     g,
     redirect,
     render_template,
@@ -15,7 +16,7 @@ from flask import (
     current_app,
 )
 from werkzeug.utils import secure_filename
-from app.core.runtime.extensions import db
+from app.core.runtime.extensions import csrf, db
 from app.core.runtime.toggles import get_feature_toggles
 from app.models import (
     Admission,
@@ -35,8 +36,16 @@ from app.models import (
     Student,
 )
 from app.services.messaging.channels import normalize_indian_mobile, send_whatsapp
-from app.services.messaging.otp_service import request_otp, verify_otp, is_mock_otp_mode
+from app.services.messaging.otp_service import request_email_otp, verify_email_otp
+from app.models import UPIPaymentOrder
 from app.services.billing.payments import record_payment_and_receipt
+from app.services.billing.upi_gateway import (
+    check_upi_order_status,
+    create_upi_order,
+    generate_upi_qr_data_uri,
+    settle_upi_order,
+    verify_upi_webhook_signature,
+)
 from app.services.documents.pdf_service import generate_fee_receipt_pdf, generate_report_card_pdf
 
 public_bp = Blueprint("public", __name__)
@@ -125,28 +134,90 @@ def admission_apply():
         flash("Please sign in or create a student account first to open the Online Admission Portal.", "info")
         return redirect(url_for("auth.login", next=url_for("public.admission_apply")))
     school = g.school
+    if current_user.role_slug == "student" and Student.query.filter_by(school_id=school.id, user_id=current_user.id).first():
+        flash("Your admission is already confirmed! Welcome to your Student Portal.", "info")
+        return redirect(url_for("portals.student_dashboard"))
     if not get_feature_toggles(school.id).get("enable_admissions", True):
         flash("Online admissions are currently closed by the school administration.", "warning")
         return redirect(url_for("public.home"))
     classes = SchoolClass.query.filter_by(school_id=school.id).order_by(SchoolClass.numeric_order).all()
+
+    default_form = {
+        "student_name": "",
+        "class_id": str(classes[0].id) if classes else "",
+        "gender": "Male",
+        "dob": "",
+        "father_name": "",
+        "mother_name": "",
+        "parent_whatsapp": (current_user.phone or "").replace("+91", ""),
+        "parent_email": current_user.email or "",
+        "previous_school": "",
+        "address": "",
+        "consent": True,
+    }
+
     if request.method == "POST":
-        student_name = request.form.get("student_name", "").strip()
+        form_data = {
+            "student_name": request.form.get("student_name", "").strip(),
+            "class_id": request.form.get("class_id", "").strip(),
+            "gender": request.form.get("gender", "Male").strip(),
+            "dob": request.form.get("dob", "").strip(),
+            "father_name": request.form.get("father_name", "").strip(),
+            "mother_name": request.form.get("mother_name", "").strip(),
+            "parent_whatsapp": request.form.get("parent_whatsapp", "").strip(),
+            "parent_email": request.form.get("parent_email", "").strip(),
+            "previous_school": request.form.get("previous_school", "").strip(),
+            "address": request.form.get("address", "").strip(),
+            "consent": bool(request.form.get("consent")),
+        }
+        field_errors = {}
+
+        student_name = form_data["student_name"]
+        if not student_name or len(student_name) < 3 or any(ch.isdigit() for ch in student_name):
+            field_errors["student_name"] = "Enter a valid Student Full Name (at least 3 letters, no numbers)."
+
+        father_name = form_data["father_name"]
+        if not father_name or len(father_name) < 2 or any(ch.isdigit() for ch in father_name):
+            field_errors["father_name"] = "Father's Name is required (letters only, min 2 characters)."
+
+        parent_whatsapp = normalize_indian_mobile(form_data["parent_whatsapp"])
+        if not parent_whatsapp:
+            field_errors["parent_whatsapp"] = "Enter a valid 10-digit Indian mobile number starting with 6–9."
+
+        parent_email = form_data["parent_email"]
+        if parent_email and ("@" not in parent_email or "." not in parent_email.split("@")[-1]):
+            field_errors["parent_email"] = "Enter a valid email address (e.g. parent@example.com)."
+
+        dob_val = None
+        if form_data["dob"]:
+            try:
+                dob_val = datetime.strptime(form_data["dob"], "%Y-%m-%d").date()
+                if dob_val > datetime.utcnow().date():
+                    field_errors["dob"] = "Date of birth cannot be in the future."
+            except ValueError:
+                field_errors["dob"] = "Please enter a valid Date of Birth (YYYY-MM-DD)."
+
+        if not form_data["consent"]:
+            field_errors["consent"] = "Please accept the DPDP consent checkbox before submitting."
+
+        file = request.files.get("document")
+        if file and file.filename:
+            if not _allowed_file(file.filename):
+                field_errors["document"] = "Unsupported file format. Upload PDF, JPG, or PNG only."
+
         class_id = request.form.get("class_id", type=int)
         sc = db.session.get(SchoolClass, class_id) if class_id else None
         class_applying = sc.name if sc else request.form.get("class_applying", "Class 1")
-        parent_whatsapp = normalize_indian_mobile(request.form.get("parent_whatsapp", ""))
-        if not student_name or not parent_whatsapp:
-            flash("Please provide Student Name and a valid 10-digit Parent WhatsApp number.", "danger")
-            return redirect(url_for("public.admission_apply"))
 
-        dob_str = request.form.get("dob", "").strip()
-        dob_val = None
-        if dob_str:
-            try:
-                dob_val = datetime.strptime(dob_str, "%Y-%m-%d").date()
-            except ValueError:
-                flash("Please enter a valid Date of Birth (YYYY-MM-DD).", "danger")
-                return redirect(url_for("public.admission_apply"))
+        if field_errors:
+            flash("Please fix the highlighted fields below before submitting.", "danger")
+            return render_template(
+                "public/admission_apply.html",
+                classes=classes,
+                created_admission=None,
+                form_data=form_data,
+                field_errors=field_errors,
+            )
 
         seq = Admission.query.count() + 141
         app_no = f"VS-{datetime.utcnow().year}-{seq:04d}"
@@ -158,27 +229,23 @@ def admission_apply():
             school_id=school.id,
             application_no=app_no,
             student_name=student_name,
-            gender=request.form.get("gender", "Male"),
+            gender=form_data["gender"] or "Male",
             dob=dob_val,
             class_id=sc.id if sc else None,
             class_applying=class_applying,
-            father_name=request.form.get("father_name", "").strip(),
-            mother_name=request.form.get("mother_name", "").strip(),
+            father_name=father_name,
+            mother_name=form_data["mother_name"],
             parent_whatsapp=parent_whatsapp,
-            parent_email=request.form.get("parent_email", "").strip(),
-            address=request.form.get("address", "").strip(),
-            previous_school=request.form.get("previous_school", "").strip(),
-            consent_accepted=bool(request.form.get("consent")),
+            parent_email=parent_email,
+            address=form_data["address"],
+            previous_school=form_data["previous_school"],
+            consent_accepted=form_data["consent"],
             status="Pending",
         )
         db.session.add(adm)
         db.session.commit()
 
-        # Optional document upload
-        file = request.files.get("document")
-        if file and file.filename and not _allowed_file(file.filename):
-            flash("Document skipped: only PDF, JPG, and PNG files are allowed.", "warning")
-        elif file and file.filename and _allowed_file(file.filename):
+        if file and file.filename and _allowed_file(file.filename):
             os.makedirs(current_app.config["UPLOAD_FOLDER"], exist_ok=True)
             fname = secure_filename(f"{app_no}_{file.filename}")
             fpath = os.path.join(current_app.config["UPLOAD_FOLDER"], fname)
@@ -206,50 +273,37 @@ def admission_apply():
         flash(f"Application submitted successfully! Your Application Number is {app_no}.", "success")
         return render_template("public/admission_apply.html", classes=classes, created_admission=adm)
 
-    return render_template("public/admission_apply.html", classes=classes, created_admission=None)
+    return render_template(
+        "public/admission_apply.html",
+        classes=classes,
+        created_admission=None,
+        form_data=default_form,
+        field_errors={},
+    )
 
 
 @public_bp.route("/admissions/status", methods=["GET", "POST"])
 def admission_status():
     school = g.school
     admission = None
-    otp_preview = None
     step = "request"
     app_no = request.values.get("application_no", "").strip()
     phone = request.values.get("phone", "").strip()
 
     if request.method == "POST":
-        action = request.form.get("action")
-        if action == "send_otp":
-            adm = Admission.query.filter_by(school_id=school.id, application_no=app_no).first()
-            norm = normalize_indian_mobile(phone)
-            if not adm or adm.parent_whatsapp != norm:
-                flash("Application Number and registered Parent WhatsApp number do not match.", "danger")
-            else:
-                otp, err = request_otp(school.id, norm, "admission_status")
-                if err:
-                    flash(err, "danger")
-                else:
-                    step = "verify"
-                    if is_mock_otp_mode():
-                        flash(f"Verification OTP generated (Demo OTP: {otp.code}).", "info")
-                    flash("OTP sent to your registered WhatsApp number.", "info")
-        elif action == "verify_otp":
-            code = request.form.get("otp_code", "").strip()
-            ok, msg = verify_otp(phone, "admission_status", code)
-            if not ok:
-                flash(msg, "danger")
-                step = "verify"
-            else:
-                admission = Admission.query.filter_by(school_id=school.id, application_no=app_no).first()
-                step = "result"
+        adm = Admission.query.filter_by(school_id=school.id, application_no=app_no).first()
+        norm = normalize_indian_mobile(phone)
+        if not adm or adm.parent_whatsapp != norm:
+            flash("Application Number and registered Parent Mobile do not match.", "danger")
+        else:
+            admission = adm
+            step = "result"
 
     return render_template(
         "public/admission_status.html",
         step=step,
         app_no=app_no,
         phone=phone,
-        otp_preview=otp_preview,
         admission=admission,
     )
 
@@ -258,32 +312,49 @@ def admission_status():
 def pay_fees():
     school = g.school
     step = "request"
-    otp_preview = None
     student = None
     invoices = []
     roll_no = request.values.get("roll_number", "").strip()
-    phone = request.values.get("phone", "").strip()
+    email = request.values.get("email", "").strip().lower()
 
     if request.method == "POST":
         action = request.form.get("action")
         if action == "send_otp":
             st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
-            norm = normalize_indian_mobile(phone)
-            parent = st.primary_parent if st else None
-            if not st or not parent or parent.whatsapp_number != norm:
-                flash("Roll Number and registered Parent Mobile do not match.", "danger")
+            if not st:
+                flash("No student found with that Roll Number.", "danger")
+            elif not email or "@" not in email:
+                flash("Please enter a valid registered email address.", "danger")
             else:
-                otp, err = request_otp(school.id, norm, "fee_payment")
-                if err:
-                    flash(err, "danger")
+                parent = st.primary_parent
+                known_emails = set()
+                for cand in (
+                    getattr(parent, "email", "") if parent else "",
+                    getattr(st, "email", ""),
+                    st.user.email if getattr(st, "user", None) else "",
+                    parent.user.email if (parent and getattr(parent, "user", None)) else "",
+                ):
+                    c_clean = (cand or "").strip().lower()
+                    if c_clean and "@" in c_clean and not c_clean.endswith(".local"):
+                        known_emails.add(c_clean)
+
+                if known_emails and email not in known_emails:
+                    flash("Roll Number and registered Parent/Student Email do not match.", "danger")
                 else:
-                    step = "verify"
-                    if is_mock_otp_mode():
-                        flash(f"Verification OTP generated (Demo OTP: {otp.code}).", "info")
-                    flash("OTP sent to parent mobile.", "info")
+                    otp, err = request_email_otp(
+                        school.id,
+                        email,
+                        purpose="fee_payment",
+                        recipient_name=st.full_name,
+                    )
+                    if err:
+                        flash(err, "danger")
+                    else:
+                        step = "verify"
+                        flash(f"A 6-digit verification OTP has been sent to {email}.", "info")
         elif action == "verify_otp":
             code = request.form.get("otp_code", "").strip()
-            ok, msg = verify_otp(phone, "fee_payment", code)
+            ok, msg = verify_email_otp(email, "fee_payment", code)
             if not ok:
                 flash(msg, "danger")
                 step = "verify"
@@ -302,21 +373,142 @@ def pay_fees():
             if not inv or inv.balance_due <= 0:
                 flash("Invoice not found or already paid.", "warning")
             else:
-                _, receipt, _ = record_payment_and_receipt(
-                    inv, inv.balance_due, mode=mode, gateway="Mock"
+                order = create_upi_order(
+                    school,
+                    inv,
+                    redirect_url=url_for("public.pay_fees", _external=True),
                 )
-                session["last_receipt_no"] = receipt.receipt_no
-                return redirect(url_for("public.payment_success", receipt_no=receipt.receipt_no))
+                session["active_upi_order_ref"] = order.order_ref
+                return redirect(url_for("public.upi_checkout", order_ref=order.order_ref))
 
     return render_template(
         "public/fee_pay.html",
         step=step,
         roll_no=roll_no,
-        phone=phone,
-        otp_preview=otp_preview,
+        email=email,
         student=student,
         invoices=invoices,
     )
+
+
+@public_bp.route("/pay-fees/upi/<order_ref>", methods=["GET", "POST"])
+def upi_checkout(order_ref):
+    order = UPIPaymentOrder.query.filter_by(school_id=g.school.id, order_ref=order_ref).first_or_404()
+    allowed = (
+        session.get("active_upi_order_ref") == order.order_ref
+        or session.get("verified_fee_student_id") == order.student_id
+        or _can_access_student_record(order.student_id)
+    )
+    if not allowed:
+        flash("Please verify your Email OTP on the Pay Fees page to access this UPI checkout.", "warning")
+        return redirect(url_for("public.pay_fees"))
+
+    if request.method == "POST" and request.form.get("action") == "submit_utr":
+        utr = request.form.get("utr_number", "").strip().upper()
+        if len(utr) < 10:
+            flash("Please enter a valid 10–22 character UPI UTR / reference number.", "danger")
+        else:
+            order.utr_number = utr
+            if order.status == "Pending":
+                order.status = "UnderReview"
+            db.session.commit()
+            flash(f"UTR {utr} submitted! Automatic verification / accounts review is now active.", "info")
+
+    st_info = check_upi_order_status(order)
+    if st_info["status"] == "Paid" and st_info["receipt_no"]:
+        session["last_receipt_no"] = st_info["receipt_no"]
+        return redirect(url_for("public.payment_success", receipt_no=st_info["receipt_no"]))
+
+    invoice = db.session.get(Invoice, order.invoice_id)
+    qr_data_uri = generate_upi_qr_data_uri(order.upi_uri)
+    return render_template(
+        "public/upi_checkout.html",
+        order=order,
+        invoice=invoice,
+        qr_data_uri=qr_data_uri,
+        expires_in_seconds=st_info["expires_in_seconds"],
+    )
+
+
+@public_bp.route("/pay-fees/upi/<order_ref>/status", methods=["GET"])
+def upi_order_status(order_ref):
+    order = UPIPaymentOrder.query.filter_by(school_id=g.school.id, order_ref=order_ref).first_or_404()
+    st_info = check_upi_order_status(order)
+    if st_info["status"] == "Paid" and st_info["receipt_no"]:
+        session["last_receipt_no"] = st_info["receipt_no"]
+    return jsonify(st_info)
+
+
+@public_bp.route("/webhooks/upi-gateway", methods=["POST"])
+@csrf.exempt
+def upi_gateway_webhook_api():
+    """
+    Public signed webhook endpoint for mynkdev-21/upi-gateway.
+    Verifies timestamped HMAC-SHA256 signature (`t=...,v1=...`) and settles invoices automatically.
+    """
+    raw = request.get_data()
+    sig = (
+        request.headers.get("X-Webhook-Signature")
+        or request.headers.get("X-UPI-Signature")
+        or request.headers.get("X-Signature")
+        or ""
+    )
+    if not verify_upi_webhook_signature(raw, sig):
+        return jsonify({"error": "Invalid webhook signature"}), 401
+
+    payload = request.get_json(silent=True) or {}
+    event_type = str(payload.get("event") or payload.get("type") or "").strip().lower()
+    event_id = str(payload.get("event_id") or payload.get("id") or "").strip()
+    event_seq = payload.get("event_sequence")
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+
+    order_ref = str(
+        data.get("client_txn_id")
+        or data.get("order_ref")
+        or data.get("merchant_order_id")
+        or ""
+    ).strip()
+    gw_order_id = str(data.get("order_id") or data.get("id") or "").strip()
+
+    order = None
+    if order_ref:
+        order = UPIPaymentOrder.query.filter_by(order_ref=order_ref).first()
+    if not order and gw_order_id:
+        order = UPIPaymentOrder.query.filter_by(gateway_order_id=gw_order_id).first()
+    if not order:
+        return jsonify({"error": "UPI order not found"}), 404
+
+    if event_type in ("order.paid", "payment.captured", "paid", "success"):
+        utr = str(data.get("utr") or data.get("upi_txn_id") or data.get("txn_id") or "").strip()
+        order, receipt, created = settle_upi_order(
+            order,
+            utr=utr,
+            gateway_payment_id=utr or gw_order_id or order.order_ref,
+            event_id=event_id,
+            event_sequence=event_seq,
+        )
+        return jsonify({
+            "status": "ok",
+            "order_ref": order.order_ref,
+            "order_status": order.status,
+            "receipt_no": order.receipt_no,
+            "created": created,
+        })
+
+    if event_type in ("order.expired", "expired") and order.status == "Pending":
+        order.status = "Expired"
+        db.session.commit()
+    elif event_type in ("order.under_review", "under_review") and order.status == "Pending":
+        order.status = "UnderReview"
+        utr = str(data.get("utr") or "").strip()
+        if utr:
+            order.utr_number = utr
+        db.session.commit()
+    elif event_type in ("order.failed", "failed") and order.status == "Pending":
+        order.status = "Failed"
+        db.session.commit()
+
+    return jsonify({"status": "ok", "order_ref": order.order_ref, "order_status": order.status})
 
 
 def _can_access_student_record(student_id):
@@ -343,7 +535,7 @@ def payment_success(receipt_no):
         or _can_access_student_record(receipt.student_id)
     )
     if not allowed:
-        flash("Please verify your Parent Mobile OTP to view this receipt.", "warning")
+        flash("Please verify your Email OTP on the Pay Fees page to view this receipt.", "warning")
         return redirect(url_for("public.pay_fees"))
     return render_template("public/payment_success.html", receipt=receipt)
 
@@ -357,7 +549,7 @@ def download_receipt_pdf(receipt_no):
         or _can_access_student_record(receipt.student_id)
     )
     if not allowed:
-        flash("Please verify your Parent Mobile OTP to download this receipt.", "warning")
+        flash("Please verify your Email OTP on the Pay Fees page to download this receipt.", "warning")
         return redirect(url_for("public.pay_fees"))
     pdf_buf = generate_fee_receipt_pdf(g.school, receipt)
     return send_file(
@@ -370,10 +562,9 @@ def download_receipt_pdf(receipt_no):
 
 @public_bp.route("/results", methods=["GET", "POST"])
 def results():
-    """Never show result on roll number alone; require parent mobile OTP."""
+    """Verify roll number and registered parent mobile to show published results directly (no OTP)."""
     school = g.school
     step = "request"
-    otp_preview = None
     student = None
     report_cards = []
     selected_card = None
@@ -382,53 +573,33 @@ def results():
     phone = request.values.get("phone", "").strip()
 
     if request.method == "POST":
-        action = request.form.get("action")
-        if action == "send_otp":
-            st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
-            norm = normalize_indian_mobile(phone)
-            parent = st.primary_parent if st else None
-            if not st or not parent or parent.whatsapp_number != norm:
-                flash("Roll Number and registered Parent Mobile do not match.", "danger")
-            else:
-                otp, err = request_otp(school.id, norm, "result_view")
-                if err:
-                    flash(err, "danger")
-                else:
-                    step = "verify"
-                    if is_mock_otp_mode():
-                        flash(f"Verification OTP generated (Demo OTP: {otp.code}).", "info")
-                    flash("OTP sent to parent mobile for result verification.", "info")
-        elif action == "verify_otp":
-            code = request.form.get("otp_code", "").strip()
-            ok, msg = verify_otp(phone, "result_view", code)
-            if not ok:
-                flash(msg, "danger")
-                step = "verify"
-            else:
-                st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
-                if st:
-                    session["verified_result_student_id"] = st.id
-                    student = st
-                    report_cards = [
-                        rc
-                        for rc in ReportCard.query.filter_by(school_id=school.id, student_id=st.id).all()
-                        if rc.exam and rc.exam.is_published
-                    ]
-                    if report_cards:
-                        selected_card = report_cards[0]
-                        marks = Mark.query.filter_by(
-                            school_id=school.id,
-                            exam_id=selected_card.exam_id,
-                            student_id=st.id,
-                        ).all()
-                    step = "result"
+        st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
+        norm = normalize_indian_mobile(phone)
+        parent = st.primary_parent if st else None
+        if not st or not parent or parent.whatsapp_number != norm:
+            flash("Roll Number and registered Parent Mobile do not match.", "danger")
+        else:
+            session["verified_result_student_id"] = st.id
+            student = st
+            report_cards = [
+                rc
+                for rc in ReportCard.query.filter_by(school_id=school.id, student_id=st.id).all()
+                if rc.exam and rc.exam.is_published
+            ]
+            if report_cards:
+                selected_card = report_cards[0]
+                marks = Mark.query.filter_by(
+                    school_id=school.id,
+                    exam_id=selected_card.exam_id,
+                    student_id=st.id,
+                ).all()
+            step = "result"
 
     return render_template(
         "public/results.html",
         step=step,
         roll_no=roll_no,
         phone=phone,
-        otp_preview=otp_preview,
         student=student,
         report_cards=report_cards,
         selected_card=selected_card,
@@ -442,7 +613,7 @@ def download_result_pdf(rc_id):
     verified_sid = session.get("verified_result_student_id")
     allowed = (verified_sid == rc.student_id) or _can_access_student_record(rc.student_id)
     if not allowed:
-        flash("Please verify your Parent Mobile OTP to download this report card.", "warning")
+        flash("Please verify your Roll Number and Parent Mobile on the Results page to download this report card.", "warning")
         return redirect(url_for("public.results"))
     marks = Mark.query.filter_by(school_id=g.school.id, exam_id=rc.exam_id, student_id=rc.student_id).all()
     pdf_buf = generate_report_card_pdf(g.school, rc, marks)

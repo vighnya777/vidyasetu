@@ -129,3 +129,27 @@ class Payroll(TimestampMixin, db.Model):
     net_salary = db.Column(db.Float, default=0.0)
     status = db.Column(db.String(30), default="Generated")  # Generated, Paid
     staff = db.relationship("Staff")
+
+
+class UPIPaymentOrder(TimestampMixin, db.Model):
+    __tablename__ = "upi_payment_orders"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    order_ref = db.Column(db.String(60), unique=True, nullable=False, index=True)
+    gateway_order_id = db.Column(db.String(120), default="", index=True)
+    amount = db.Column(db.Float, nullable=False)
+    upi_uri = db.Column(db.Text, default="")
+    payment_url = db.Column(db.Text, default="")
+    status = db.Column(db.String(30), default="Pending", index=True)  # Pending, UnderReview, Paid, Expired, Failed
+    provider_mode = db.Column(db.String(30), default="DirectUPI")  # UPIGateway, DirectUPI
+    utr_number = db.Column(db.String(60), default="", index=True)
+    last_event_id = db.Column(db.String(120), default="")
+    last_event_sequence = db.Column(db.Integer, nullable=True)
+    receipt_no = db.Column(db.String(40), default="")
+    expires_at = db.Column(db.DateTime, nullable=True)
+    paid_at = db.Column(db.DateTime, nullable=True)
+
+    invoice = db.relationship("Invoice")
+    student = db.relationship("Student")

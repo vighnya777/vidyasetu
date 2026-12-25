@@ -40,6 +40,7 @@ from app.models.campus.finance import (
     Discount,
     Expense,
     Payroll,
+    UPIPaymentOrder,
 )
 from app.models.academic.exams import (
     Exam,

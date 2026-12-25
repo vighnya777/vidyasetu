@@ -16,7 +16,9 @@ from app.models import (
 )
 from app.services.system.audit_service import log_audit
 from app.services.documents.export_service import generate_excel_bytes
+from app.models import UPIPaymentOrder
 from app.services.billing.payments import record_payment_and_receipt, verify_razorpay_webhook_signature
+from app.services.billing.upi_gateway import settle_upi_order, verify_upi_webhook_signature
 from app.services.documents.pdf_service import generate_fee_receipt_pdf, generate_generic_table_pdf, generate_payslip_pdf
 from app.services.system.scheduler_jobs import send_fee_due_reminders
 from app.core.security.decorators import current_school_id, roles_required
@@ -160,6 +162,95 @@ def razorpay_webhook():
         gateway_payment_id=gw_pay_id,
     )
     return jsonify({"status": "ok", "receipt_no": receipt.receipt_no, "created": created})
+
+
+@finance_bp.route("/webhook/upi-gateway", methods=["POST"])
+@csrf.exempt
+def upi_gateway_webhook():
+    """
+    Signed webhook endpoint compatible with mynkdev-21/upi-gateway.
+    Verifies timestamped HMAC-SHA256 signature (`t=...,v1=...`), enforces
+    event_id/event_sequence idempotency, and automatically settles invoices.
+    """
+    raw = request.get_data()
+    sig = (
+        request.headers.get("X-Webhook-Signature")
+        or request.headers.get("X-UPI-Signature")
+        or request.headers.get("X-Signature")
+        or ""
+    )
+    if not verify_upi_webhook_signature(raw, sig):
+        return jsonify({"error": "Invalid webhook signature"}), 401
+
+    payload = request.get_json(silent=True) or {}
+    event_type = str(payload.get("event") or payload.get("type") or "").strip().lower()
+    event_id = str(payload.get("event_id") or payload.get("id") or "").strip()
+    event_seq = payload.get("event_sequence")
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+
+    order_ref = str(
+        data.get("client_txn_id")
+        or data.get("order_ref")
+        or data.get("merchant_order_id")
+        or ""
+    ).strip()
+    gw_order_id = str(data.get("order_id") or data.get("id") or "").strip()
+
+    order = None
+    if order_ref:
+        order = UPIPaymentOrder.query.filter_by(order_ref=order_ref).first()
+    if not order and gw_order_id:
+        order = UPIPaymentOrder.query.filter_by(gateway_order_id=gw_order_id).first()
+    if not order:
+        return jsonify({"error": "UPI order not found"}), 404
+
+    if event_type in ("order.paid", "payment.captured", "paid", "success"):
+        utr = str(data.get("utr") or data.get("upi_txn_id") or data.get("txn_id") or "").strip()
+        order, receipt, created = settle_upi_order(
+            order,
+            utr=utr,
+            gateway_payment_id=utr or gw_order_id or order.order_ref,
+            event_id=event_id,
+            event_sequence=event_seq,
+        )
+        return jsonify({
+            "status": "ok",
+            "order_ref": order.order_ref,
+            "order_status": order.status,
+            "receipt_no": order.receipt_no,
+            "created": created,
+        })
+
+    if event_type in ("order.expired", "expired") and order.status == "Pending":
+        order.status = "Expired"
+        if event_id:
+            order.last_event_id = event_id
+        if event_seq is not None:
+            order.last_event_sequence = int(event_seq)
+        db.session.commit()
+    elif event_type in ("order.under_review", "under_review") and order.status == "Pending":
+        order.status = "UnderReview"
+        utr = str(data.get("utr") or "").strip()
+        if utr:
+            order.utr_number = utr
+        db.session.commit()
+    elif event_type in ("order.failed", "failed") and order.status == "Pending":
+        order.status = "Failed"
+        db.session.commit()
+
+    return jsonify({"status": "ok", "order_ref": order.order_ref, "order_status": order.status})
+
+
+@finance_bp.route("/upi-orders/<int:order_id>/approve", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def approve_upi_order(order_id):
+    sid = current_school_id()
+    order = UPIPaymentOrder.query.filter_by(id=order_id, school_id=sid).first_or_404()
+    utr = request.form.get("utr_number", "").strip() or order.utr_number
+    order, receipt, _ = settle_upi_order(order, utr=utr)
+    log_audit("APPROVE_UPI_ORDER", "UPIPaymentOrder", order.id, f"{order.order_ref} UTR={utr} Receipt={order.receipt_no}")
+    flash(f"UPI payment {order.order_ref} verified! Receipt {order.receipt_no} issued.", "success")
+    return redirect(url_for("finance.index"))
 
 
 @finance_bp.route("/trigger-reminders", methods=["POST"])
