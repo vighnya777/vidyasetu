@@ -1,0 +1,259 @@
+from datetime import date, datetime
+from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, send_file, url_for
+from flask_login import current_user
+from app.core.runtime.extensions import csrf, db
+from app.models import (
+    Discount,
+    Expense,
+    FeeStructure,
+    Invoice,
+    Payment,
+    Payroll,
+    Receipt,
+    SchoolClass,
+    Staff,
+    Student,
+)
+from app.services.system.audit_service import log_audit
+from app.services.documents.export_service import generate_excel_bytes
+from app.services.billing.payments import record_payment_and_receipt, verify_razorpay_webhook_signature
+from app.services.documents.pdf_service import generate_fee_receipt_pdf, generate_generic_table_pdf, generate_payslip_pdf
+from app.services.system.scheduler_jobs import send_fee_due_reminders
+from app.core.security.decorators import current_school_id, roles_required
+
+finance_bp = Blueprint("finance", __name__, url_prefix="/admin/finance")
+
+
+@finance_bp.route("/")
+@roles_required("school_admin", "accountant")
+def index():
+    sid = current_school_id()
+    fee_structures = FeeStructure.query.filter_by(school_id=sid).all()
+    invoices = Invoice.query.filter_by(school_id=sid).order_by(Invoice.due_date.asc()).all()
+    receipts = Receipt.query.filter_by(school_id=sid).order_by(Receipt.created_at.desc()).limit(30).all()
+    expenses = Expense.query.filter_by(school_id=sid).order_by(Expense.expense_date.desc()).limit(25).all()
+    discounts = Discount.query.filter_by(school_id=sid).order_by(Discount.created_at.desc()).all()
+    payrolls = Payroll.query.filter_by(school_id=sid).order_by(Payroll.created_at.desc()).limit(20).all()
+    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
+    students = Student.query.filter_by(school_id=sid, status="Active").order_by(Student.roll_number).all()
+    staff_list = Staff.query.filter_by(school_id=sid, status="Active").all()
+
+    total_collected = sum(r.amount for r in Receipt.query.filter_by(school_id=sid).all())
+    total_due = sum(i.balance_due for i in invoices if i.status in ("Due", "Partial"))
+    total_expenses = sum(e.amount for e in Expense.query.filter_by(school_id=sid).all())
+
+    return render_template(
+        "admin/finance.html",
+        fee_structures=fee_structures,
+        invoices=invoices,
+        receipts=receipts,
+        expenses=expenses,
+        discounts=discounts,
+        payrolls=payrolls,
+        classes=classes,
+        students=students,
+        staff_list=staff_list,
+        total_collected=total_collected,
+        total_due=total_due,
+        total_expenses=total_expenses,
+    )
+
+
+@finance_bp.route("/structure/add", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def add_structure():
+    sid = current_school_id()
+    fs = FeeStructure(
+        school_id=sid,
+        class_id=request.form.get("class_id", type=int),
+        name=request.form.get("name", "Tuition Fee").strip(),
+        category=request.form.get("category", "Tuition"),
+        amount=request.form.get("amount", 0.0, type=float),
+        frequency=request.form.get("frequency", "Monthly"),
+        late_fee_per_day=request.form.get("late_fee_per_day", 10.0, type=float),
+    )
+    db.session.add(fs)
+    db.session.commit()
+    log_audit("CREATE", "FeeStructure", fs.id, f"{fs.name} INR {fs.amount}")
+    flash("Fee structure saved.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/invoice/add", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def create_invoice():
+    sid = current_school_id()
+    student_id = request.form.get("student_id", type=int)
+    fee_label = request.form.get("fee_label", "Monthly Tuition Fee").strip()
+    amount = request.form.get("total_amount", 0.0, type=float)
+    due_str = request.form.get("due_date", date.today().isoformat())
+    due_dt = datetime.strptime(due_str, "%Y-%m-%d").date()
+    inv_no = f"INV-{datetime.utcnow().year}-{Invoice.query.filter_by(school_id=sid).count() + 1001}"
+    inv = Invoice(
+        school_id=sid,
+        invoice_no=inv_no,
+        student_id=student_id,
+        fee_label=fee_label,
+        total_amount=amount,
+        due_date=due_dt,
+        status="Due",
+    )
+    db.session.add(inv)
+    db.session.commit()
+    log_audit("CREATE", "Invoice", inv.id, f"{inv_no} INR {amount}")
+    flash(f"Invoice {inv_no} created.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/invoice/<int:inv_id>/collect", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def collect_offline(inv_id):
+    sid = current_school_id()
+    inv = Invoice.query.filter_by(id=inv_id, school_id=sid).first_or_404()
+    amount = request.form.get("amount", inv.balance_due, type=float)
+    mode = request.form.get("mode", "Cash")
+    cheque_no = request.form.get("cheque_no", "").strip()
+    if amount <= 0:
+        flash("Payment amount must be greater than zero.", "danger")
+        return redirect(url_for("finance.index"))
+    _, receipt, _ = record_payment_and_receipt(
+        inv,
+        amount=amount,
+        mode=mode,
+        gateway="Offline",
+        collected_by=current_user.id,
+        cheque_no=cheque_no,
+    )
+    log_audit("COLLECT_FEE", "Receipt", receipt.id, f"{receipt.receipt_no} INR {amount} via {mode}")
+    flash(f"Payment recorded! Receipt {receipt.receipt_no} generated and logged for WhatsApp.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/webhook/razorpay", methods=["POST"])
+@csrf.exempt
+def razorpay_webhook():
+    """
+    Razorpay webhook endpoint: verifies HMAC signature, marks invoice Paid
+    idempotently, generates receipt PDF record, and triggers WhatsApp + Email.
+    """
+    raw = request.get_data()
+    sig = request.headers.get("X-Razorpay-Signature", "")
+    if not verify_razorpay_webhook_signature(raw, sig):
+        return jsonify({"error": "Invalid signature"}), 400
+    payload = request.get_json(silent=True) or {}
+    notes = payload.get("payload", {}).get("payment", {}).get("entity", {}).get("notes", {})
+    inv_id = notes.get("invoice_id") or payload.get("invoice_id")
+    gw_pay_id = (
+        payload.get("payload", {}).get("payment", {}).get("entity", {}).get("id")
+        or payload.get("gateway_payment_id")
+        or ""
+    )
+    inv = db.session.get(Invoice, int(inv_id)) if inv_id else None
+    if not inv:
+        return jsonify({"error": "Invoice not found"}), 404
+    amount = payload.get("amount", inv.balance_due)
+    _, receipt, created = record_payment_and_receipt(
+        inv,
+        amount=amount,
+        mode="UPI",
+        gateway="Razorpay",
+        gateway_payment_id=gw_pay_id,
+    )
+    return jsonify({"status": "ok", "receipt_no": receipt.receipt_no, "created": created})
+
+
+@finance_bp.route("/trigger-reminders", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def trigger_reminders():
+    sid = current_school_id()
+    sent = send_fee_due_reminders(sid)
+    log_audit("FEE_REMINDERS", "Invoice", sid, f"Triggered {sent} fee due reminders")
+    flash(f"Fee reminder automation finished: {sent} new WhatsApp reminders logged.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/expense/add", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def add_expense():
+    sid = current_school_id()
+    exp = Expense(
+        school_id=sid,
+        title=request.form.get("title", "").strip(),
+        category=request.form.get("category", "General"),
+        vendor_name=request.form.get("vendor_name", "").strip(),
+        amount=request.form.get("amount", 0.0, type=float),
+        expense_date=datetime.strptime(request.form.get("expense_date", date.today().isoformat()), "%Y-%m-%d").date(),
+        payment_mode=request.form.get("payment_mode", "Bank Transfer"),
+        recorded_by=current_user.id,
+    )
+    db.session.add(exp)
+    db.session.commit()
+    log_audit("CREATE", "Expense", exp.id, f"{exp.title} INR {exp.amount}")
+    flash("Expense recorded.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/payroll/generate", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def generate_payroll():
+    sid = current_school_id()
+    month_label = request.form.get("month_label", date.today().strftime("%B %Y")).strip()
+    staff_members = Staff.query.filter_by(school_id=sid, status="Active").all()
+    created = 0
+    for mem in staff_members:
+        exists = Payroll.query.filter_by(school_id=sid, staff_id=mem.id, month_label=month_label).first()
+        if exists:
+            continue
+        basic = mem.basic_salary or 30000.0
+        allowances = round(basic * 0.2, 2)
+        pf = round(basic * 0.12, 2)
+        tds = round(basic * 0.05, 2)
+        net = round(basic + allowances - pf - tds, 2)
+        db.session.add(
+            Payroll(
+                school_id=sid,
+                staff_id=mem.id,
+                month_label=month_label,
+                basic_salary=basic,
+                allowances=allowances,
+                pf_deduction=pf,
+                tds_deduction=tds,
+                net_salary=net,
+                status="Generated",
+            )
+        )
+        created += 1
+    db.session.commit()
+    log_audit("PAYROLL", "Payroll", month_label, f"Generated {created} payslips")
+    flash(f"Generated {created} payroll records for {month_label}.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/payroll/<int:payroll_id>/pdf")
+@roles_required("school_admin", "accountant")
+def payslip_pdf(payroll_id):
+    pr = Payroll.query.filter_by(id=payroll_id, school_id=current_school_id()).first_or_404()
+    buf = generate_payslip_pdf(g.school, pr)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"Payslip_{pr.staff.employee_code}_{pr.month_label.replace(' ', '_')}.pdf")
+
+
+@finance_bp.route("/receipt/<int:receipt_id>/pdf")
+@roles_required("school_admin", "accountant")
+def receipt_pdf(receipt_id):
+    rec = Receipt.query.filter_by(id=receipt_id, school_id=current_school_id()).first_or_404()
+    buf = generate_fee_receipt_pdf(g.school, rec)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"Receipt_{rec.receipt_no}.pdf")
+
+
+@finance_bp.route("/export/<fmt>")
+@roles_required("school_admin", "accountant")
+def export_fees(fmt):
+    sid = current_school_id()
+    invoices = Invoice.query.filter_by(school_id=sid).all()
+    headers = ["Invoice No", "Student", "Class", "Fee Label", "Total", "Paid", "Balance Due", "Due Date", "Status"]
+    rows = [[i.invoice_no, i.student.full_name, i.student.class_section, i.fee_label, i.total_amount, i.paid_amount, i.balance_due, i.due_date.isoformat(), i.status] for i in invoices]
+    if fmt == "xlsx":
+        buf = generate_excel_bytes("Fee Ledger", headers, rows)
+        return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", as_attachment=True, download_name="VidyaSetu_Fee_Ledger.xlsx")
+    buf = generate_generic_table_pdf(g.school, "Fee Collection & Dues Ledger", headers, rows)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name="VidyaSetu_Fee_Ledger.pdf")

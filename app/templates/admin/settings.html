@@ -1,0 +1,204 @@
+{% extends 'base_admin.html' %}
+{% block title %}Settings{% endblock %}
+{% block page_title %}Master Control Center: Modules ON/OFF, RBAC & Profile{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="vs-card p-6 space-y-5 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+      <div>
+        <h2 class="font-bold text-base text-[#0D3B26]">Master Feature & Automation Switches (ON / OFF)</h2>
+        <p class="text-gray-500 mt-0.5">Turn any module, Smart Suite feature, or WhatsApp automation ON or OFF in one click.</p>
+      </div>
+    </div>
+    <form method="POST" class="space-y-6">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="update_toggles">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {% for group_name, items in toggle_groups %}
+          <div class="p-4 rounded-xl bg-[#F7F6F2] border space-y-3">
+            <div class="font-bold text-sm text-[#0D3B26] border-b pb-2">{{ group_name }}</div>
+            <div class="space-y-2.5">
+              {% for key, label in items %}
+                {% set is_on = current_toggles.get(key, True) %}
+                <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white border cursor-pointer hover:bg-emerald-50/70">
+                  <span class="font-medium text-gray-800">{{ label }}</span>
+                  <span class="flex items-center gap-2 shrink-0">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if is_on %}bg-emerald-100 text-emerald-800{% else %}bg-gray-100 text-gray-500{% endif %}">{{ 'ON' if is_on else 'OFF' }}</span>
+                    <input type="checkbox" name="{{ key }}" value="1" {% if is_on %}checked{% endif %} class="w-4 h-4 accent-emerald-600">
+                  </span>
+                </label>
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      <div class="flex justify-end">
+        <button class="vs-btn-primary px-6 py-2.5 text-sm">Save All ON / OFF Switches</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="vs-card p-6 space-y-4 text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+      <div>
+        <h2 class="font-bold text-base text-[#0D3B26]">Role-Based Access Control (RBAC) Matrix</h2>
+        <p class="text-gray-500 mt-0.5">Control exactly which modules each staff role (Admin, Teacher, Accountant, Librarian, Receptionist) can open.</p>
+      </div>
+      <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="reset_rbac">
+        <button class="px-3.5 py-2 rounded-xl border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50">Reset Defaults</button>
+      </form>
+    </div>
+    <form method="POST" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="update_rbac">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="text-gray-500 border-b bg-[#F7F6F2]">
+              <th class="py-2.5 px-3 font-semibold text-[#0D3B26]">Module / Area</th>
+              {% for r_slug, r_label in rbac_roles %}
+                <th class="py-2.5 px-3 text-center font-semibold text-[#0D3B26]">{{ r_label }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            {% for m_key, m_label in rbac_modules %}
+              <tr class="hover:bg-emerald-50/70">
+                <td class="py-2.5 px-3 font-medium text-gray-800">{{ m_label }}</td>
+                {% for r_slug, r_label in rbac_roles %}
+                  {% set allowed = rbac_matrix.get(r_slug, {}).get(m_key, False) %}
+                  <td class="py-2.5 px-3 text-center">
+                    {% if r_slug == 'school_admin' and m_key == 'settings' %}
+                      <input type="hidden" name="rbac__{{ r_slug }}__{{ m_key }}" value="1">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Locked ON</span>
+                    {% else %}
+                      <input type="checkbox" name="rbac__{{ r_slug }}__{{ m_key }}" value="1" {% if allowed %}checked{% endif %} class="w-4 h-4 cursor-pointer accent-emerald-600">
+                    {% endif %}
+                  </td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="flex justify-end">
+        <button class="vs-btn-primary px-6 py-2.5 text-sm">Save RBAC Permissions</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+    <div class="vs-card p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-sm text-[#0D3B26]">Shraddha Berry WhatsApp</h2>
+        <span class="px-2.5 py-1 rounded-full font-semibold {% if berry_status.connected %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">
+          {% if berry_status.connected %}Connected{% else %}{{ berry_status.mode or 'Mock Mode' }}{% endif %}
+        </span>
+      </div>
+      <p class="text-gray-600">{{ berry_status.message or 'Set BERRY_WHATSAPP_URL and BERRY_WHATSAPP_API_KEY in .env to connect the private loopback gateway.' }}</p>
+      {% if berry_status.qr_data_url %}
+        <div class="p-3 bg-white border rounded-xl text-center">
+          <img src="{{ berry_status.qr_data_url }}" alt="WhatsApp QR" class="w-44 h-44 mx-auto">
+          <div class="text-[11px] text-gray-500 mt-2">Scan with WhatsApp Linked Devices</div>
+        </div>
+      {% endif %}
+      <form method="POST" class="space-y-2 pt-2 border-t">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="test_whatsapp">
+        <input name="test_phone" value="{{ school.phone }}" placeholder="+919876543210" class="w-full px-3 py-2 border rounded-xl">
+        <button class="w-full vs-btn-primary py-2">Send Test WhatsApp</button>
+      </form>
+      <form method="POST" class="space-y-2 pt-2 border-t">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="test_email">
+        <input name="test_email" type="email" value="{{ school.email }}" placeholder="office@vidyasetu.in" class="w-full px-3 py-2 border rounded-xl">
+        <button class="w-full py-2 rounded-xl border border-emerald-600 text-emerald-700 font-semibold hover:bg-emerald-50">Send Test Email (MailSetu)</button>
+      </form>
+      <div class="pt-3 border-t space-y-1.5">
+        <div class="font-semibold text-[#0D3B26]">Integration Status</div>
+        <div class="flex justify-between"><span>Shraddha Berry Gateway</span><span class="font-semibold">{{ 'Live' if integrations.berry_whatsapp else 'Mock' }}</span></div>
+        <div class="flex justify-between"><span>Meta Cloud Fallback</span><span class="font-semibold">{{ 'Configured' if integrations.meta_whatsapp else 'Off' }}</span></div>
+        <div class="flex justify-between"><span>Razorpay UPI / Cards</span><span class="font-semibold">{{ 'Live' if integrations.razorpay else 'Mock' }}</span></div>
+        <div class="flex justify-between"><span>MailSetu Email API</span><span class="font-semibold">{{ 'Live' if integrations.mailsetu else 'Mock' }}</span></div>
+        <div class="flex justify-between"><span>Direct SMTP Fallback</span><span class="font-semibold">{{ 'Live' if integrations.smtp else 'Off' }}</span></div>
+        <div class="flex justify-between"><span>SMS Gateway</span><span class="font-semibold">{{ 'Live' if integrations.sms else 'Mock' }}</span></div>
+      </div>
+      <a href="{{ url_for('settings.download_backup') }}" class="block w-full text-center py-2 rounded-xl border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50">Download Database Backup</a>
+    </div>
+
+    <div class="lg:col-span-2 vs-card p-6 space-y-4">
+      <h2 class="font-bold text-sm text-[#0D3B26]">School Profile & White-Label Theme</h2>
+      <form method="POST" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="update_profile">
+        <div><label class="text-gray-500">School Name</label><input name="name" value="{{ school.name }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">Tagline</label><input name="tagline" value="{{ school.tagline }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">Phone</label><input name="phone" value="{{ school.phone }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">Email</label><input name="email" value="{{ school.email }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">Academic Year</label><input name="academic_year_label" value="{{ school.academic_year_label }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">School Timings</label><input name="timings" value="{{ school.timings }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div class="md:col-span-2"><label class="text-gray-500">Address</label><input name="address" value="{{ school.address }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">Primary Theme Color</label><input name="theme_color" value="{{ school.theme_color }}" class="w-full mt-1 px-3 py-2 border rounded-xl font-mono"></div>
+        <div><label class="text-gray-500">Sidebar Color</label><input name="sidebar_color" value="{{ school.sidebar_color }}" class="w-full mt-1 px-3 py-2 border rounded-xl font-mono"></div>
+        <div class="md:col-span-2"><button class="vs-btn-primary px-6 py-2.5">Save School Settings</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+    <div class="vs-card p-6 space-y-3">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Create Staff User</h2>
+      <form method="POST" class="space-y-2.5">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="add_user">
+        <input name="full_name" required placeholder="Full Name" class="w-full px-3 py-2 border rounded-xl">
+        <input name="email" type="email" required placeholder="Email Address" class="w-full px-3 py-2 border rounded-xl">
+        <input name="phone" placeholder="Phone (+91...)" class="w-full px-3 py-2 border rounded-xl">
+        <select name="role_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
+          {% for r in roles %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}
+        </select>
+        <input name="password" type="password" value="vidyasetu123" placeholder="Password" class="w-full px-3 py-2 border rounded-xl">
+        <button class="w-full vs-btn-primary py-2.5">Create User</button>
+      </form>
+    </div>
+
+    <div class="lg:col-span-2 vs-card p-6 overflow-x-auto">
+      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Active Users ({{ users|length }})</h2>
+      <table class="w-full text-xs text-left">
+        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Name</th><th class="pb-2">Email</th><th class="pb-2">Role</th><th class="pb-2">Status</th></tr></thead>
+        <tbody class="divide-y">
+          {% for u in users %}
+            <tr>
+              <td class="py-2 font-semibold">{{ u.full_name }}</td>
+              <td class="py-2">{{ u.email }}</td>
+              <td class="py-2"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{{ u.role.name if u.role else '-' }}</span></td>
+              <td class="py-2">{{ 'Active' if u.is_active else 'Disabled' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="vs-card p-6 overflow-x-auto text-xs">
+    <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Audit Logs ({{ audit_logs|length }})</h2>
+    <table class="w-full text-left">
+      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Time</th><th class="pb-2">Action</th><th class="pb-2">Entity</th><th class="pb-2">Details</th></tr></thead>
+      <tbody class="divide-y">
+        {% for al in audit_logs %}
+          <tr>
+            <td class="py-2 text-gray-500">{{ al.created_at.strftime('%d %b %H:%M') }}</td>
+            <td class="py-2 font-mono font-semibold">{{ al.action }}</td>
+            <td class="py-2">{{ al.entity }} #{{ al.entity_id }}</td>
+            <td class="py-2 text-gray-600">{{ al.details }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="py-4 text-center text-gray-400">No audit entries yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

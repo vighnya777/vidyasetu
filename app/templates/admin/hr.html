@@ -1,0 +1,66 @@
+{% extends 'base_admin.html' %}
+{% block title %}HR & Staff{% endblock %}
+{% block page_title %}Staff Directory & Recruitment{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="vs-card p-6 text-xs space-y-3">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Add Staff Member</h2>
+      <form method="POST" class="space-y-2.5">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="full_name" required placeholder="Full Name" class="w-full px-3 py-2 border rounded-xl">
+        <div class="grid grid-cols-2 gap-2">
+          <input name="designation" value="Teacher" placeholder="Designation" class="px-3 py-2 border rounded-xl">
+          <input name="department" value="Academics" placeholder="Department" class="px-3 py-2 border rounded-xl">
+        </div>
+        <input name="qualification" placeholder="Qualification (e.g. M.Sc., B.Ed.)" class="w-full px-3 py-2 border rounded-xl">
+        <input name="phone" placeholder="Phone (+91...)" class="w-full px-3 py-2 border rounded-xl">
+        <input name="email" type="email" placeholder="Email Address" class="w-full px-3 py-2 border rounded-xl">
+        <input name="basic_salary" type="number" step="500" value="35000" placeholder="Basic Salary (INR)" class="w-full px-3 py-2 border rounded-xl">
+        <button class="w-full vs-btn-primary py-2.5">Add Staff</button>
+      </form>
+    </div>
+
+    <div class="lg:col-span-2 space-y-6">
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Staff Directory ({{ staff_list|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Code</th><th class="pb-2">Name</th><th class="pb-2">Role / Dept</th><th class="pb-2">Phone</th><th class="pb-2">Basic Salary</th></tr></thead>
+          <tbody class="divide-y">
+            {% for st in staff_list %}
+              <tr>
+                <td class="py-2 font-mono text-gray-500">{{ st.employee_code }}</td>
+                <td class="py-2 font-semibold">{{ st.full_name }}</td>
+                <td class="py-2">{{ st.designation }} · <span class="text-gray-500">{{ st.department }}</span></td>
+                <td class="py-2">{{ st.phone or '-' }}</td>
+                <td class="py-2 font-semibold">₹{{ '{:,.0f}'.format(st.basic_salary or 0) }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="5" class="py-4 text-center text-gray-400">No staff records found.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Career Applications ({{ careers|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Applicant</th><th class="pb-2">Position</th><th class="pb-2">Contact</th><th class="pb-2">Experience</th></tr></thead>
+          <tbody class="divide-y">
+            {% for c in careers %}
+              <tr>
+                <td class="py-2 font-semibold">{{ c.applicant_name }}</td>
+                <td class="py-2">{{ c.role_applied }}</td>
+                <td class="py-2">{{ c.phone }} / {{ c.email }}</td>
+                <td class="py-2 text-gray-600">{{ c.experience_years or '-' }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="py-4 text-center text-gray-400">No career applications received yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

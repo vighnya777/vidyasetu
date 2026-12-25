@@ -1,0 +1,58 @@
+{% extends 'base_admin.html' %}
+{% block title %}Super Admin — SaaS Schools{% endblock %}
+{% block page_title %}Multi-School SaaS Control Center{% endblock %}
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+  <div class="vs-card p-6">
+    <h2 class="font-bold text-[#0D3B26] mb-4">Onboard New School</h2>
+    <form method="POST" class="space-y-3 text-sm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="create_school">
+      <input name="name" required placeholder="School Name" class="w-full px-3 py-2 border rounded-xl">
+      <input name="slug" required placeholder="Slug (e.g., greenfield-high)" class="w-full px-3 py-2 border rounded-xl">
+      <input name="phone" placeholder="Office Phone" class="w-full px-3 py-2 border rounded-xl">
+      <input name="email" placeholder="Office Email" class="w-full px-3 py-2 border rounded-xl">
+      <select name="plan_name" class="w-full px-3 py-2 border rounded-xl bg-white">
+        <option>Starter</option><option>Standard</option><option selected>Enterprise</option>
+      </select>
+      <div class="flex flex-wrap gap-3 text-xs">
+        <label><input type="checkbox" name="enable_library" checked> Library</label>
+        <label><input type="checkbox" name="enable_transport" checked> Transport</label>
+        <label><input type="checkbox" name="enable_hostel" checked> Hostel</label>
+      </div>
+      <button class="w-full vs-btn-primary py-2.5 text-sm">Create School Tenant</button>
+    </form>
+  </div>
+
+  <div class="lg:col-span-2 vs-card p-6">
+    <h2 class="font-bold text-[#0D3B26] mb-4">Active Schools ({{ schools|length }})</h2>
+    <div class="space-y-4">
+      {% for sc in schools %}
+        <div class="p-4 rounded-xl border flex flex-wrap items-center justify-between gap-4 text-sm">
+          <div>
+            <div class="font-bold text-[#0D3B26]">{{ sc.name }} <span class="text-xs font-normal text-gray-500">({{ sc.slug }})</span></div>
+            <div class="text-xs text-gray-500">Plan: {{ sc.plan_name }} • Expires {{ sc.plan_expiry }}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <form method="POST" class="flex items-center gap-2 text-xs">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="toggle_features">
+              <input type="hidden" name="school_id" value="{{ sc.id }}">
+              <label><input type="checkbox" name="enable_library" {% if sc.enable_library %}checked{% endif %}> Lib</label>
+              <label><input type="checkbox" name="enable_transport" {% if sc.enable_transport %}checked{% endif %}> Bus</label>
+              <label><input type="checkbox" name="enable_hostel" {% if sc.enable_hostel %}checked{% endif %}> Hostel</label>
+              <button class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-semibold border">Save</button>
+            </form>
+            <form method="POST">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="switch_school">
+              <input type="hidden" name="school_id" value="{{ sc.id }}">
+              <button class="vs-btn-primary px-3 py-1.5 text-xs">Switch</button>
+            </form>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

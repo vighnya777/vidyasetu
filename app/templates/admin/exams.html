@@ -1,0 +1,78 @@
+{% extends 'base_admin.html' %}
+{% block title %}Exams & Results{% endblock %}
+{% block page_title %}Examinations, Marks & Report Cards{% endblock %}
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+  <div class="vs-card p-6 space-y-5 text-xs">
+    <div>
+      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Create Examination</h2>
+      <form method="POST" action="{{ url_for('exams.create_exam') }}" class="space-y-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="name" required placeholder="e.g., Final Exam 2027" class="w-full px-3 py-2 border rounded-xl">
+        <select name="class_id" class="w-full px-3 py-2 border rounded-xl bg-white">{% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
+        <button class="w-full vs-btn-primary py-2">Create Exam</button>
+      </form>
+    </div>
+    <div class="border-t pt-4 space-y-2">
+      <div class="font-bold text-sm text-[#0D3B26]">Exams List</div>
+      {% for ex in exams %}
+        <a href="{{ url_for('exams.index', exam_id=ex.id) }}" class="block p-3 rounded-xl border {% if selected_exam and selected_exam.id == ex.id %}bg-emerald-50 border-emerald-300{% else %}bg-white{% endif %}">
+          <div class="font-bold text-[#0D3B26]">{{ ex.name }}</div>
+          <div class="text-gray-500">{{ ex.school_class.name }} • {% if ex.is_published %}<span class="text-emerald-700 font-semibold">Published</span>{% else %}Draft{% endif %}</div>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="lg:col-span-2 space-y-6">
+    {% if selected_exam %}
+      <div class="vs-card p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="font-bold text-[#0D3B26]">{{ selected_exam.name }} — {{ selected_exam.school_class.name }}</h2>
+            <p class="text-xs text-gray-500">Enter subject marks and publish to notify parents via WhatsApp</p>
+          </div>
+          <form method="POST" action="{{ url_for('exams.publish_exam', exam_id=selected_exam.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="vs-btn-primary px-4 py-2 text-xs">Publish Results & Notify Parents</button>
+          </form>
+        </div>
+
+        <form method="POST" action="{{ url_for('exams.save_marks', exam_id=selected_exam.id) }}" class="space-y-3 text-xs">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="flex items-center gap-2">
+            <label class="font-semibold">Subject:</label>
+            <select name="subject_id" class="px-3 py-1.5 border rounded-xl bg-white">{% for sub in subjects %}<option value="{{ sub.id }}">{{ sub.name }} (Max {{ sub.max_marks }})</option>{% endfor %}</select>
+            <button class="vs-btn-primary px-4 py-1.5">Save Marks</button>
+          </div>
+          <div class="max-h-64 overflow-y-auto border rounded-xl">
+            <table class="w-full text-left">
+              <thead><tr class="bg-gray-50 border-b"><th class="p-2.5">Roll</th><th class="p-2.5">Student</th><th class="p-2.5">Marks</th><th class="p-2.5">Admit Card</th></tr></thead>
+              <tbody class="divide-y">
+                {% for st in students[:20] %}
+                  <tr>
+                    <td class="p-2.5 font-mono">{{ st.roll_number }}</td>
+                    <td class="p-2.5 font-semibold">{{ st.full_name }}</td>
+                    <td class="p-2.5"><input type="number" step="0.5" name="marks_{{ st.id }}" placeholder="0-100" class="w-24 px-2 py-1 border rounded-lg"></td>
+                    <td class="p-2.5"><a href="{{ url_for('exams.admit_card_pdf', exam_id=selected_exam.id, student_id=st.id) }}" class="text-emerald-700 font-semibold">PDF ↓</a></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </form>
+      </div>
+
+      <div class="vs-card p-6 text-xs">
+        <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Generated Report Cards ({{ report_cards|length }})</h3>
+        {% for rc in report_cards %}
+          <div class="py-2 border-b flex items-center justify-between">
+            <span><strong>#{{ rc.class_rank }} {{ rc.student.full_name }}</strong> (Roll {{ rc.student.roll_number }}) — {{ "%.0f"|format(rc.total_obtained) }}/{{ "%.0f"|format(rc.total_max) }} ({{ rc.percentage }}% • {{ rc.result_status }})</span>
+            <a href="{{ url_for('exams.admin_report_card_pdf', rc_id=rc.id) }}" class="text-emerald-700 font-bold">Report Card PDF ↓</a>
+          </div>
+        {% else %}<p class="text-gray-400">Publish the exam to compute report cards and ranks.</p>{% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

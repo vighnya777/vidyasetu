@@ -1,0 +1,82 @@
+{% extends 'base_admin.html' %}
+{% block title %}Inventory & Assets{% endblock %}
+{% block page_title %}Store Inventory & Fixed Asset Register{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="vs-card p-6 text-xs space-y-5">
+      <div>
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Add Inventory Stock</h2>
+        <form method="POST" class="space-y-2.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_item">
+          <input name="item_name" required placeholder="Item Name (e.g. Whiteboard Markers)" class="w-full px-3 py-2 border rounded-xl">
+          <div class="grid grid-cols-2 gap-2">
+            <input name="category" value="Stationery" placeholder="Category" class="px-3 py-2 border rounded-xl">
+            <input name="location" value="Main Store" placeholder="Location" class="px-3 py-2 border rounded-xl">
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input name="quantity" type="number" min="1" value="10" placeholder="Quantity" class="px-3 py-2 border rounded-xl">
+            <input name="unit" value="pcs" placeholder="Unit" class="px-3 py-2 border rounded-xl">
+          </div>
+          <button class="w-full vs-btn-primary py-2.5">Add Stock Item</button>
+        </form>
+      </div>
+      <div class="pt-4 border-t">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Register Fixed Asset</h2>
+        <form method="POST" class="space-y-2.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_asset">
+          <input name="name" required placeholder="Asset Name (e.g. Smart Projector)" class="w-full px-3 py-2 border rounded-xl">
+          <div class="grid grid-cols-2 gap-2">
+            <input name="category" value="IT" placeholder="Category" class="px-3 py-2 border rounded-xl">
+            <input name="purchase_cost" type="number" step="100" value="25000" placeholder="Cost (INR)" class="px-3 py-2 border rounded-xl">
+          </div>
+          <button class="w-full vs-btn-primary py-2.5">Register Asset</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="lg:col-span-2 space-y-6">
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Consumable Stock ({{ items|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Item</th><th class="pb-2">Category</th><th class="pb-2">Qty</th><th class="pb-2">Store Location</th></tr></thead>
+          <tbody class="divide-y">
+            {% for it in items %}
+              <tr>
+                <td class="py-2 font-semibold">{{ it.item_name }}</td>
+                <td class="py-2">{{ it.category }}</td>
+                <td class="py-2 font-semibold">{{ it.quantity }} {{ it.unit }}</td>
+                <td class="py-2 text-gray-600">{{ it.location }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="py-4 text-center text-gray-400">No stock items added yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Fixed Assets ({{ assets|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Tag</th><th class="pb-2">Asset Name</th><th class="pb-2">Category</th><th class="pb-2">Cost</th><th class="pb-2">Condition</th></tr></thead>
+          <tbody class="divide-y">
+            {% for a in assets %}
+              <tr>
+                <td class="py-2 font-mono text-gray-500">{{ a.asset_tag }}</td>
+                <td class="py-2 font-semibold">{{ a.name }}</td>
+                <td class="py-2">{{ a.category }}</td>
+                <td class="py-2 font-semibold">₹{{ '{:,.0f}'.format(a.purchase_cost or 0) }}</td>
+                <td class="py-2"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{{ a.condition }}</span></td>
+              </tr>
+            {% else %}
+              <tr><td colspan="5" class="py-4 text-center text-gray-400">No fixed assets registered yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

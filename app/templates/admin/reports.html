@@ -1,0 +1,56 @@
+{% extends 'base_admin.html' %}
+{% block title %}Reports & UDISE+{% endblock %}
+{% block page_title %}Analytics, Demographics & Statutory UDISE+ Summary{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+    <div class="vs-card p-5">
+      <div class="text-xs text-gray-500">Total Active Students</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ total_students }}</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-xs text-gray-500">Boys</div>
+      <div class="text-2xl font-extrabold text-[#059669] mt-1">{{ gender_counts.get('Male', 0) }}</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-xs text-gray-500">Girls</div>
+      <div class="text-2xl font-extrabold text-[#059669] mt-1">{{ gender_counts.get('Female', 0) }}</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-xs text-gray-500">RTE Admissions (25% Quota)</div>
+      <div class="text-2xl font-extrabold text-amber-600 mt-1">{{ rte_count }}</div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="vs-card p-6">
+      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Category-wise Enrollment (UDISE+)</h2>
+      <table class="w-full text-xs text-left">
+        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Category</th><th class="pb-2">Student Count</th><th class="pb-2">Share</th></tr></thead>
+        <tbody class="divide-y">
+          {% for cat, cnt in category_counts.items() %}
+            <tr>
+              <td class="py-2 font-semibold">{{ cat or 'General' }}</td>
+              <td class="py-2">{{ cnt }}</td>
+              <td class="py-2 text-gray-500">{{ ((cnt / total_students * 100) if total_students else 0)|round(1) }}%</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="3" class="py-4 text-center text-gray-400">No student data available.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="vs-card p-6 space-y-3 text-xs">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Quick Exports</h2>
+      <p class="text-gray-500">Download live school registers for audits, compliance, and board reporting.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <a href="{{ url_for('students.export_students', fmt='xlsx') }}" class="px-4 py-3 rounded-xl border border-emerald-200 bg-emerald-50 text-[#0D3B26] font-semibold text-center hover:bg-emerald-100">Export Student Register (.xlsx)</a>
+        <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="px-4 py-3 rounded-xl border border-emerald-200 bg-emerald-50 text-[#0D3B26] font-semibold text-center hover:bg-emerald-100">Export Fee Ledger (.xlsx)</a>
+        <a href="{{ url_for('settings.download_backup') }}" class="px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-800 font-semibold text-center hover:bg-gray-50">Download SQLite Backup (.db)</a>
+        <a href="{{ url_for('communication.index') }}" class="px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-800 font-semibold text-center hover:bg-gray-50">View WhatsApp Audit Logs</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

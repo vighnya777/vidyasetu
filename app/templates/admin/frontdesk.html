@@ -1,0 +1,90 @@
+{% extends 'base_admin.html' %}
+{% block title %}Front Desk{% endblock %}
+{% block page_title %}Front Desk: Visitor Register & Student Gate Passes{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="vs-card p-6 text-xs space-y-5">
+      <div>
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Visitor Check-In</h2>
+        <form method="POST" class="space-y-2.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_visitor">
+          <input name="visitor_name" required placeholder="Visitor Full Name" class="w-full px-3 py-2 border rounded-xl">
+          <input name="phone" required placeholder="Mobile Number" class="w-full px-3 py-2 border rounded-xl">
+          <input name="id_proof" placeholder="ID Proof (Aadhaar / DL)" class="w-full px-3 py-2 border rounded-xl">
+          <input name="purpose" required placeholder="Purpose of Visit" class="w-full px-3 py-2 border rounded-xl">
+          <input name="whom_to_meet" required placeholder="Whom to Meet" class="w-full px-3 py-2 border rounded-xl">
+          <button class="w-full vs-btn-primary py-2.5">Issue Visitor Pass</button>
+        </form>
+      </div>
+      <div class="pt-4 border-t">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Issue Student Gate Pass</h2>
+        <form method="POST" class="space-y-2.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="gate_pass">
+          <select name="student_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">Select Student</option>
+            {% for s in students %}<option value="{{ s.id }}">{{ s.full_name }} ({{ s.roll_number }})</option>{% endfor %}
+          </select>
+          <input name="pickup_person" required placeholder="Authorized Pickup Person" class="w-full px-3 py-2 border rounded-xl">
+          <input name="reason" value="Early Leave" placeholder="Reason" class="w-full px-3 py-2 border rounded-xl">
+          <button class="w-full vs-btn-primary py-2.5">Issue Gate Pass</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="lg:col-span-2 space-y-6">
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Visitors ({{ visitors|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Pass</th><th class="pb-2">Visitor</th><th class="pb-2">Purpose / Host</th><th class="pb-2">In / Out</th><th class="pb-2">Action</th></tr></thead>
+          <tbody class="divide-y">
+            {% for v in visitors %}
+              <tr>
+                <td class="py-2 font-mono">{{ v.pass_no }}</td>
+                <td class="py-2"><div class="font-semibold">{{ v.visitor_name }}</div><div class="text-gray-500">{{ v.phone }}</div></td>
+                <td class="py-2">{{ v.purpose }} · <span class="text-gray-500">{{ v.whom_to_meet }}</span></td>
+                <td class="py-2 text-gray-600">{{ v.entry_time.strftime('%d %b %H:%M') }}{% if v.exit_time %} → {{ v.exit_time.strftime('%H:%M') }}{% endif %}</td>
+                <td class="py-2">
+                  {% if not v.exit_time %}
+                    <form method="POST" class="inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="action" value="exit_visitor">
+                      <input type="hidden" name="visitor_id" value="{{ v.id }}">
+                      <button class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-semibold">Check Out</button>
+                    </form>
+                  {% else %}
+                    <span class="text-emerald-700 font-semibold">Exited</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="5" class="py-4 text-center text-gray-400">No visitors logged yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Issued Gate Passes ({{ gate_passes|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Pass No</th><th class="pb-2">Student</th><th class="pb-2">Pickup By</th><th class="pb-2">Reason</th></tr></thead>
+          <tbody class="divide-y">
+            {% for g in gate_passes %}
+              <tr>
+                <td class="py-2 font-mono">{{ g.pass_no }}</td>
+                <td class="py-2 font-semibold">{{ g.student.full_name if g.student else '-' }}</td>
+                <td class="py-2">{{ g.pickup_person }}</td>
+                <td class="py-2 text-gray-600">{{ g.reason }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="py-4 text-center text-gray-400">No gate passes issued yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
