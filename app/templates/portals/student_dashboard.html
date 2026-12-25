@@ -9,6 +9,11 @@
       <h2 class="text-xl font-extrabold text-[#0D3B26]">Welcome, {{ student.full_name }}</h2>
       <p class="text-xs text-gray-500">{{ student.class_section }} • Roll No: {{ student.roll_number }}</p>
     </div>
+    {% if toggles.get('enable_admissions', True) %}
+      <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-4 py-2 text-xs">
+        Online Admission Portal →
+      </a>
+    {% endif %}
   </div>
 
   <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -102,6 +107,26 @@
         {% endfor %}
       </div>
     </div>
+  </div>
+</div>
+{% else %}
+<div class="vs-card p-8 max-w-2xl mx-auto text-center space-y-4">
+  <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900">
+    Student Account Active
+  </span>
+  <h2 class="text-2xl font-extrabold text-[#0D3B26]">Welcome to VidyaSetu, {{ current_user.full_name }}</h2>
+  <p class="text-sm text-gray-600 leading-relaxed">
+    Your student portal account is ready. Complete your Online Admission Application below to enroll in VidyaSetu School &amp; College, or track an existing application.
+  </p>
+  <div class="flex flex-wrap justify-center gap-3 pt-2">
+    {% if toggles.get('enable_admissions', True) %}
+      <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-6 py-3 text-sm">
+        Open Online Admission Form →
+      </a>
+    {% endif %}
+    <a href="{{ url_for('public.admission_status') }}" class="px-5 py-3 text-sm font-semibold text-[#0D3B26] bg-white border border-gray-300 rounded-xl hover:bg-gray-50">
+      Track Application Status
+    </a>
   </div>
 </div>
 {% endif %}

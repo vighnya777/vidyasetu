@@ -1,3 +1,4 @@
+from flask_login import current_user
 import os
 from datetime import datetime, date
 from flask import (
@@ -120,6 +121,9 @@ def cms_page(slug):
 
 @public_bp.route("/admissions/apply", methods=["GET", "POST"])
 def admission_apply():
+    if not current_user.is_authenticated:
+        flash("Please sign in or create a student account first to open the Online Admission Portal.", "info")
+        return redirect(url_for("auth.login", next=url_for("public.admission_apply")))
     school = g.school
     if not get_feature_toggles(school.id).get("enable_admissions", True):
         flash("Online admissions are currently closed by the school administration.", "warning")

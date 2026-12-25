@@ -38,7 +38,18 @@ def _clear_failures(key):
     _FAILED_LOGINS.pop(key, None)
 
 
+def _safe_next_url():
+    nxt = (request.values.get("next") or "").strip()
+    if nxt.startswith("/") and not nxt.startswith("//"):
+        if not nxt.startswith(("/admin", "/superadmin", "/teacher")):
+            return nxt
+    return None
+
+
 def _post_login_redirect(user):
+    nxt = _safe_next_url()
+    if nxt:
+        return redirect(nxt)
     if user.role_slug == "student":
         return redirect(url_for("portals.student_dashboard"))
     if user.role_slug == "parent":
