@@ -15,7 +15,7 @@ from app.models import (
     User,
 )
 from app.services.system.audit_service import log_audit
-from app.services.messaging.channels import normalize_indian_mobile, send_whatsapp
+from app.services.messaging.channels import normalize_indian_mobile, send_email, send_whatsapp
 from app.core.security.decorators import current_school_id, roles_required
 
 admissions_bp = Blueprint("admissions", __name__, url_prefix="/admin/admissions")
@@ -111,21 +111,39 @@ def approve(adm_id):
     first_name = parts[0]
     last_name = parts[1] if len(parts) > 1 else ""
 
-    # Create student user account
+    # Link existing registered applicant user if found (upgrades them to Full Student Portal), else create student user account
     student_role = Role.query.filter_by(slug="student").first()
-    st_email = f"student.{next_roll}@vidyasetu.local"
-    st_user = User.query.filter_by(email=st_email).first()
-    if not st_user and student_role:
-        st_user = User(
-            school_id=sid,
-            role_id=student_role.id,
-            full_name=adm.student_name,
-            email=st_email,
-            phone=adm.parent_whatsapp,
-        )
-        st_user.set_password("student123")
-        db.session.add(st_user)
-        db.session.flush()
+    st_user = None
+    if student_role:
+        if adm.parent_email:
+            candidate = User.query.filter(
+                db.func.lower(User.email) == adm.parent_email.strip().lower(),
+                User.role_id == student_role.id,
+            ).first()
+            if candidate and not Student.query.filter_by(school_id=sid, user_id=candidate.id).first():
+                st_user = candidate
+        if not st_user and adm.parent_whatsapp:
+            candidate = User.query.filter_by(phone=adm.parent_whatsapp, role_id=student_role.id).first()
+            if candidate and not Student.query.filter_by(school_id=sid, user_id=candidate.id).first():
+                st_user = candidate
+        if st_user:
+            st_user.full_name = adm.student_name
+            st_user.email_verified = True
+        else:
+            st_email = f"student.{next_roll}@vidyasetu.local"
+            st_user = User.query.filter_by(email=st_email).first()
+            if not st_user:
+                st_user = User(
+                    school_id=sid,
+                    role_id=student_role.id,
+                    full_name=adm.student_name,
+                    email=st_email,
+                    phone=adm.parent_whatsapp,
+                    email_verified=True,
+                )
+                st_user.set_password("student123")
+                db.session.add(st_user)
+                db.session.flush()
 
     student = Student(
         school_id=sid,
@@ -207,9 +225,36 @@ def approve(adm_id):
         recipient_name=parent.father_name or student.full_name,
         dedupe_key=f"adm-welcome-{adm.id}",
     )
+
+    notify_emails = []
+    if adm.parent_email and "@" in adm.parent_email:
+        notify_emails.append(adm.parent_email.strip().lower())
+    if st_user and st_user.email and "@" in st_user.email and not st_user.email.endswith(".local"):
+        if st_user.email.strip().lower() not in notify_emails:
+            notify_emails.append(st_user.email.strip().lower())
+
+    for recipient_email in notify_emails:
+        send_email(
+            school_id=sid,
+            to_email=recipient_email,
+            subject=f"Admission Approved — {student.full_name} ({adm.application_no}) | {g.school.name}",
+            body=(
+                f"Congratulations! Your admission application ({adm.application_no}) for {student.full_name} "
+                f"at {g.school.name} has been APPROVED.\n\n"
+                f"Assigned Class & Section: {student.class_section}\n"
+                f"Admission Number: {student.admission_no}\n"
+                f"Roll Number: {student.roll_number}\n"
+                f"Fee Invoice: {inv_no} (INR {fee_amount:,.0f})\n\n"
+                f"Your full Enrolled Student Portal is now active — sign in to access your timetable, study materials, homework, and scheduled exams."
+            ),
+            template_code="admission_approved",
+            recipient_name=student.full_name,
+            dedupe_key=f"adm-approved-email-{adm.id}-{recipient_email}",
+        )
+
     log_audit("APPROVE", "Admission", adm.id, f"Approved {adm.application_no} -> Student Roll {student.roll_number}, Invoice {inv_no}")
     flash(
-        f"Admission approved! Created Student {student.full_name} (Roll {student.roll_number}), Parent account, Invoice {inv_no}, and sent WhatsApp welcome message.",
+        f"Admission approved! Created Student {student.full_name} (Roll {student.roll_number}), Invoice {inv_no}, and sent Approval Email & WhatsApp notification.",
         "success",
     )
     return redirect(url_for("admissions.index"))
@@ -221,8 +266,32 @@ def reject(adm_id):
     sid = current_school_id()
     adm = Admission.query.filter_by(id=adm_id, school_id=sid).first_or_404()
     adm.status = "Rejected"
-    adm.rejection_reason = request.form.get("reason", "Criteria not met").strip()
+    adm.rejection_reason = request.form.get("reason", "Criteria not met").strip() or "Criteria not met"
     db.session.commit()
+
+    notify_email = (adm.parent_email or "").strip().lower()
+    if not notify_email and adm.parent_whatsapp:
+        linked_u = User.query.filter_by(phone=adm.parent_whatsapp).first()
+        if linked_u and linked_u.email and "@" in linked_u.email and not linked_u.email.endswith(".local"):
+            notify_email = linked_u.email.strip().lower()
+
+    if notify_email and "@" in notify_email:
+        send_email(
+            school_id=sid,
+            to_email=notify_email,
+            subject=f"Admission Application Update — {adm.student_name} ({adm.application_no}) | {g.school.name}",
+            body=(
+                f"We regret to inform you that your admission application ({adm.application_no}) for {adm.student_name} "
+                f"({adm.class_applying}) at {g.school.name} could not be approved at this time.\n\n"
+                f"Status: Rejected\n"
+                f"Remarks / Reason: {adm.rejection_reason}\n\n"
+                f"For clarification or re-application guidance, please contact the {g.school.name} Admissions Desk."
+            ),
+            template_code="admission_rejected",
+            recipient_name=adm.father_name or adm.student_name,
+            dedupe_key=f"adm-rejected-email-{adm.id}-{notify_email}",
+        )
+
     log_audit("REJECT", "Admission", adm.id, f"Rejected {adm.application_no}: {adm.rejection_reason}")
-    flash(f"Application {adm.application_no} marked as Rejected.", "warning")
+    flash(f"Application {adm.application_no} marked as Rejected and notification email sent.", "warning")
     return redirect(url_for("admissions.index"))

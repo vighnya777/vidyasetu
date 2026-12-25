@@ -1,6 +1,7 @@
 import html as html_lib
 import re
 import smtplib
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import requests
 from app.core.config.settings import Config
@@ -135,18 +136,129 @@ def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_n
     return log, True
 
 
-def _build_vidyasetu_email_html(subject: str, body: str) -> str:
+def _build_vidyasetu_email_html(
+    subject: str,
+    body: str,
+    recipient_name: str = "",
+    template_code: str = "email_notice",
+) -> str:
     safe_subj = html_lib.escape(subject or "VidyaSetu Notification")
-    safe_body = html_lib.escape(body or "").replace("\n", "<br>")
+    safe_name = html_lib.escape((recipient_name or "").strip())
+    raw_body = str(body or "").strip()
+    safe_body = html_lib.escape(raw_body).replace("\n", "<br>")
+
+    # Detect 6-digit OTP to render a dedicated high-contrast OTP Vault Card
+    otp_match = re.search(r"\b(\d{6})\b", raw_body)
+    is_otp = bool(otp_match) and (
+        "otp" in (template_code or "").lower()
+        or "otp" in (subject or "").lower()
+        or "otp" in raw_body.lower()
+    )
+
+    if is_otp:
+        badge_label = "SECURITY VERIFICATION"
+        badge_bg = "#ECFDF5"
+        badge_fg = "#065F46"
+    elif (template_code or "").lower() == "admission_approved":
+        badge_label = "ADMISSION APPROVED"
+        badge_bg = "#D1FAE5"
+        badge_fg = "#065F46"
+    elif (template_code or "").lower() == "admission_rejected":
+        badge_label = "ADMISSION UPDATE"
+        badge_bg = "#FEE2E2"
+        badge_fg = "#991B1B"
+    elif "admission" in (template_code or "").lower() or "admission" in (subject or "").lower():
+        badge_label = "ADMISSIONS DESK"
+        badge_bg = "#FEF3C7"
+        badge_fg = "#92400E"
+    else:
+        badge_label = "OFFICIAL NOTIFICATION"
+        badge_bg = "#ECFDF5"
+        badge_fg = "#065F46"
+
+    greeting_html = (
+        f"<p style='margin:0 0 14px;font-size:15px;color:#374151;font-weight:600;'>Hello {safe_name},</p>"
+        if safe_name and "@" not in safe_name
+        else "<p style='margin:0 0 14px;font-size:15px;color:#374151;font-weight:600;'>Hello,</p>"
+    )
+
+    otp_card_html = ""
+    if is_otp:
+        otp_digits = otp_match.group(1)
+        otp_card_html = (
+            "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:24px 0;'>"
+            "<tr><td align='center' style='background:#F0FDF4;border:2px dashed #10B981;border-radius:16px;padding:24px 16px;'>"
+            "<div style='font-size:11px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase;color:#047857;margin-bottom:10px;'>"
+            "One-Time Verification Code</div>"
+            f"<div style='font-family:Courier New,Consolas,monospace;font-size:38px;font-weight:800;letter-spacing:10px;color:#0D3B26;line-height:1.1;'>{otp_digits}</div>"
+            "<div style='font-size:12px;color:#6B7280;margin-top:10px;'>Valid for <strong>10 minutes</strong> • Do not share this code with anyone</div>"
+            "</td></tr></table>"
+        )
+
     return (
-        "<div style='font-family:Inter,Arial,sans-serif;background:#F7F6F2;padding:24px;'>"
-        "<div style='max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #E5E7EB;border-radius:16px;overflow:hidden;'>"
-        "<div style='background:#0D3B26;color:#ffffff;padding:18px 24px;font-weight:800;font-size:18px;'>VidyaSetu</div>"
-        f"<div style='padding:24px;color:#111827;font-size:14px;line-height:1.6;'>"
-        f"<h2 style='margin:0 0 12px;color:#0D3B26;font-size:16px;'>{safe_subj}</h2>"
-        f"<p style='margin:0;'>{safe_body}</p></div>"
-        "<div style='padding:12px 24px;background:#F9FAFB;border-top:1px solid #E5E7EB;color:#6B7280;font-size:11px;'>"
-        "Sent via VidyaSetu • Powered by MailSetu API</div></div></div>"
+        "<!DOCTYPE html>"
+        "<html lang='en'>"
+        "<head>"
+        "<meta charset='UTF-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1.0'>"
+        f"<title>{safe_subj}</title>"
+        "</head>"
+        "<body style='margin:0;padding:0;width:100%;min-height:100vh;background-color:#EEF3EF;"
+        "font-family:Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;'>"
+        # Full-page outer wrapper table
+        "<table role='presentation' width='100%' height='100%' cellpadding='0' cellspacing='0' "
+        "style='width:100%;min-height:100vh;background-color:#EEF3EF;background-image:linear-gradient(180deg,#0D3B26 0%,#0D3B26 190px,#EEF3EF 190px,#EEF3EF 100%);'>"
+        "<tr><td align='center' valign='top' style='padding:36px 20px 48px;'>"
+        # Full-width centered container (up to 680px)
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='max-width:680px;width:100%;margin:0 auto;'>"
+        # Top Brand Bar above main card
+        "<tr><td style='padding:0 4px 18px;'>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
+        "<td align='left' valign='middle'>"
+        "<span style='display:inline-block;vertical-align:middle;width:36px;height:36px;line-height:36px;text-align:center;"
+        "border-radius:10px;background:#10B981;color:#ffffff;font-weight:800;font-size:18px;margin-right:10px;'>V</span>"
+        "<span style='display:inline-block;vertical-align:middle;'>"
+        "<span style='display:block;font-size:20px;font-weight:800;color:#ffffff;letter-spacing:-0.3px;line-height:1.1;'>VidyaSetu</span>"
+        "<span style='display:block;font-size:11px;color:#A7F3D0;letter-spacing:0.3px;'>Smart School. Brighter Future.</span>"
+        "</span></td>"
+        "<td align='right' valign='middle'>"
+        f"<span style='display:inline-block;padding:6px 12px;border-radius:999px;background:{badge_bg};color:{badge_fg};"
+        f"font-size:10px;font-weight:800;letter-spacing:1px;'>{badge_label}</span>"
+        "</td></tr></table></td></tr>"
+        # Main Elevated White Card
+        "<tr><td style='background:#ffffff;border-radius:22px;border:1px solid #D1FAE5;"
+        "box-shadow:0 18px 40px rgba(13,59,38,0.12);overflow:hidden;'>"
+        # Top Emerald Accent Bar
+        "<div style='height:5px;background:linear-gradient(90deg,#0D3B26 0%,#059669 60%,#F59E0B 100%);'></div>"
+        # Card Body
+        "<div style='padding:36px 36px 28px;'>"
+        f"<h1 style='margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:800;color:#0D3B26;letter-spacing:-0.3px;'>{safe_subj}</h1>"
+        f"{greeting_html}"
+        f"<p style='margin:0;font-size:15px;line-height:1.7;color:#374151;'>{safe_body}</p>"
+        f"{otp_card_html}"
+        # Security Advisory Box
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin-top:26px;'>"
+        "<tr><td style='background:#F7F6F2;border:1px solid #E5E7EB;border-radius:14px;padding:14px 18px;'>"
+        "<div style='font-size:12px;font-weight:700;color:#0D3B26;margin-bottom:4px;'>Security &amp; Privacy Notice</div>"
+        "<div style='font-size:12px;line-height:1.55;color:#6B7280;'>"
+        "If you did not request this message, you can safely ignore it. VidyaSetu staff will never call or message you asking for your OTP or password."
+        "</div></td></tr></table>"
+        "</div>"
+        # Card Footer
+        "<div style='padding:18px 36px;background:#F9FAFB;border-top:1px solid #E5E7EB;'>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
+        "<td align='left' style='font-size:11px;color:#6B7280;'>"
+        "<strong style='color:#0D3B26;'>VidyaSetu School &amp; College ERP</strong> • Academic Session 2026–27"
+        "</td>"
+        "<td align='right' style='font-size:11px;color:#6B7280;'>Delivered via MailSetu</td>"
+        "</tr></table></div>"
+        "</td></tr>"
+        # Outer Sub-Footer
+        "<tr><td align='center' style='padding:20px 12px 0;font-size:11px;color:#6B7280;'>"
+        "Automated transactional email from VidyaSetu • Please do not reply directly to this address."
+        "</td></tr>"
+        "</table></td></tr></table>"
+        "</body></html>"
     )
 
 
@@ -177,7 +289,7 @@ def send_email(school_id, to_email, subject, body, template_code="email_notice",
                 "to": [to_email] if isinstance(to_email, str) else list(to_email),
                 "subject": str(subject)[:998],
                 "text": body,
-                "html": html_body or _build_vidyasetu_email_html(subject, body),
+                "html": html_body or _build_vidyasetu_email_html(subject, body, recipient_name=recipient_name, template_code=template_code),
             }
             if send_mode == "smtp":
                 payload["smtp_id"] = int(Config.MAILSETU_SMTP_ID)
@@ -199,10 +311,13 @@ def send_email(school_id, to_email, subject, body, template_code="email_notice",
             error_message = str(exc)[:400]
     elif Config.smtp_live():
         try:
-            msg = MIMEText(body, "plain", "utf-8")
+            rendered_html = html_body or _build_vidyasetu_email_html(subject, body, recipient_name=recipient_name, template_code=template_code)
+            msg = MIMEMultipart("alternative")
             msg["Subject"] = subject
             msg["From"] = Config.SMTP_FROM_EMAIL or Config.SMTP_USER
             msg["To"] = to_email
+            msg.attach(MIMEText(body, "plain", "utf-8"))
+            msg.attach(MIMEText(rendered_html, "html", "utf-8"))
             with smtplib.SMTP(Config.SMTP_HOST, Config.SMTP_PORT, timeout=10) as server:
                 server.starttls()
                 server.login(Config.SMTP_USER, Config.SMTP_PASSWORD)
