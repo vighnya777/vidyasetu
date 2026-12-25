@@ -10,9 +10,10 @@ from app.models import Parent, Role, Student, User
 from app.services.system.audit_service import log_audit
 from app.services.messaging.channels import normalize_indian_mobile
 from app.services.messaging.otp_service import (
-    is_mock_otp_mode,
+    request_email_otp,
     request_otp,
     request_privilege_otp,
+    verify_email_otp,
     verify_otp,
     verify_privilege_otp,
 )
@@ -104,6 +105,15 @@ def login():
                 return render_template("auth/login.html", mode="password", step=step, phone=phone, otp_preview=otp_preview), 429
             user = _resolve_user_by_identifier(identifier)
             if user and user.check_password(password):
+                if not getattr(user, "email_verified", True):
+                    sid = g.school.id if getattr(g, "school", None) else (user.school_id or 1)
+                    otp, err = request_email_otp(sid, user.email, purpose="email_verify", recipient_name=user.full_name)
+                    session["pending_verify_email"] = user.email
+                    if err:
+                        flash(err, "warning")
+                    else:
+                        flash(f"You are not verified yet. Please verify your email ({user.email}) with the 6-digit OTP sent to your inbox before logging in.", "warning")
+                    return redirect(url_for("auth.verify_email"))
                 _clear_failures(rk)
                 session.clear()
                 session["privileged_verified"] = False
@@ -118,37 +128,84 @@ def login():
             flash("Invalid Username, Email, Roll Number, or password.", "danger")
         elif action == "send_otp":
             mode = "otp"
+            sid = g.school.id if getattr(g, "school", None) else 1
             norm = normalize_indian_mobile(phone)
-            parent = Parent.query.filter_by(school_id=g.school.id, whatsapp_number=norm).first() if g.school else None
-            if not parent or not parent.user:
-                flash("No parent account found with this mobile number.", "danger")
+            target_user = None
+            send_target = ""
+            via_email = False
+            if norm:
+                parent = Parent.query.filter_by(school_id=sid, whatsapp_number=norm).first()
+                target_user = parent.user if (parent and parent.user) else User.query.filter_by(phone=norm, is_active=True).first()
+                send_target = norm
+            elif "@" in phone:
+                target_user = User.query.filter(func.lower(User.email) == phone.lower(), User.is_active.is_(True)).first()
+                if target_user:
+                    if normalize_indian_mobile(target_user.phone):
+                        send_target = normalize_indian_mobile(target_user.phone)
+                    else:
+                        send_target = target_user.email
+                        via_email = True
             else:
-                otp, err = request_otp(g.school.id, norm, "parent_login")
+                target_user = _resolve_user_by_identifier(phone)
+                if target_user:
+                    if normalize_indian_mobile(target_user.phone):
+                        send_target = normalize_indian_mobile(target_user.phone)
+                    elif target_user.email:
+                        send_target = target_user.email
+                        via_email = True
+            if not target_user or not send_target:
+                flash("No active account found for that mobile number or email.", "danger")
+            elif not getattr(target_user, "email_verified", True):
+                otp_v, err_v = request_email_otp(sid, target_user.email, purpose="email_verify", recipient_name=target_user.full_name)
+                session["pending_verify_email"] = target_user.email
+                if err_v:
+                    flash(err_v, "warning")
+                else:
+                    flash(f"You are not verified yet. Please verify your email ({target_user.email}) with the 6-digit OTP sent to your inbox before logging in.", "warning")
+                return redirect(url_for("auth.verify_email"))
+            else:
+                if "@" in send_target:
+                    via_email = True
+                otp, err = request_otp(sid, send_target, "parent_login", fallback_email=target_user.email, recipient_name=target_user.full_name)
                 if err:
                     flash(err, "danger")
                 else:
+                    phone = send_target
                     step = "verify"
-                    suffix = f" (Demo OTP: {otp.code})" if is_mock_otp_mode() else ""
-                    flash(f"OTP sent to your registered WhatsApp number.{suffix}", "info")
+                    used_email = via_email or ("@" in send_target) or (otp and str(otp.phone).startswith("email:"))
+                    if used_email and target_user.email:
+                        phone = target_user.email
+                    channel_label = f"email ({phone})" if used_email else "registered WhatsApp number"
+                    flash(f"A 6-digit OTP has been sent to your {channel_label}.", "info")
         elif action == "verify_otp":
             mode = "otp"
+            sid = g.school.id if getattr(g, "school", None) else 1
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_otp(phone, "parent_login", code)
             if not ok:
                 flash(msg, "danger")
                 step = "verify"
             else:
-                norm = normalize_indian_mobile(phone)
-                parent = Parent.query.filter_by(school_id=g.school.id, whatsapp_number=norm).first() if g.school else None
-                if parent and parent.user:
+                target_user = None
+                if "@" in phone:
+                    target_user = User.query.filter(func.lower(User.email) == phone.lower(), User.is_active.is_(True)).first()
+                else:
+                    norm = normalize_indian_mobile(phone)
+                    parent = Parent.query.filter_by(school_id=sid, whatsapp_number=norm).first()
+                    target_user = parent.user if (parent and parent.user) else User.query.filter_by(phone=norm, is_active=True).first()
+                if target_user:
+                    if not getattr(target_user, "email_verified", True):
+                        session["pending_verify_email"] = target_user.email
+                        flash(f"You are not verified yet. Please verify your email ({target_user.email}) before logging in.", "warning")
+                        return redirect(url_for("auth.verify_email"))
                     session.clear()
                     session["privileged_verified"] = False
-                    login_user(parent.user)
-                    parent.user.last_login_at = datetime.utcnow()
+                    login_user(target_user)
+                    target_user.last_login_at = datetime.utcnow()
                     db.session.commit()
-                    log_audit("LOGIN", "Parent", parent.id, "Parent OTP login", school_id=g.school.id)
-                    return redirect(url_for("portals.parent_dashboard"))
-                flash("Parent account not linked.", "danger")
+                    log_audit("LOGIN", "User", target_user.id, f"OTP login ({phone})", school_id=sid)
+                    return _post_login_redirect(target_user)
+                flash("Account not linked.", "danger")
 
     return render_template("auth/login.html", mode=mode, step=step, phone=phone, otp_preview=otp_preview)
 
@@ -194,15 +251,68 @@ def register():
                 username=username.lower(),
                 email=email,
                 phone="",
+                email_verified=False,
             )
             u.set_password(password)
             db.session.add(u)
             db.session.commit()
             log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email})", school_id=sid)
-            flash("Account created successfully! Sign in with your username and password.", "success")
-            return redirect(url_for("auth.login"))
+            otp, err = request_email_otp(sid, u.email, purpose="email_verify", recipient_name=u.full_name)
+            session["pending_verify_email"] = u.email
+            if err:
+                flash(err, "warning")
+            else:
+                flash(f"Account created! A 6-digit verification OTP has been sent to {u.email}.", "info")
+            return redirect(url_for("auth.verify_email"))
 
     return render_template("auth/register.html", errors=errors, form_data=form_data)
+
+
+
+
+@auth_bp.route("/verify-email", methods=["GET", "POST"])
+def verify_email():
+    if current_user.is_authenticated:
+        return _post_login_redirect(current_user)
+    email = (request.values.get("email") or session.get("pending_verify_email") or "").strip().lower()
+    sid = g.school.id if getattr(g, "school", None) else 1
+
+    if request.method == "POST":
+        action = request.form.get("action", "verify_email_otp")
+        if action == "resend_email_otp":
+            if not email:
+                flash("Please enter your registered email address to resend the verification OTP.", "warning")
+                return render_template("auth/verify_email.html", email="")
+            user = User.query.filter(func.lower(User.email) == email).first()
+            if not user:
+                flash("No account found for this email address.", "danger")
+            elif getattr(user, "email_verified", True):
+                flash("Your email is already verified. Please sign in.", "success")
+                return redirect(url_for("auth.login"))
+            else:
+                otp, err = request_email_otp(sid, user.email, purpose="email_verify", recipient_name=user.full_name)
+                if err:
+                    flash(err, "danger")
+                else:
+                    session["pending_verify_email"] = user.email
+                    flash(f"A new 6-digit verification OTP has been sent to {user.email}.", "info")
+        else:
+            code = request.form.get("otp_code", "").strip()
+            ok, msg = verify_email_otp(email, "email_verify", code)
+            if not ok:
+                flash(msg, "danger")
+            else:
+                user = User.query.filter(func.lower(User.email) == email).first()
+                if user:
+                    user.email_verified = True
+                    db.session.commit()
+                    session.pop("pending_verify_email", None)
+                    log_audit("EMAIL_VERIFIED", "User", user.id, f"Verified email {user.email}", school_id=sid)
+                    flash("Email verified successfully! You can now sign in to VidyaSetu.", "success")
+                    return redirect(url_for("auth.login"))
+                flash("Account not found.", "danger")
+
+    return render_template("auth/verify_email.html", email=email)
 
 
 @auth_bp.route("/check-availability", methods=["POST"])
@@ -262,8 +372,7 @@ def elevate():
             if err:
                 flash(err, "danger")
             else:
-                suffix = f" (Demo OTP: {otp.code})" if is_mock_otp_mode() else ""
-                flash(f"New security OTP sent to {masked_contact}.{suffix}", "info")
+                flash(f"New security OTP sent to {masked_contact}.", "info")
         else:
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_privilege_otp(current_user, code)
@@ -280,8 +389,7 @@ def elevate():
         if err:
             flash(err, "danger")
         else:
-            suffix = f" (Demo OTP: {otp.code})" if is_mock_otp_mode() else ""
-            flash(f"Security OTP sent to {masked_contact}.{suffix}", "info")
+            flash(f"Security OTP sent to {masked_contact}.", "info")
 
     return render_template(
         "auth/elevate.html",

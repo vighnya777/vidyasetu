@@ -94,7 +94,7 @@
       <div class="flex items-center justify-between">
         <h2 class="font-bold text-sm text-[#0D3B26]">Shraddha Berry WhatsApp</h2>
         <span class="px-2.5 py-1 rounded-full font-semibold {% if berry_status.connected %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">
-          {% if berry_status.connected %}Connected{% else %}{{ berry_status.mode or 'Mock Mode' }}{% endif %}
+          {% if berry_status.connected %}Connected{% else %}{{ berry_status.mode or 'Offline' }}{% endif %}
         </span>
       </div>
       <p class="text-gray-600">{{ berry_status.message or 'Set BERRY_WHATSAPP_URL and BERRY_WHATSAPP_API_KEY in .env to connect the private loopback gateway.' }}</p>
@@ -118,12 +118,12 @@
       </form>
       <div class="pt-3 border-t space-y-1.5">
         <div class="font-semibold text-[#0D3B26]">Integration Status</div>
-        <div class="flex justify-between"><span>Shraddha Berry Gateway</span><span class="font-semibold">{{ 'Live' if integrations.berry_whatsapp else 'Mock' }}</span></div>
+        <div class="flex justify-between"><span>Shraddha Berry Gateway</span><span class="font-semibold">{{ 'Connected' if integrations.berry_whatsapp else 'Not Configured' }}</span></div>
         <div class="flex justify-between"><span>Meta Cloud Fallback</span><span class="font-semibold">{{ 'Configured' if integrations.meta_whatsapp else 'Off' }}</span></div>
-        <div class="flex justify-between"><span>Razorpay UPI / Cards</span><span class="font-semibold">{{ 'Live' if integrations.razorpay else 'Mock' }}</span></div>
-        <div class="flex justify-between"><span>MailSetu Email API</span><span class="font-semibold">{{ 'Live' if integrations.mailsetu else 'Mock' }}</span></div>
+        <div class="flex justify-between"><span>Razorpay UPI / Cards</span><span class="font-semibold">{{ 'Live' if integrations.razorpay else 'Not Configured' }}</span></div>
+        <div class="flex justify-between"><span>MailSetu Email API</span><span class="font-semibold">{{ 'Live' if integrations.mailsetu else 'Not Configured' }}</span></div>
         <div class="flex justify-between"><span>Direct SMTP Fallback</span><span class="font-semibold">{{ 'Live' if integrations.smtp else 'Off' }}</span></div>
-        <div class="flex justify-between"><span>SMS Gateway</span><span class="font-semibold">{{ 'Live' if integrations.sms else 'Mock' }}</span></div>
+        <div class="flex justify-between"><span>SMS Gateway</span><span class="font-semibold">{{ 'Live' if integrations.sms else 'Not Configured' }}</span></div>
       </div>
       <a href="{{ url_for('settings.download_backup') }}" class="block w-full text-center py-2 rounded-xl border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50">Download Database Backup</a>
     </div>
