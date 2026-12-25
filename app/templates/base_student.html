@@ -14,6 +14,12 @@
       --vs-primary: {{ school.theme_color if school else '#059669' }};
       --vs-sidebar: {{ school.sidebar_color if school else '#0D3B26' }};
     }
+    html, body {
+      overflow-x: clip;
+    }
+    body.vs-drawer-open {
+      overflow: hidden;
+    }
     .vs-st-nav-item {
       display: flex;
       align-items: center;
@@ -41,13 +47,93 @@
       font-weight: 600;
       box-shadow: 0 2px 8px rgba(5, 150, 105, 0.35);
     }
+
+    /* Responsive Sidebar Drawer (Fixed overlay on mobile, sticky column on desktop) */
+    .vs-st-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(13, 59, 38, 0.52);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      z-index: 45;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .vs-st-backdrop.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .vs-st-sidebar {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      width: 16rem;
+      flex-shrink: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .vs-st-close-btn {
+      display: none;
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid rgba(167, 243, 208, 0.25);
+      background: rgba(6, 78, 59, 0.75);
+      color: #ecfdf5;
+      font-size: 16px;
+      line-height: 1;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    @media (max-width: 767.98px) {
+      .vs-st-sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: min(82vw, 17.5rem);
+        height: 100vh;
+        height: 100dvh;
+        z-index: 55;
+        transform: translateX(-105%);
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: 12px 0 36px rgba(13, 59, 38, 0.35);
+      }
+      .vs-st-sidebar.is-open {
+        transform: translateX(0);
+      }
+      .vs-st-close-btn {
+        display: inline-flex;
+      }
+    }
+    @media (min-width: 768px) {
+      .vs-st-sidebar {
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        z-index: 30;
+        transform: none;
+      }
+      .vs-st-backdrop {
+        display: none;
+      }
+    }
   </style>
 </head>
 <body class="min-h-screen flex bg-[#F7F6F2]">
-  <!-- Desktop & Mobile Sidebar (Matches Admin Panel Architecture) -->
-  <aside id="studentSidebar" class="vs-sidebar w-64 shrink-0 text-emerald-100 hidden md:flex flex-col justify-between min-h-screen sticky top-0 h-screen overflow-y-auto z-30">
+  <!-- Mobile Drawer Backdrop -->
+  <div id="studentBackdrop" class="vs-st-backdrop" aria-hidden="true"></div>
+
+  <!-- Desktop Sticky Sidebar / Mobile Slide-Over Drawer -->
+  <aside id="studentSidebar" class="vs-sidebar vs-st-sidebar text-emerald-100" aria-label="Student Navigation">
     <div>
-      <div class="p-6 text-center border-b border-emerald-900/70">
+      <div class="p-6 text-center border-b border-emerald-900/70 relative">
+        <button type="button" id="studentSidebarClose" class="vs-st-close-btn" aria-label="Close Menu">✕</button>
         <div class="flex justify-center mb-2">{{ vidyasetu_logo(46, True) }}</div>
         <div class="text-xl font-extrabold text-white tracking-tight">VidyaSetu</div>
         <div class="text-xs text-emerald-200 font-medium mt-0.5">{{ school.name if school else 'School ERP' }}</div>
@@ -132,37 +218,37 @@
   </aside>
 
   <!-- Main Workspace Column -->
-  <div class="flex-1 flex flex-col min-w-0">
-    <header class="bg-white border-b border-gray-200 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-20">
-      <div class="flex items-center gap-3">
-        <button type="button" id="mobileMenuBtn" class="md:hidden p-2 rounded-xl border border-gray-200 text-[#0D3B26] hover:bg-gray-50" aria-label="Toggle Menu">
-          ☰
+  <div class="flex-1 flex flex-col min-w-0 w-full">
+    <header class="bg-white border-b border-gray-200 px-4 sm:px-8 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
+      <div class="flex items-center gap-3 min-w-0">
+        <button type="button" id="mobileMenuBtn" class="md:hidden w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-xl border border-gray-200 text-[#0D3B26] hover:bg-gray-50" aria-label="Open Menu" aria-expanded="false" aria-controls="studentSidebar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-        <div>
-          <h1 id="portalPageTitle" class="text-xl font-bold text-[#0D3B26]">{% block page_title %}{{ 'Student Dashboard' if student else 'Applicant Dashboard' }}{% endblock %}</h1>
-          <p class="text-xs text-gray-500">
+        <div class="min-w-0">
+          <h1 id="portalPageTitle" class="text-lg sm:text-xl font-bold text-[#0D3B26] truncate">{% block page_title %}{{ 'Student Dashboard' if student else 'Applicant Dashboard' }}{% endblock %}</h1>
+          <p class="text-xs text-gray-500 truncate">
             {{ school.name if school else 'VidyaSetu' }} • {{ school.academic_year_label if school else '2026-27' }}
             {% if student %} • {{ student.class_section }}{% endif %}
           </p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2">
         {% if student %}
-          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
             <span class="vs-live-dot"></span> Admission Confirmed
           </span>
         {% else %}
-          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
             Admission Pending
           </span>
           {% if toggles.get('enable_admissions', True) %}
-            <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-3.5 py-2 text-xs">
+            <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs whitespace-nowrap">
               Apply for Admission →
             </a>
           {% endif %}
         {% endif %}
-        <a href="{{ url_for('public.home') }}" class="px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50">
+        <a href="{{ url_for('public.home') }}" class="px-2.5 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50 whitespace-nowrap">
           Public Site ↗
         </a>
       </div>
@@ -170,25 +256,52 @@
 
     {{ render_flash_toasts() }}
 
-    <main class="p-4 sm:p-8 flex-1">
+    <main class="p-4 sm:p-8 flex-1 min-w-0">
       {% block content %}{% endblock %}
     </main>
   </div>
 
 <script>
 (function () {
-  // Mobile sidebar drawer toggle
+  // Mobile slide-over drawer controls (overlay, never pushes content)
   const menuBtn = document.getElementById("mobileMenuBtn");
+  const closeBtn = document.getElementById("studentSidebarClose");
   const sidebar = document.getElementById("studentSidebar");
-  if (menuBtn && sidebar) {
+  const backdrop = document.getElementById("studentBackdrop");
+
+  function openDrawer() {
+    if (!sidebar) return;
+    sidebar.classList.add("is-open");
+    if (backdrop) backdrop.classList.add("is-open");
+    document.body.classList.add("vs-drawer-open");
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "true");
+  }
+
+  function closeDrawer() {
+    if (!sidebar) return;
+    sidebar.classList.remove("is-open");
+    if (backdrop) backdrop.classList.remove("is-open");
+    document.body.classList.remove("vs-drawer-open");
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+  }
+
+  if (menuBtn) {
     menuBtn.addEventListener("click", () => {
-      sidebar.classList.toggle("hidden");
-      sidebar.classList.toggle("fixed");
-      sidebar.classList.toggle("inset-y-0");
-      sidebar.classList.toggle("left-0");
-      sidebar.classList.toggle("flex");
+      if (sidebar && sidebar.classList.contains("is-open")) {
+        closeDrawer();
+      } else {
+        openDrawer();
+      }
     });
   }
+  if (closeBtn) closeBtn.addEventListener("click", closeDrawer);
+  if (backdrop) backdrop.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeDrawer();
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth >= 768) closeDrawer();
+  });
 
   // Smooth Sidebar Section Switching
   const navBtns = document.querySelectorAll("[data-st-tab]");
@@ -218,10 +331,7 @@
       }
     });
     if (titleEl && titles[tabName]) titleEl.textContent = titles[tabName];
-    if (sidebar && sidebar.classList.contains("fixed")) {
-      sidebar.classList.add("hidden");
-      sidebar.classList.remove("fixed", "inset-y-0", "left-0", "flex");
-    }
+    closeDrawer();
   }
 
   navBtns.forEach(btn => {
@@ -232,7 +342,7 @@
     });
   });
 
-  // Also support quick jump buttons inside cards
+  // Quick jump buttons inside cards
   document.querySelectorAll("[data-st-jump]").forEach(btn => {
     btn.addEventListener("click", () => {
       const tab = btn.getAttribute("data-st-jump");
