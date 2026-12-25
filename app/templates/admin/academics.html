@@ -1,0 +1,53 @@
+{% extends 'base_admin.html' %}
+{% block title %}Classes & Homework{% endblock %}
+{% block page_title %}Classes, Subjects & Homework{% endblock %}
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+  <div class="vs-card p-6 space-y-5">
+    <div>
+      <h2 class="font-bold text-[#0D3B26] mb-3">Add Class</h2>
+      <form method="POST" action="{{ url_for('academics.add_class') }}" class="space-y-2 text-xs">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="name" required placeholder="e.g., Class 11 Science" class="w-full px-3 py-2 border rounded-xl">
+        <div class="grid grid-cols-2 gap-2">
+          <input name="section_name" value="A" placeholder="Section" class="px-3 py-2 border rounded-xl">
+          <input type="number" name="seat_capacity" value="60" class="px-3 py-2 border rounded-xl">
+        </div>
+        <button class="w-full vs-btn-primary py-2">Create Class</button>
+      </form>
+    </div>
+    <div class="border-t pt-4">
+      <h2 class="font-bold text-[#0D3B26] mb-3">Add Subject</h2>
+      <form method="POST" action="{{ url_for('academics.add_subject') }}" class="space-y-2 text-xs">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="name" required placeholder="Subject Name" class="w-full px-3 py-2 border rounded-xl">
+        <input name="code" placeholder="Code (e.g., CS)" class="w-full px-3 py-2 border rounded-xl">
+        <button class="w-full vs-btn-primary py-2">Add Subject</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="lg:col-span-2 vs-card p-6 space-y-5">
+    <h2 class="font-bold text-[#0D3B26]">Post Homework / Digital Diary / Study Material</h2>
+    <form method="POST" action="{{ url_for('academics.add_homework') }}" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="class_id" class="px-3 py-2 border rounded-xl bg-white">{% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
+      <select name="subject_id" class="px-3 py-2 border rounded-xl bg-white">{% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+      <input name="title" required placeholder="Homework Title" class="px-3 py-2 border rounded-xl">
+      <input type="date" name="due_date" required class="px-3 py-2 border rounded-xl">
+      <textarea name="description" rows="2" placeholder="Instructions" class="sm:col-span-2 px-3 py-2 border rounded-xl"></textarea>
+      <button class="sm:col-span-2 vs-btn-primary py-2.5">Publish to Class</button>
+    </form>
+
+    <div class="border-t pt-4 space-y-2 text-xs">
+      <div class="font-bold text-[#0D3B26]">Recent Posts</div>
+      {% for h in homeworks %}
+        <div class="p-3 rounded-xl bg-[#F7F6F2] flex justify-between">
+          <div><strong>{{ h.school_class.name }} • {{ h.subject.name }}:</strong> {{ h.title }}</div>
+          <span class="text-emerald-700 font-semibold">Due {{ h.due_date.strftime('%d %b') }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

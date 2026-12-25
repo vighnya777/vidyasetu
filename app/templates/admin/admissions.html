@@ -1,0 +1,93 @@
+{% extends 'base_admin.html' %}
+{% block title %}Admission CRM{% endblock %}
+{% block page_title %}Admissions & Enquiry CRM{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="vs-card p-6">
+      <h2 class="font-bold text-[#0D3B26] mb-3">Log Walk-in / Call Enquiry</h2>
+      <form method="POST" action="{{ url_for('admissions.add_enquiry') }}" class="space-y-3 text-sm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input name="student_name" required placeholder="Student Name" class="w-full px-3 py-2 border rounded-xl">
+        <select name="class_applying" class="w-full px-3 py-2 border rounded-xl bg-white">
+          {% for c in classes %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}
+        </select>
+        <input name="parent_name" placeholder="Parent Name" class="w-full px-3 py-2 border rounded-xl">
+        <input name="parent_whatsapp" required placeholder="Parent WhatsApp (+91)" class="w-full px-3 py-2 border rounded-xl">
+        <div class="grid grid-cols-2 gap-2">
+          <select name="source" class="px-3 py-2 border rounded-xl bg-white"><option>Walk-in</option><option>Call</option><option>Website</option><option>Referral</option></select>
+          <input type="date" name="follow_up_date" class="px-3 py-2 border rounded-xl">
+        </div>
+        <button class="w-full vs-btn-primary py-2.5 text-sm">Save Enquiry</button>
+      </form>
+    </div>
+
+    <div class="lg:col-span-2 vs-card p-6">
+      <h2 class="font-bold text-[#0D3B26] mb-3">Admission Applications ({{ admissions|length }})</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead>
+            <tr class="text-gray-500 border-b"><th class="pb-2">App No</th><th class="pb-2">Student</th><th class="pb-2">Class</th><th class="pb-2">WhatsApp</th><th class="pb-2">Status</th><th class="pb-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody class="divide-y">
+            {% for a in admissions %}
+              <tr>
+                <td class="py-2.5 font-mono font-semibold">{{ a.application_no }}</td>
+                <td class="py-2.5 font-semibold text-[#0D3B26]">{{ a.student_name }}</td>
+                <td class="py-2.5">{{ a.class_applying }}</td>
+                <td class="py-2.5">{{ a.parent_whatsapp }}</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded-full font-semibold {% if a.status == 'Approved' %}bg-emerald-100 text-emerald-800{% elif a.status == 'Pending' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}">{{ a.status }}</span></td>
+                <td class="py-2.5 text-right space-x-1">
+                  {% if a.status == 'Pending' %}
+                    <form method="POST" action="{{ url_for('admissions.approve', adm_id=a.id) }}" class="inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button class="vs-btn-primary px-2.5 py-1 text-xs">Approve</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admissions.reject', adm_id=a.id) }}" class="inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button class="px-2.5 py-1 text-xs rounded-lg bg-red-50 text-red-700 border border-red-200">Reject</button>
+                    </form>
+                  {% else %}
+                    <span class="text-gray-400">Processed</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="vs-card p-6">
+    <h2 class="font-bold text-[#0D3B26] mb-3">Enquiry Pipeline ({{ enquiries|length }})</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Class</th><th class="pb-2">WhatsApp</th><th class="pb-2">Source</th><th class="pb-2">Status</th><th class="pb-2">Update</th></tr></thead>
+        <tbody class="divide-y">
+          {% for e in enquiries %}
+            <tr>
+              <td class="py-2.5 font-semibold">{{ e.student_name }}</td>
+              <td class="py-2.5">{{ e.class_applying }}</td>
+              <td class="py-2.5">{{ e.parent_whatsapp }}</td>
+              <td class="py-2.5">{{ e.source }}</td>
+              <td class="py-2.5 font-semibold text-emerald-700">{{ e.status }}</td>
+              <td class="py-2.5">
+                <form method="POST" action="{{ url_for('admissions.update_enquiry_status', enq_id=e.id) }}" class="flex gap-1">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <select name="status" class="px-2 py-1 border rounded-lg bg-white">
+                    {% for st in ['New','Contacted','Visit','Applied','Approved','Rejected'] %}
+                      <option {% if e.status == st %}selected{% endif %}>{{ st }}</option>
+                    {% endfor %}
+                  </select>
+                  <button class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border font-semibold">Save</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

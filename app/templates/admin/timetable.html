@@ -1,0 +1,59 @@
+{% extends 'base_admin.html' %}
+{% block title %}Timetable{% endblock %}
+{% block page_title %}Timetable Builder (Clash Detection){% endblock %}
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+  <div class="vs-card p-6">
+    <h2 class="font-bold text-[#0D3B26] mb-3">Add Timetable Period</h2>
+    <form method="POST" class="space-y-3 text-xs">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="section_id" class="w-full px-3 py-2 border rounded-xl bg-white">
+        {% for s in sections %}<option value="{{ s.id }}" {% if s.id == selected_section_id %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
+      </select>
+      <div class="grid grid-cols-2 gap-2">
+        <select name="day_of_week" class="px-3 py-2 border rounded-xl bg-white">
+          {% for d in ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] %}<option>{{ d }}</option>{% endfor %}
+        </select>
+        <input type="number" name="period_no" value="1" min="1" max="10" class="px-3 py-2 border rounded-xl">
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input name="start_time" value="08:30" class="px-3 py-2 border rounded-xl">
+        <input name="end_time" value="09:15" class="px-3 py-2 border rounded-xl">
+      </div>
+      <select name="subject_id" class="w-full px-3 py-2 border rounded-xl bg-white">{% for sub in subjects %}<option value="{{ sub.id }}">{{ sub.name }}</option>{% endfor %}</select>
+      <select name="teacher_id" class="w-full px-3 py-2 border rounded-xl bg-white">{% for t in teachers %}<option value="{{ t.id }}">{{ t.full_name }}</option>{% endfor %}</select>
+      <input name="online_meeting_link" placeholder="Optional Google Meet / Zoom URL" class="w-full px-3 py-2 border rounded-xl">
+      <button class="w-full vs-btn-primary py-2.5">Save Period</button>
+    </form>
+  </div>
+
+  <div class="lg:col-span-2 vs-card p-6">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <form method="GET" class="flex gap-2 text-xs">
+        <select name="section_id" class="px-3 py-2 border rounded-xl bg-white">
+          {% for s in sections %}<option value="{{ s.id }}" {% if s.id == selected_section_id %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
+        </select>
+        <button class="vs-btn-primary px-3 py-2">Load</button>
+      </form>
+      {% if selected_section_id %}
+        <a href="{{ url_for('academics.timetable_pdf', section_id=selected_section_id) }}" class="px-3 py-2 text-xs border rounded-xl font-semibold">↓ Download Timetable PDF</a>
+      {% endif %}
+    </div>
+    <table class="w-full text-xs text-left">
+      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Day</th><th class="pb-2">Period</th><th class="pb-2">Time</th><th class="pb-2">Subject</th><th class="pb-2">Teacher</th><th class="pb-2">Room</th></tr></thead>
+      <tbody class="divide-y">
+        {% for sl in slots %}
+          <tr>
+            <td class="py-2.5 font-semibold">{{ sl.day_of_week }}</td>
+            <td class="py-2.5">P{{ sl.period_no }}</td>
+            <td class="py-2.5">{{ sl.start_time }} - {{ sl.end_time }}</td>
+            <td class="py-2.5 font-semibold text-[#0D3B26]">{{ sl.subject.name }}</td>
+            <td class="py-2.5">{{ sl.teacher.full_name if sl.teacher else '-' }}</td>
+            <td class="py-2.5">{{ sl.room_no }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

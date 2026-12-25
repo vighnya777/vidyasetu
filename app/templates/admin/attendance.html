@@ -1,0 +1,91 @@
+{% extends 'base_admin.html' %}
+{% block title %}Attendance{% endblock %}
+{% block page_title %}Daily Attendance & Absence Alerts{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
+    <form method="GET" class="flex flex-wrap gap-2 text-xs">
+      <select name="section_id" class="px-3 py-2 border rounded-xl bg-white">
+        {% for s in sections %}<option value="{{ s.id }}" {% if s.id == selected_section_id %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
+      </select>
+      <input type="date" name="att_date" value="{{ att_date.isoformat() }}" class="px-3 py-2 border rounded-xl">
+      <button class="vs-btn-primary px-4 py-2">Load Class</button>
+    </form>
+    <div class="flex flex-wrap gap-2 text-xs">
+      <form method="POST" action="{{ url_for('attendance.trigger_absence_alerts') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
+        <button class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold">⚡ Send Absence WhatsApp Alerts</button>
+      </form>
+      <a href="{{ url_for('attendance.export_attendance', fmt='xlsx') }}" class="px-3 py-2 border rounded-xl font-semibold bg-white">Excel</a>
+      <a href="{{ url_for('attendance.export_attendance', fmt='pdf') }}" class="px-3 py-2 border rounded-xl font-semibold bg-white">PDF</a>
+    </div>
+  </div>
+
+  <div class="vs-card p-6">
+    <form method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="section_id" value="{{ selected_section_id }}">
+      <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-bold text-[#0D3B26]">Student Roll Call ({{ students|length }})</h2>
+        <div class="flex gap-2">
+          <button type="button" onclick="document.querySelectorAll('.att-select').forEach(e=>e.value='Present')" class="px-3 py-1.5 text-xs border rounded-xl font-semibold">Mark All Present</button>
+          <button type="submit" class="vs-btn-primary px-4 py-1.5 text-xs">Save Attendance</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Roll</th><th class="pb-2">Student Name</th><th class="pb-2">Status</th><th class="pb-2">Alert Sent</th></tr></thead>
+          <tbody class="divide-y">
+            {% for st in students %}
+              {% set cur = existing.get(st.id) %}
+              <tr>
+                <td class="py-2 font-mono font-bold">{{ st.roll_number }}</td>
+                <td class="py-2 font-semibold text-[#0D3B26]">{{ st.full_name }}</td>
+                <td class="py-2">
+                  <select name="status_{{ st.id }}" class="att-select px-2.5 py-1.5 border rounded-lg bg-white">
+                    {% for opt in ['Present','Absent','Late','Half-day','Leave'] %}
+                      <option {% if (cur and cur.status == opt) or (not cur and opt == 'Present') %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </td>
+                <td class="py-2 text-gray-500">{{ cur.alert_sent_at.strftime('%H:%M') if cur and cur.alert_sent_at else '-' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </form>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="vs-card p-6 text-xs">
+      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Leave Requests</h3>
+      {% for lv in leaves %}
+        <div class="py-2.5 border-b flex items-center justify-between gap-2">
+          <div>
+            <strong>{{ lv.student.full_name if lv.student else (lv.staff.full_name if lv.staff else 'Applicant') }}</strong>
+            ({{ lv.from_date }} to {{ lv.to_date }}) — {{ lv.reason }}
+          </div>
+          {% if lv.status == 'Pending' %}
+            <div class="flex gap-1">
+              <form method="POST" action="{{ url_for('attendance.review_leave', leave_id=lv.id, decision='Approved') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="px-2 py-1 bg-emerald-100 text-emerald-800 rounded font-semibold">Approve</button></form>
+              <form method="POST" action="{{ url_for('attendance.review_leave', leave_id=lv.id, decision='Rejected') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="px-2 py-1 bg-red-100 text-red-800 rounded font-semibold">Reject</button></form>
+            </div>
+          {% else %}
+            <span class="font-semibold text-gray-500">{{ lv.status }}</span>
+          {% endif %}
+        </div>
+      {% else %}<p class="text-gray-400">No pending leave applications.</p>{% endfor %}
+    </div>
+
+    <div class="vs-card p-6 text-xs">
+      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Attendance Defaulters (&lt; 75%)</h3>
+      {% for d in defaulters %}
+        <div class="py-2 border-b flex justify-between"><span>{{ d.student.full_name }} ({{ d.student.class_section }})</span><span class="font-bold text-red-700">{{ d.pct }}%</span></div>
+      {% else %}<p class="text-emerald-700">No students below 75% attendance.</p>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
