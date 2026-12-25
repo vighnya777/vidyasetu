@@ -16,25 +16,48 @@
       --vs-primary: {{ school.theme_color if school else '#059669' }};
       --vs-sidebar: {{ school.sidebar_color if school else '#0D3B26' }};
     }
+    html, body { overflow-x: clip; max-width: 100%; }
+    .vs-hdr-inner { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .vs-hdr-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex-shrink: 1; text-decoration: none; }
+    .vs-hdr-logo { flex-shrink: 0; display: inline-flex; }
+    .vs-hdr-titles { min-width: 0; }
+    .vs-hdr-name { font-weight: 800; font-size: 0.95rem; letter-spacing: -0.01em; color: #0D3B26; line-height: 1.15; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .vs-hdr-tag { font-size: 0.68rem; color: #6B7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 165px; }
+    .vs-hdr-nav-desktop { display: none; align-items: center; gap: 20px; font-size: 0.875rem; font-weight: 500; color: #374151; white-space: nowrap; }
+    .vs-hdr-actions-desktop { display: none; align-items: center; gap: 8px; flex-shrink: 0; }
+    .vs-hdr-actions-mobile { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .vs-hdr-burger { width: 40px; height: 40px; border-radius: 11px; border: 1px solid #E5E7EB; background: #F7F6F2; color: #0D3B26; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+    .vs-hdr-burger:hover { background: #ECFDF5; border-color: #A7F3D0; }
+    .vs-mobile-drawer { display: none; background: #FFFFFF; border-top: 1px solid #E5E7EB; box-shadow: 0 14px 32px rgba(13, 59, 38, 0.10); }
+    .vs-mobile-drawer.open { display: block; }
+    .vs-mobile-link { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-radius: 12px; font-size: 0.9rem; font-weight: 600; color: #1F2937; text-decoration: none; }
+    .vs-mobile-link:hover { background: #ECFDF5; color: #0D3B26; }
+    @media (min-width: 768px) {
+      .vs-hdr-inner { height: 76px; gap: 16px; }
+      .vs-hdr-name { font-size: 1.05rem; }
+      .vs-hdr-tag { font-size: 0.75rem; max-width: none; }
+      .vs-hdr-nav-desktop { display: flex; }
+      .vs-hdr-actions-desktop { display: flex; }
+      .vs-hdr-actions-mobile { display: none; }
+      .vs-mobile-drawer, .vs-mobile-drawer.open { display: none !important; }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
   <header class="bg-white/95 backdrop-blur border-b border-gray-200 sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
-      <a href="{{ url_for('public.home') }}" class="flex items-center gap-3">
-        {{ vidyasetu_logo(40, False) }}
-        <div>
-          <div class="font-extrabold text-base sm:text-lg tracking-tight text-[#0D3B26] leading-tight uppercase">
-            {{ school.name if school else 'VidyaSetu' }}
-          </div>
-          <div class="text-xs text-gray-500">{{ school.tagline if school else 'Smart School. Brighter Future.' }}</div>
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 vs-hdr-inner">
+      <a href="{{ url_for('public.home') }}" class="vs-hdr-brand">
+        <span class="vs-hdr-logo">{{ vidyasetu_logo(36, False) }}</span>
+        <div class="vs-hdr-titles">
+          <div class="vs-hdr-name">{{ school.name if school else 'VidyaSetu' }}</div>
+          <div class="vs-hdr-tag">{{ school.tagline if school else 'Smart School. Brighter Future.' }}</div>
         </div>
-        <span class="hidden lg:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+        <span class="hidden xl:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
           Powered by VidyaSetu
         </span>
       </a>
 
-      <nav class="hidden md:flex items-center gap-5 text-sm font-medium text-gray-700 whitespace-nowrap">
+      <nav class="vs-hdr-nav-desktop">
         <a href="{{ url_for('public.home') }}" class="hover:text-emerald-700">Home</a>
         {% if toggles.get('enable_admissions', True) %}
         <a href="{{ url_for('public.admission_apply') }}" class="hover:text-emerald-700">Admissions</a>
@@ -49,7 +72,8 @@
         <a href="{{ url_for('public.contact') }}" class="hover:text-emerald-700">Contact</a>
       </nav>
 
-      <div class="flex items-center gap-2">
+      <!-- Desktop Action Buttons -->
+      <div class="vs-hdr-actions-desktop">
         {% if current_user.is_authenticated %}
           {% if is_staff_user %}
             {% if privileged_verified %}
@@ -87,8 +111,89 @@
           {% endif %}
         {% endif %}
       </div>
+
+      <!-- Mobile Compact Actions + Hamburger Button -->
+      <div class="vs-hdr-actions-mobile">
+        {% if current_user.is_authenticated %}
+          {% if is_staff_user %}
+            <a href="{{ url_for('dashboard.index') if privileged_verified else url_for('auth.elevate') }}" class="vs-btn-primary px-3 py-2 text-xs font-bold whitespace-nowrap rounded-xl">
+              Panel
+            </a>
+          {% elif current_user.role_slug == 'student' %}
+            <a href="{{ url_for('portals.student_dashboard') }}" class="vs-btn-primary px-3 py-2 text-xs font-bold whitespace-nowrap rounded-xl">
+              Portal
+            </a>
+          {% elif current_user.role_slug == 'parent' %}
+            <a href="{{ url_for('portals.parent_dashboard') }}" class="vs-btn-primary px-3 py-2 text-xs font-bold whitespace-nowrap rounded-xl">
+              Portal
+            </a>
+          {% endif %}
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="vs-btn-primary px-3.5 py-2 text-xs font-bold whitespace-nowrap rounded-xl">
+            Sign In
+          </a>
+        {% endif %}
+        <button type="button" id="vsMobileMenuBtn" class="vs-hdr-burger" aria-label="Toggle Menu" aria-expanded="false">
+          <svg id="vsBurgerOpen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          <svg id="vsBurgerClose" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="display:none;"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div id="vsMobileDrawer" class="vs-mobile-drawer">
+      <div class="px-4 py-3 space-y-1">
+        <a href="{{ url_for('public.home') }}" class="vs-mobile-link"><span>Home</span><span class="text-gray-400">›</span></a>
+        {% if toggles.get('enable_admissions', True) %}
+        <a href="{{ url_for('public.admission_apply') }}" class="vs-mobile-link"><span>Admissions</span><span class="text-gray-400">›</span></a>
+        {% endif %}
+        {% if toggles.get('auto_public_results', True) %}
+        <a href="{{ url_for('public.results') }}" class="vs-mobile-link"><span>Exam Results</span><span class="text-gray-400">›</span></a>
+        {% endif %}
+        {% if toggles.get('auto_public_fee_pay', True) %}
+        <a href="{{ url_for('public.pay_fees') }}" class="vs-mobile-link"><span>Pay Fees (UPI)</span><span class="text-gray-400">›</span></a>
+        {% endif %}
+        <a href="{{ url_for('public.notices') }}" class="vs-mobile-link"><span>Notices</span><span class="text-gray-400">›</span></a>
+        <a href="{{ url_for('public.contact') }}" class="vs-mobile-link"><span>Contact</span><span class="text-gray-400">›</span></a>
+
+        <div class="pt-3 mt-2 border-t border-gray-200 grid grid-cols-2 gap-2">
+          {% if current_user.is_authenticated %}
+            {% if is_staff_user %}
+              <a href="{{ url_for('dashboard.index') if privileged_verified else url_for('auth.elevate') }}" class="vs-btn-primary py-2.5 text-xs font-bold text-center rounded-xl">
+                {{ current_user.role.name }} Panel
+              </a>
+            {% elif current_user.role_slug == 'student' %}
+              <a href="{{ url_for('portals.student_dashboard') }}" class="vs-btn-primary py-2.5 text-xs font-bold text-center rounded-xl">Student Portal</a>
+            {% elif current_user.role_slug == 'parent' %}
+              <a href="{{ url_for('portals.parent_dashboard') }}" class="vs-btn-primary py-2.5 text-xs font-bold text-center rounded-xl">Parent Portal</a>
+            {% endif %}
+            <a href="{{ url_for('auth.logout') }}" class="py-2.5 text-xs font-bold text-center text-gray-700 bg-gray-100 border border-gray-200 rounded-xl">Logout</a>
+          {% else %}
+            <a href="{{ url_for('auth.register') }}" class="py-2.5 text-xs font-bold text-center text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl">Register</a>
+            {% if toggles.get('enable_admissions', True) %}
+            <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary py-2.5 text-xs font-bold text-center rounded-xl">Apply Now</a>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
     </div>
   </header>
+  <script>
+    (function () {
+      var btn = document.getElementById('vsMobileMenuBtn');
+      var drawer = document.getElementById('vsMobileDrawer');
+      var icOpen = document.getElementById('vsBurgerOpen');
+      var icClose = document.getElementById('vsBurgerClose');
+      if (btn && drawer) {
+        btn.addEventListener('click', function () {
+          var isOpen = drawer.classList.toggle('open');
+          btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+          if (icOpen) icOpen.style.display = isOpen ? 'none' : 'block';
+          if (icClose) icClose.style.display = isOpen ? 'block' : 'none';
+        });
+      }
+    })();
+  </script>
 
   {{ render_flash_toasts() }}
 
