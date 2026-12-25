@@ -1,0 +1,136 @@
+from datetime import date, datetime
+from app.core.runtime.extensions import db
+from app.models.identity.core import TimestampMixin
+
+
+class AttendanceScanLog(TimestampMixin, db.Model):
+    __tablename__ = "attendance_scan_logs"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    scan_date = db.Column(db.Date, default=date.today, nullable=False, index=True)
+    scan_time = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    scan_type = db.Column(db.String(10), default="IN", nullable=False)
+    method = db.Column(db.String(20), default="QR", nullable=False)
+    device_label = db.Column(db.String(80), default="Main Gate Scanner")
+    parent_notified = db.Column(db.Boolean, default=False)
+    student = db.relationship("Student")
+
+
+class OnlineQuiz(TimestampMixin, db.Model):
+    __tablename__ = "online_quizzes"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("classes.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), nullable=False)
+    exam_id = db.Column(db.Integer, db.ForeignKey("exams.id"), nullable=True)
+    title = db.Column(db.String(180), nullable=False)
+    duration_minutes = db.Column(db.Integer, default=20)
+    is_published = db.Column(db.Boolean, default=True)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    school_class = db.relationship("SchoolClass")
+    subject = db.relationship("Subject")
+    exam = db.relationship("Exam")
+    questions = db.relationship("QuizQuestion", back_populates="quiz", cascade="all, delete-orphan")
+
+
+class QuizQuestion(TimestampMixin, db.Model):
+    __tablename__ = "quiz_questions"
+    id = db.Column(db.Integer, primary_key=True)
+    quiz_id = db.Column(db.Integer, db.ForeignKey("online_quizzes.id"), nullable=False, index=True)
+    question_text = db.Column(db.Text, nullable=False)
+    option_a = db.Column(db.String(255), nullable=False)
+    option_b = db.Column(db.String(255), nullable=False)
+    option_c = db.Column(db.String(255), nullable=False)
+    option_d = db.Column(db.String(255), nullable=False)
+    correct_option = db.Column(db.String(1), nullable=False)
+    marks = db.Column(db.Float, default=1.0)
+    quiz = db.relationship("OnlineQuiz", back_populates="questions")
+
+
+class QuizAttempt(TimestampMixin, db.Model):
+    __tablename__ = "quiz_attempts"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    quiz_id = db.Column(db.Integer, db.ForeignKey("online_quizzes.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    score = db.Column(db.Float, default=0.0)
+    max_score = db.Column(db.Float, default=0.0)
+    percentage = db.Column(db.Float, default=0.0)
+    synced_to_gradebook = db.Column(db.Boolean, default=False)
+    submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
+    quiz = db.relationship("OnlineQuiz")
+    student = db.relationship("Student")
+
+
+class StudyMaterial(TimestampMixin, db.Model):
+    __tablename__ = "study_materials"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("classes.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), nullable=False)
+    title = db.Column(db.String(180), nullable=False)
+    description = db.Column(db.Text, default="")
+    resource_url = db.Column(db.String(400), default="")
+    file_name = db.Column(db.String(255), default="")
+    uploaded_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    school_class = db.relationship("SchoolClass")
+    subject = db.relationship("Subject")
+
+
+class HomeworkSubmission(TimestampMixin, db.Model):
+    __tablename__ = "homework_submissions"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    homework_id = db.Column(db.Integer, db.ForeignKey("homework.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    answer_text = db.Column(db.Text, default="")
+    attachment_name = db.Column(db.String(255), default="")
+    teacher_remarks = db.Column(db.String(300), default="")
+    grade = db.Column(db.String(20), default="")
+    status = db.Column(db.String(20), default="Submitted")
+    homework = db.relationship("Homework")
+    student = db.relationship("Student")
+
+
+class CertificateRequest(TimestampMixin, db.Model):
+    __tablename__ = "certificate_requests"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    requested_by_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    cert_type = db.Column(db.String(60), nullable=False)
+    reason = db.Column(db.String(255), default="")
+    status = db.Column(db.String(20), default="Pending")
+    certificate_no = db.Column(db.String(40), default="")
+    reviewed_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    student = db.relationship("Student")
+
+
+class TransportTripAlert(TimestampMixin, db.Model):
+    __tablename__ = "transport_trip_alerts"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    route_id = db.Column(db.Integer, db.ForeignKey("routes.id"), nullable=False)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=True)
+    alert_type = db.Column(db.String(40), nullable=False)
+    stop_name = db.Column(db.String(120), default="")
+    message = db.Column(db.Text, default="")
+    notified_count = db.Column(db.Integer, default=0)
+    route = db.relationship("Route")
+    student = db.relationship("Student")
+
+
+class ActivityFee(TimestampMixin, db.Model):
+    __tablename__ = "activity_fees"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    category = db.Column(db.String(40), nullable=False)
+    item_label = db.Column(db.String(160), nullable=False)
+    amount = db.Column(db.Float, nullable=False)
+    status = db.Column(db.String(20), default="Due")
+    payment_mode = db.Column(db.String(30), default="")
+    receipt_no = db.Column(db.String(40), default="")
+    paid_at = db.Column(db.DateTime, nullable=True)
+    student = db.relationship("Student")

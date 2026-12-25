@@ -1,0 +1,135 @@
+from datetime import datetime, date
+from flask_login import UserMixin
+from werkzeug.security import generate_password_hash, check_password_hash
+from app.core.runtime.extensions import db
+
+
+class TimestampMixin:
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+
+class School(TimestampMixin, db.Model):
+    __tablename__ = "schools"
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(200), nullable=False)
+    slug = db.Column(db.String(100), unique=True, nullable=False, index=True)
+    tagline = db.Column(db.String(255), default="Smart School. Brighter Future.")
+    logo_path = db.Column(db.String(255), default="")
+    address = db.Column(db.Text, default="")
+    phone = db.Column(db.String(30), default="")
+    email = db.Column(db.String(120), default="")
+    website = db.Column(db.String(200), default="")
+    theme_color = db.Column(db.String(20), default="#059669")  # Emerald Green
+    sidebar_color = db.Column(db.String(20), default="#0D3B26")  # Deep Forest Green
+    academic_year_label = db.Column(db.String(30), default="2026-27")
+    working_days = db.Column(db.String(100), default="Mon-Sat")
+    timings = db.Column(db.String(100), default="08:00 AM - 02:00 PM")
+    plan_name = db.Column(db.String(50), default="Enterprise")
+    plan_expiry = db.Column(db.Date, default=lambda: date(2027, 3, 31))
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    # SaaS Feature toggles
+    enable_hostel = db.Column(db.Boolean, default=True)
+    enable_transport = db.Column(db.Boolean, default=True)
+    enable_library = db.Column(db.Boolean, default=True)
+    enable_payroll = db.Column(db.Boolean, default=True)
+
+
+class Role(TimestampMixin, db.Model):
+    __tablename__ = "roles"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=True, index=True)
+    name = db.Column(db.String(60), nullable=False, index=True)
+    slug = db.Column(db.String(60), nullable=False, index=True)
+    description = db.Column(db.String(255), default="")
+
+
+class Permission(TimestampMixin, db.Model):
+    __tablename__ = "permissions"
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    module = db.Column(db.String(60), nullable=False)
+    description = db.Column(db.String(255), default="")
+
+
+class RolePermission(TimestampMixin, db.Model):
+    __tablename__ = "role_permissions"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    role_id = db.Column(db.Integer, db.ForeignKey("roles.id"), nullable=False, index=True)
+    permission_id = db.Column(db.Integer, db.ForeignKey("permissions.id"), nullable=False, index=True)
+    allowed = db.Column(db.Boolean, default=True, nullable=False)
+
+
+class User(UserMixin, TimestampMixin, db.Model):
+    __tablename__ = "users"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=True, index=True)
+    role_id = db.Column(db.Integer, db.ForeignKey("roles.id"), nullable=False, index=True)
+    full_name = db.Column(db.String(150), nullable=False)
+    username = db.Column(db.String(80), unique=True, nullable=True, index=True)
+    email = db.Column(db.String(150), unique=True, nullable=False, index=True)
+    phone = db.Column(db.String(20), index=True, default="")
+    password_hash = db.Column(db.String(255), nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    last_login_at = db.Column(db.DateTime, nullable=True)
+
+    role = db.relationship("Role", lazy="joined")
+    school = db.relationship("School", lazy="joined")
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+    @property
+    def role_slug(self):
+        return self.role.slug if self.role else ""
+
+    def has_permission(self, code):
+        if self.role_slug in ("super_admin", "school_admin"):
+            return True
+        perm = Permission.query.filter_by(code=code).first()
+        if not perm:
+            return False
+        rp = RolePermission.query.filter_by(
+            school_id=self.school_id, role_id=self.role_id, permission_id=perm.id
+        ).first()
+        return bool(rp and rp.allowed)
+
+
+class Setting(TimestampMixin, db.Model):
+    __tablename__ = "settings"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    key = db.Column(db.String(100), nullable=False, index=True)
+    value = db.Column(db.Text, default="")
+    __table_args__ = (db.UniqueConstraint("school_id", "key", name="uq_school_setting_key"),)
+
+
+class AuditLog(TimestampMixin, db.Model):
+    __tablename__ = "audit_logs"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=True, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    user_name = db.Column(db.String(150), default="System")
+    action = db.Column(db.String(60), nullable=False, index=True)
+    entity = db.Column(db.String(80), nullable=False)
+    entity_id = db.Column(db.String(60), default="")
+    details = db.Column(db.Text, default="")
+    ip_address = db.Column(db.String(60), default="")
+
+
+class OtpCode(TimestampMixin, db.Model):
+    __tablename__ = "otp_codes"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=True, index=True)
+    phone = db.Column(db.String(20), nullable=False, index=True)
+    purpose = db.Column(db.String(40), nullable=False, index=True)
+    code = db.Column(db.String(10), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used = db.Column(db.Boolean, default=False, nullable=False)
+    attempts = db.Column(db.Integer, default=0, nullable=False)
