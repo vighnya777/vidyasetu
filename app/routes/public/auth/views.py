@@ -128,9 +128,8 @@ def login():
                     flash(err, "danger")
                 else:
                     step = "verify"
-                    if is_mock_otp_mode():
-                        otp_preview = otp.code
-                    flash("OTP sent to your registered WhatsApp number.", "info")
+                    suffix = f" (Demo OTP: {otp.code})" if is_mock_otp_mode() else ""
+                    flash(f"OTP sent to your registered WhatsApp number.{suffix}", "info")
         elif action == "verify_otp":
             mode = "otp"
             code = request.form.get("otp_code", "").strip()
@@ -263,9 +262,8 @@ def elevate():
             if err:
                 flash(err, "danger")
             else:
-                if is_mock_otp_mode():
-                    otp_preview = otp.code
-                flash(f"New security OTP sent to {masked_contact}.", "info")
+                suffix = f" (Demo OTP: {otp.code})" if is_mock_otp_mode() else ""
+                flash(f"New security OTP sent to {masked_contact}.{suffix}", "info")
         else:
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_privilege_otp(current_user, code)
@@ -281,8 +279,9 @@ def elevate():
         otp, masked_contact, err = request_privilege_otp(sid, current_user)
         if err:
             flash(err, "danger")
-        elif is_mock_otp_mode():
-            otp_preview = otp.code
+        else:
+            suffix = f" (Demo OTP: {otp.code})" if is_mock_otp_mode() else ""
+            flash(f"Security OTP sent to {masked_contact}.{suffix}", "info")
 
     return render_template(
         "auth/elevate.html",

@@ -1,3 +1,4 @@
+{% from 'macros/flash_toasts.html' import render_flash_toasts %}
 {% from 'macros/logo.html' import vidyasetu_logo %}
 {% from 'macros/icons.html' import ui_icon %}
 <!DOCTYPE html>
@@ -139,17 +140,7 @@
     </section>
 
     <section class="auth-form-pane">
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          <div class="w-full mb-4 space-y-2" style="max-width:440px;">
-            {% for category, msg in messages %}
-              <div class="px-4 py-3 rounded-xl text-xs font-medium border {% if category == 'success' %}bg-emerald-50 text-emerald-900 border-emerald-200{% elif category == 'danger' %}bg-red-50 text-red-900 border-red-200{% else %}bg-amber-50 text-amber-900 border-amber-200{% endif %}">
-                {{ msg }}
-              </div>
-            {% endfor %}
-          </div>
-        {% endif %}
-      {% endwith %}
+      {{ render_flash_toasts() }}
 
       <div class="auth-card">
         {% block auth_content %}{% endblock %}

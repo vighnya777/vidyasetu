@@ -1,3 +1,4 @@
+{% from 'macros/flash_toasts.html' import render_flash_toasts %}
 {% from 'macros/logo.html' import vidyasetu_logo %}
 <!DOCTYPE html>
 <html lang="en">
@@ -26,17 +27,7 @@
     </div>
   </header>
 
-  {% with messages = get_flashed_messages(with_categories=true) %}
-    {% if messages %}
-      <div class="max-w-6xl mx-auto w-full px-4 pt-4 space-y-2">
-        {% for category, msg in messages %}
-          <div class="px-4 py-3 rounded-xl text-sm font-medium border {% if category == 'success' %}bg-emerald-50 text-emerald-900 border-emerald-200{% elif category == 'danger' %}bg-red-50 text-red-900 border-red-200{% else %}bg-amber-50 text-amber-900 border-amber-200{% endif %}">
-            {{ msg }}
-          </div>
-        {% endfor %}
-      </div>
-    {% endif %}
-  {% endwith %}
+  {{ render_flash_toasts() }}
 
   <main class="max-w-6xl mx-auto w-full px-4 py-6 flex-1">
     {% block content %}{% endblock %}

@@ -232,7 +232,7 @@ def admission_status():
                 else:
                     step = "verify"
                     if is_mock_otp_mode():
-                        otp_preview = otp.code
+                        flash(f"Verification OTP generated (Demo OTP: {otp.code}).", "info")
                     flash("OTP sent to your registered WhatsApp number.", "info")
         elif action == "verify_otp":
             code = request.form.get("otp_code", "").strip()
@@ -279,7 +279,7 @@ def pay_fees():
                 else:
                     step = "verify"
                     if is_mock_otp_mode():
-                        otp_preview = otp.code
+                        flash(f"Verification OTP generated (Demo OTP: {otp.code}).", "info")
                     flash("OTP sent to parent mobile.", "info")
         elif action == "verify_otp":
             code = request.form.get("otp_code", "").strip()
@@ -396,7 +396,7 @@ def results():
                 else:
                     step = "verify"
                     if is_mock_otp_mode():
-                        otp_preview = otp.code
+                        flash(f"Verification OTP generated (Demo OTP: {otp.code}).", "info")
                     flash("OTP sent to parent mobile for result verification.", "info")
         elif action == "verify_otp":
             code = request.form.get("otp_code", "").strip()

@@ -21,11 +21,6 @@
         <button class="w-full vs-btn-primary py-3 text-sm">Send OTP</button>
       </form>
     {% elif step == 'verify' %}
-      {% if otp_preview %}
-        <div class="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-          <strong>Demo OTP Preview:</strong> {{ otp_preview }}
-        </div>
-      {% endif %}
       <form method="POST" class="space-y-4 text-sm">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="verify_otp">
