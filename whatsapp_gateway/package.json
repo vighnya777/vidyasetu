@@ -1,0 +1,22 @@
+{
+  "name": "vidyasetu-berry-whatsapp-gateway",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node server.js",
+    "reset-login": "node reset-login.js",
+    "postinstall": "patch-package"
+  },
+  "dependencies": {
+    "berryprotocol": "0.1.10",
+    "dotenv": "^16.4.7",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "patch-package": "^8.0.1"
+  },
+  "overrides": {
+    "libsignal": "https://registry.npmjs.org/libsignal/-/libsignal-6.0.0.tgz"
+  }
+}

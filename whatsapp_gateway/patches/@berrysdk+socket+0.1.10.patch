@@ -1,0 +1,19 @@
+diff --git a/node_modules/@berrysdk/socket/dist/index.js b/node_modules/@berrysdk/socket/dist/index.js
+index c00c3fd..e52e6ad 100644
+--- a/node_modules/@berrysdk/socket/dist/index.js
++++ b/node_modules/@berrysdk/socket/dist/index.js
+@@ -516,8 +516,12 @@ export class BerrySocket {
+                     if (!normalized) {
+                         continue;
+                     }
+-                    if (!message.key.fromMe && type === "notify") {
+-                        this.bus.emit("message.received", normalized);
++                    if (type === "notify") {
++                        this.bus.emit("message.received", {
++                            ...normalized,
++                            isFromMe: Boolean(message.key.fromMe),
++                            rawMessage: message,
++                        });
+                     }
+                 }
+             });
