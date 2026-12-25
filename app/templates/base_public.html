@@ -1,0 +1,157 @@
+{% from 'macros/logo.html' import vidyasetu_logo %}
+{% from 'macros/icons.html' import ui_icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}{{ school.name if school else 'VidyaSetu' }}{% endblock %}</title>
+  <meta name="description" content="{{ school.name if school else 'VidyaSetu' }} — {{ school.tagline if school else 'Smart School. Brighter Future.' }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css') }}">
+  <style>
+    :root {
+      --vs-primary: {{ school.theme_color if school else '#059669' }};
+      --vs-sidebar: {{ school.sidebar_color if school else '#0D3B26' }};
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <header class="bg-white/95 backdrop-blur border-b border-gray-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
+      <a href="{{ url_for('public.home') }}" class="flex items-center gap-3">
+        {{ vidyasetu_logo(40, False) }}
+        <div>
+          <div class="font-extrabold text-base sm:text-lg tracking-tight text-[#0D3B26] leading-tight uppercase">
+            {{ school.name if school else 'VidyaSetu' }}
+          </div>
+          <div class="text-xs text-gray-500">{{ school.tagline if school else 'Smart School. Brighter Future.' }}</div>
+        </div>
+        <span class="hidden lg:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+          Powered by VidyaSetu
+        </span>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-5 text-sm font-medium text-gray-700 whitespace-nowrap">
+        <a href="{{ url_for('public.home') }}" class="hover:text-emerald-700">Home</a>
+        {% if toggles.get('enable_admissions', True) %}
+        <a href="{{ url_for('public.admission_apply') }}" class="hover:text-emerald-700">Admissions</a>
+        {% endif %}
+        {% if toggles.get('auto_public_results', True) %}
+        <a href="{{ url_for('public.results') }}" class="hover:text-emerald-700">Results</a>
+        {% endif %}
+        {% if toggles.get('auto_public_fee_pay', True) %}
+        <a href="{{ url_for('public.pay_fees') }}" class="hover:text-emerald-700">Pay Fees</a>
+        {% endif %}
+        <a href="{{ url_for('public.notices') }}" class="hover:text-emerald-700">Notices</a>
+        <a href="{{ url_for('public.contact') }}" class="hover:text-emerald-700">Contact</a>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        {% if current_user.is_authenticated %}
+          {% if is_staff_user %}
+            {% if privileged_verified %}
+              <a href="{{ url_for('dashboard.index') }}" class="vs-btn-primary px-4 py-2 text-sm whitespace-nowrap inline-flex items-center gap-1.5">
+                {{ ui_icon('shield', 15) }} {{ current_user.role.name }} Dashboard →
+              </a>
+            {% else %}
+              <a href="{{ url_for('auth.elevate') }}" class="vs-btn-primary px-4 py-2 text-sm whitespace-nowrap inline-flex items-center gap-1.5">
+                {{ ui_icon('shield', 15) }} {{ current_user.role.name }} Panel
+              </a>
+            {% endif %}
+          {% elif current_user.role_slug == 'student' %}
+            <a href="{{ url_for('portals.student_dashboard') }}" class="px-3.5 py-2 text-sm font-medium text-emerald-800 bg-emerald-50 rounded-xl hover:bg-emerald-100 whitespace-nowrap">
+              Student Portal
+            </a>
+          {% elif current_user.role_slug == 'parent' %}
+            <a href="{{ url_for('portals.parent_dashboard') }}" class="px-3.5 py-2 text-sm font-medium text-emerald-800 bg-emerald-50 rounded-xl hover:bg-emerald-100 whitespace-nowrap">
+              Parent Portal
+            </a>
+          {% endif %}
+          <a href="{{ url_for('auth.logout') }}" class="px-3.5 py-2 text-sm font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50 whitespace-nowrap">
+            Logout
+          </a>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="px-3.5 py-2 text-sm font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50 whitespace-nowrap">
+            Sign In
+          </a>
+          <a href="{{ url_for('auth.register') }}" class="px-3.5 py-2 text-sm font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 whitespace-nowrap">
+            Register
+          </a>
+          {% if toggles.get('enable_admissions', True) %}
+          <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-4 py-2 text-sm whitespace-nowrap">
+            Apply Now
+          </a>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4 space-y-2">
+        {% for category, msg in messages %}
+          <div class="px-4 py-3 rounded-xl text-sm font-medium border {% if category == 'success' %}bg-emerald-50 text-emerald-900 border-emerald-200{% elif category == 'danger' %}bg-red-50 text-red-900 border-red-200{% else %}bg-amber-50 text-amber-900 border-amber-200{% endif %}">
+            {{ msg }}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <main class="flex-1">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="bg-[#0D3B26] text-emerald-100 mt-16">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-4 gap-8 text-sm">
+      <div>
+        <div class="flex items-center gap-2.5 mb-3">
+          {{ vidyasetu_logo(34, True) }}
+          <span class="font-bold text-white text-base">{{ school.name if school else 'VidyaSetu' }}</span>
+        </div>
+        <p class="text-emerald-200/80 text-xs leading-relaxed">{{ school.address if school else '' }}</p>
+        <p class="text-emerald-200/80 text-xs mt-2">{{ school.phone if school else '' }} • {{ school.email if school else '' }}</p>
+      </div>
+      <div>
+        <h4 class="font-semibold text-white mb-3">Admissions &amp; Academics</h4>
+        <ul class="space-y-2 text-emerald-200/80 text-xs">
+          {% if toggles.get('enable_admissions', True) %}
+          <li><a href="{{ url_for('public.admission_apply') }}" class="hover:text-white">Admission Portal</a></li>
+          <li><a href="{{ url_for('public.admission_status') }}" class="hover:text-white">Track Application Status</a></li>
+          {% endif %}
+          {% if toggles.get('auto_public_results', True) %}
+          <li><a href="{{ url_for('public.results') }}" class="hover:text-white">Exam Results</a></li>
+          {% endif %}
+          {% if toggles.get('auto_public_fee_pay', True) %}
+          <li><a href="{{ url_for('public.pay_fees') }}" class="hover:text-white">Online Fee Payment</a></li>
+          {% endif %}
+        </ul>
+      </div>
+      <div>
+        <h4 class="font-semibold text-white mb-3">School Life</h4>
+        <ul class="space-y-2 text-emerald-200/80 text-xs">
+          <li><a href="{{ url_for('public.cms_page', slug='about') }}" class="hover:text-white">About Us</a></li>
+          <li><a href="{{ url_for('public.cms_page', slug='facilities') }}" class="hover:text-white">Facilities</a></li>
+          <li><a href="{{ url_for('public.cms_page', slug='faculty') }}" class="hover:text-white">Faculty</a></li>
+          <li><a href="{{ url_for('public.cms_page', slug='events') }}" class="hover:text-white">Events &amp; Calendar</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="font-semibold text-white mb-3">Portals &amp; Community</h4>
+        <ul class="space-y-2 text-emerald-200/80 text-xs">
+          <li><a href="{{ url_for('auth.login') }}" class="hover:text-white">Unified Sign In</a></li>
+          <li><a href="{{ url_for('auth.register') }}" class="hover:text-white">Create Account (Register)</a></li>
+          <li><a href="{{ url_for('public.careers') }}" class="hover:text-white">Careers</a></li>
+          <li><a href="{{ url_for('public.alumni') }}" class="hover:text-white">Alumni Network</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="border-t border-emerald-900 py-4 text-center text-xs text-emerald-200/70">
+      © {{ school.academic_year_label if school else '2026-27' }} {{ school.name if school else '' }} • Powered by <span class="text-white font-semibold">VidyaSetu</span>
+    </div>
+  </footer>
+</body>
+</html>

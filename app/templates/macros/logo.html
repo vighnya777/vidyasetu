@@ -1,0 +1,8 @@
+{% macro vidyasetu_logo(size=36, dark=False) %}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <path d="M16 25C16 20.5817 19.5817 17 24 17C28.4183 17 32 20.5817 32 25" fill="#F59E0B"/>
+  <path d="M24 8V12M13.5 12.5L16.3 15.3M34.5 12.5L31.7 15.3M9 21H13M35 21H39" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M6 27C11 25.5 18 26 24 29.5V40C18 36.8 11 36.2 6 37.5V27Z" fill="{{ '#FFFFFF' if dark else '#ECFDF5' }}" stroke="{{ '#10B981' if dark else '#0D3B26' }}" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M42 27C37 25.5 30 26 24 29.5V40C30 36.8 37 36.2 42 37.5V27Z" fill="{{ '#FFFFFF' if dark else '#ECFDF5' }}" stroke="{{ '#10B981' if dark else '#0D3B26' }}" stroke-width="2.2" stroke-linejoin="round"/>
+</svg>
+{% endmacro %}

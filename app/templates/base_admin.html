@@ -1,0 +1,183 @@
+{% from 'macros/logo.html' import vidyasetu_logo %}
+{% from 'macros/icons.html' import ui_icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Admin Panel{% endblock %} — VidyaSetu</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css') }}">
+  <style>
+    :root {
+      --vs-primary: {{ school.theme_color if school else '#059669' }};
+      --vs-sidebar: {{ school.sidebar_color if school else '#0D3B26' }};
+    }
+  </style>
+</head>
+<body class="min-h-screen flex bg-[#F7F6F2]">
+  <aside class="vs-sidebar w-64 shrink-0 text-emerald-100 hidden md:flex flex-col justify-between min-h-screen sticky top-0 h-screen overflow-y-auto">
+    <div>
+      <div class="p-6 text-center border-b border-emerald-900/70">
+        <div class="flex justify-center mb-2">{{ vidyasetu_logo(48, True) }}</div>
+        <div class="text-xl font-extrabold text-white tracking-tight">VidyaSetu</div>
+        <div class="text-xs text-emerald-200 font-medium mt-0.5">{{ school.name if school else 'School ERP' }}</div>
+        <div class="text-[11px] text-emerald-300/70 mt-0.5">{{ school.tagline if school else 'Smart School. Brighter Future.' }}</div>
+      </div>
+
+      <nav class="p-3 space-y-1 text-sm">
+        {% set ep = request.endpoint or '' %}
+        {% macro nav_item(endpoint, label, icon_name) %}
+          <a href="{{ url_for(endpoint) }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium transition {% if ep.startswith(endpoint.split('.')[0]) and (endpoint == ep or endpoint.endswith('.index')) %}bg-emerald-500 text-white shadow-sm{% else %}text-emerald-100/85 hover:bg-emerald-900/60 hover:text-white{% endif %}">
+            {{ ui_icon(icon_name, 17) }}
+            <span>{{ label }}</span>
+          </a>
+        {% endmacro %}
+
+        {{ nav_item('dashboard.index', 'Dashboard', 'home') }}
+        {% if toggles.enable_admissions and can('admissions') %}
+          {{ nav_item('admissions.index', 'Admissions', 'admissions') }}
+        {% endif %}
+        {% if can('students') %}
+          {{ nav_item('students.index', 'Students', 'students') }}
+        {% endif %}
+        {% if can('academics') %}
+          {{ nav_item('academics.index', 'Classes & Homework', 'academics') }}
+          {{ nav_item('academics.timetable', 'Timetable', 'timetable') }}
+        {% endif %}
+        {% if toggles.enable_attendance and can('attendance') %}
+          {{ nav_item('attendance.index', 'Attendance', 'attendance') }}
+        {% endif %}
+        {% if toggles.enable_exams and can('exams') %}
+          {{ nav_item('exams.index', 'Exams & Results', 'exams') }}
+        {% endif %}
+        {% if toggles.enable_finance and can('finance') %}
+          {{ nav_item('finance.index', 'Fees & Finance', 'finance') }}
+        {% endif %}
+        {% if can('communication') %}
+          {{ nav_item('communication.index', 'Notices & WhatsApp', 'communication') }}
+        {% endif %}
+
+        {% if (toggles.enable_qr_attendance and can('attendance')) or (toggles.enable_ptm and can('ptm')) or ((toggles.enable_quizzes or toggles.enable_at_risk) and can('exams')) or (toggles.enable_lms and can('academics')) or (toggles.enable_certificates and can('certificates')) or (toggles.enable_transport_alerts and can('transport')) or (toggles.enable_activity_fees and can('finance')) %}
+          <div class="pt-3 pb-1 px-3.5 text-[11px] uppercase tracking-wider text-emerald-300/60 font-semibold">Smart Suite</div>
+        {% endif %}
+        {% if toggles.enable_qr_attendance and can('attendance') %}
+          {{ nav_item('smart.qr_attendance', 'QR / RFID Attendance', 'qr') }}
+        {% endif %}
+        {% if toggles.enable_ptm and can('ptm') %}
+          {{ nav_item('smart.ptm', 'PTM Slots', 'ptm') }}
+        {% endif %}
+        {% if toggles.enable_quizzes and can('exams') %}
+          {{ nav_item('smart.quizzes', 'Online MCQ Exams', 'quiz') }}
+        {% endif %}
+        {% if toggles.enable_lms and can('academics') %}
+          {{ nav_item('smart.lms', 'LMS & Homework', 'lms') }}
+        {% endif %}
+        {% if toggles.enable_at_risk and can('exams') %}
+          {{ nav_item('smart.at_risk', 'At-Risk Alerts', 'at_risk') }}
+        {% endif %}
+        {% if toggles.enable_certificates and can('certificates') %}
+          {{ nav_item('smart.certificates', 'TC & Bonafide Reqs', 'certificates') }}
+        {% endif %}
+        {% if toggles.enable_transport_alerts and can('transport') %}
+          {{ nav_item('smart.transport_alerts', 'Bus Pickup Alerts', 'bus_alert') }}
+        {% endif %}
+        {% if toggles.enable_activity_fees and can('finance') %}
+          {{ nav_item('smart.activity_fees', 'Activity Fees', 'activity_fees') }}
+        {% endif %}
+
+        {% if (toggles.enable_library and can('library')) or (toggles.enable_transport and can('transport')) or ((toggles.enable_hostel or toggles.enable_hr or toggles.enable_health_discipline or toggles.enable_events_houses) and can('hostel_hr')) or (toggles.enable_frontdesk and can('frontdesk')) or can('inventory_reports') or can('settings') or current_user.role_slug == 'super_admin' %}
+          <div class="pt-3 pb-1 px-3.5 text-[11px] uppercase tracking-wider text-emerald-300/60 font-semibold">Campus Operations</div>
+        {% endif %}
+        {% if toggles.enable_library and can('library') %}
+          {{ nav_item('operations.library', 'Library', 'library') }}
+        {% endif %}
+        {% if toggles.enable_transport and can('transport') %}
+          {{ nav_item('operations.transport', 'Transport', 'transport') }}
+        {% endif %}
+        {% if can('hostel_hr') %}
+          {% if toggles.enable_hostel %}{{ nav_item('operations.hostel', 'Hostel', 'hostel') }}{% endif %}
+          {% if toggles.enable_hr %}{{ nav_item('operations.hr', 'HR & Staff', 'hr') }}{% endif %}
+          {% if toggles.enable_health_discipline %}{{ nav_item('operations.health_discipline', 'Health & Discipline', 'health') }}{% endif %}
+          {% if toggles.enable_events_houses %}{{ nav_item('operations.events_houses', 'Events & Houses', 'events') }}{% endif %}
+        {% endif %}
+        {% if toggles.enable_frontdesk and can('frontdesk') %}
+          {{ nav_item('operations.frontdesk', 'Front Desk & Gate', 'frontdesk') }}
+        {% endif %}
+        {% if can('inventory_reports') %}
+          {% if toggles.enable_inventory %}{{ nav_item('operations.inventory', 'Inventory & Assets', 'inventory') }}{% endif %}
+          {{ nav_item('operations.reports', 'Reports Hub', 'reports') }}
+        {% endif %}
+        {% if can('settings') %}
+          {{ nav_item('settings.index', 'Settings', 'settings') }}
+        {% endif %}
+        {% if current_user.role_slug == 'super_admin' %}
+          {{ nav_item('superadmin.index', 'SaaS Schools', 'globe') }}
+        {% endif %}
+      </nav>
+    </div>
+
+    <div class="p-4 border-t border-emerald-900/70 flex items-center justify-between">
+      <div class="min-w-0">
+        <div class="text-sm font-semibold text-white truncate">{{ current_user.full_name }}</div>
+        <div class="text-xs text-emerald-300/80">{{ current_user.role.name if current_user.role else '' }}</div>
+      </div>
+      <a href="{{ url_for('auth.logout') }}" class="text-xs px-2.5 py-1.5 rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-100">Logout</a>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="bg-white border-b border-gray-200 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-xl font-bold text-[#0D3B26]">{% block page_title %}Admin Dashboard{% endblock %}</h1>
+        <p class="text-xs text-gray-500">{{ school.name if school else '' }} • {{ school.academic_year_label if school else '' }}</p>
+      </div>
+      <div class="flex items-center gap-3">
+        {% if mock_mode %}
+          <span class="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+            Demo / Mock Mode
+          </span>
+        {% elif berry_live %}
+          <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+            Berry WhatsApp Connected
+          </span>
+        {% endif %}
+        <a href="{{ url_for('public.home') }}" target="_blank" class="px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50">
+          View Public Site ↗
+        </a>
+        {% if toggles.enable_admissions and can('admissions') %}
+        <a href="{{ url_for('admissions.index') }}" class="vs-btn-primary px-3.5 py-2 text-xs">
+          + New Admission
+        </a>
+        {% endif %}
+      </div>
+    </header>
+    <div class="md:hidden bg-[#0D3B26] text-emerald-100 px-3 py-2 flex items-center gap-2 overflow-x-auto text-xs whitespace-nowrap">
+      <a href="{{ url_for('dashboard.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Dashboard</a>
+      {% if toggles.enable_admissions and can('admissions') %}<a href="{{ url_for('admissions.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Admissions</a>{% endif %}
+      {% if can('students') %}<a href="{{ url_for('students.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Students</a>{% endif %}
+      {% if toggles.enable_attendance and can('attendance') %}<a href="{{ url_for('attendance.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Attendance</a>{% endif %}
+      {% if toggles.enable_finance and can('finance') %}<a href="{{ url_for('finance.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Fees</a>{% endif %}
+      {% if toggles.enable_exams and can('exams') %}<a href="{{ url_for('exams.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Exams</a>{% endif %}
+      {% if can('communication') %}<a href="{{ url_for('communication.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Notices</a>{% endif %}
+      {% if can('settings') %}<a href="{{ url_for('settings.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Settings</a>{% endif %}
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="px-4 sm:px-8 pt-4 space-y-2">
+          {% for category, msg in messages %}
+            <div class="px-4 py-3 rounded-xl text-sm font-medium border {% if category == 'success' %}bg-emerald-50 text-emerald-900 border-emerald-200{% elif category == 'danger' %}bg-red-50 text-red-900 border-red-200{% else %}bg-amber-50 text-amber-900 border-amber-200{% endif %}">
+              {{ msg }}
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <main class="flex-1 p-4 sm:p-8">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>
