@@ -1,4 +1,5 @@
-from flask import Flask, abort, flash, g, redirect, request, session, url_for
+from flask import Flask, Response, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_login import current_user
 from app.core.config.settings import Config
 from app.core.security.decorators import ADMIN_ROLES
@@ -11,6 +12,7 @@ from app.models import School, User
 def create_app(config_class=Config):
     app = Flask(__name__, template_folder="templates", static_folder="static")
     app.config.from_object(config_class)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     db.init_app(app)
     login_manager.init_app(app)
@@ -77,7 +79,7 @@ def create_app(config_class=Config):
     def inject_globals():
         school = getattr(g, "school", None)
         sid = school.id if school else None
-        is_staff = current_user.is_authenticated and current_user.role_slug in ADMIN_ROLES
+        is_staff = bool(getattr(current_user, 'is_authenticated', False)) and getattr(current_user, 'role_slug', '') in ADMIN_ROLES
         return {
             "school": school,
             "toggles": get_feature_toggles(sid),
@@ -139,5 +141,39 @@ def create_app(config_class=Config):
             replace_existing=True,
         )
         scheduler.start()
+
+    @app.route("/favicon.ico")
+    def favicon():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+            '<rect width="64" height="64" rx="14" fill="#0D3B26"/>'
+            '<circle cx="32" cy="24" r="9" fill="#F59E0B"/>'
+            '<rect x="14" y="34" width="17" height="14" rx="2" fill="#FFFFFF"/>'
+            '<rect x="33" y="34" width="17" height="14" rx="2" fill="#FFFFFF"/>'
+            '</svg>'
+        )
+        return Response(svg, mimetype="image/svg+xml")
+
+    def _render_error_page(code: int, err):
+        if code >= 500:
+            app.logger.exception("Unhandled %s error on %s: %s", code, request.path, err)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+        wants_json = (
+            request.path.startswith("/webhooks/")
+            or request.path.endswith("/status")
+            or (request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html)
+        )
+        if wants_json:
+            return jsonify({"error": getattr(err, "name", f"HTTP {code}"), "code": code}), code
+        try:
+            return render_template(f"errors/{code}.html", error=err), code
+        except Exception:
+            return f"<h1>HTTP {code}</h1><p><a href='/'>Back to VidyaSetu</a></p>", code
+
+    for _err_code in (400, 401, 403, 404, 405, 429, 500, 503):
+        app.register_error_handler(_err_code, lambda e, c=_err_code: _render_error_page(c, e))
 
     return app

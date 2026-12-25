@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}500{% endblock %}
+{% block err_title %}Internal Server Error{% endblock %}
+{% block badge_tone %}danger{% endblock %}
+{% block badge_code %}500{% endblock %}
+{% block badge_label %}SERVER ERROR{% endblock %}
+{% block big_code %}500{% endblock %}
+{% block headline %}Something went wrong on our side{% endblock %}
+{% block description %}An unexpected server error occurred while processing your request. The issue has been automatically logged — please refresh in a moment or head back to the homepage.{% endblock %}
+{% block actions %}
+  <button type="button" onclick="window.location.reload()" class="err-btn-primary">↻ Refresh Page</button><a href="/" class="err-btn-secondary">← Back to Homepage</a>
+{% endblock %}

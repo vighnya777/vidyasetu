@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}401{% endblock %}
+{% block err_title %}Sign In Required{% endblock %}
+{% block badge_tone %}warning{% endblock %}
+{% block badge_code %}401{% endblock %}
+{% block badge_label %}AUTHENTICATION REQUIRED{% endblock %}
+{% block big_code %}401{% endblock %}
+{% block headline %}Please sign in to continue{% endblock %}
+{% block description %}Your session may have expired or this page requires an authenticated Student, Parent, or Staff account.{% endblock %}
+{% block actions %}
+  <a href="/auth/login" class="err-btn-primary">Sign In to VidyaSetu →</a><a href="/" class="err-btn-secondary">← Back to Homepage</a>
+{% endblock %}

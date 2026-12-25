@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}403{% endblock %}
+{% block err_title %}Access Restricted{% endblock %}
+{% block badge_tone %}danger{% endblock %}
+{% block badge_code %}403{% endblock %}
+{% block badge_label %}PERMISSION DENIED{% endblock %}
+{% block big_code %}403{% endblock %}
+{% block headline %}You don't have access to this area{% endblock %}
+{% block description %}This section is protected by role-based access control. If you are a staff member, make sure you are signed in with the right role and have verified your security OTP.{% endblock %}
+{% block actions %}
+  <a href="/" class="err-btn-primary">← Return to Homepage</a><a href="/auth/login" class="err-btn-secondary">Switch Account</a>
+{% endblock %}

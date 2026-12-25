@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}404{% endblock %}
+{% block err_title %}Page Not Found{% endblock %}
+{% block badge_tone %}{% endblock %}
+{% block badge_code %}404{% endblock %}
+{% block badge_label %}PAGE NOT FOUND{% endblock %}
+{% block big_code %}404{% endblock %}
+{% block headline %}This page doesn't exist or has moved{% endblock %}
+{% block description %}The link you followed may be outdated, misspelled, or restricted. Use the buttons below or quick links to jump straight to your portal.{% endblock %}
+{% block actions %}
+  <a href="/" class="err-btn-primary">← Return to Homepage</a><button type="button" onclick="window.history.length > 1 ? window.history.back() : (window.location.href='/')" class="err-btn-secondary">Go Back</button>
+{% endblock %}

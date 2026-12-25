@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}400{% endblock %}
+{% block err_title %}Bad Request{% endblock %}
+{% block badge_tone %}warning{% endblock %}
+{% block badge_code %}400{% endblock %}
+{% block badge_label %}INVALID REQUEST{% endblock %}
+{% block big_code %}400{% endblock %}
+{% block headline %}We couldn't read that request{% endblock %}
+{% block description %}The submitted form or link appears malformed or expired (for example, a timed-out security token). Refresh the previous page and try submitting again.{% endblock %}
+{% block actions %}
+  <a href="/" class="err-btn-primary">← Back to Homepage</a><button type="button" onclick="window.history.back()" class="err-btn-secondary">Go Back &amp; Retry</button>
+{% endblock %}

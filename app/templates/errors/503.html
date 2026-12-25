@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}503{% endblock %}
+{% block err_title %}Service Unavailable{% endblock %}
+{% block badge_tone %}warning{% endblock %}
+{% block badge_code %}503{% endblock %}
+{% block badge_label %}TEMPORARILY UNAVAILABLE{% endblock %}
+{% block big_code %}503{% endblock %}
+{% block headline %}VidyaSetu is waking up or under maintenance{% endblock %}
+{% block description %}The server is briefly restarting or busy right now. Wait a few seconds and tap Refresh to resume right where you left off.{% endblock %}
+{% block actions %}
+  <button type="button" onclick="window.location.reload()" class="err-btn-primary">↻ Refresh Now</button><a href="/" class="err-btn-secondary">← Back to Homepage</a>
+{% endblock %}

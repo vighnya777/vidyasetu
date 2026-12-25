@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}429{% endblock %}
+{% block err_title %}Too Many Requests{% endblock %}
+{% block badge_tone %}warning{% endblock %}
+{% block badge_code %}429{% endblock %}
+{% block badge_label %}RATE LIMIT REACHED{% endblock %}
+{% block big_code %}429{% endblock %}
+{% block headline %}Slow down for a moment{% endblock %}
+{% block description %}Too many verification or login attempts were made in a short time. Please wait a minute before trying again to keep your account protected.{% endblock %}
+{% block actions %}
+  <button type="button" onclick="window.location.reload()" class="err-btn-primary">Try Again</button><a href="/" class="err-btn-secondary">← Back to Homepage</a>
+{% endblock %}

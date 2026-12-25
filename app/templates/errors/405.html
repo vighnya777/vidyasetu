@@ -1,0 +1,12 @@
+{% extends 'errors/base_error.html' %}
+{% block err_code %}405{% endblock %}
+{% block err_title %}Method Not Allowed{% endblock %}
+{% block badge_tone %}warning{% endblock %}
+{% block badge_code %}405{% endblock %}
+{% block badge_label %}METHOD NOT ALLOWED{% endblock %}
+{% block big_code %}405{% endblock %}
+{% block headline %}That action isn't supported here{% endblock %}
+{% block description %}This URL was opened with an unsupported HTTP method (such as opening a form submission endpoint directly). Start from the portal page instead.{% endblock %}
+{% block actions %}
+  <a href="/" class="err-btn-primary">← Back to Homepage</a><button type="button" onclick="window.history.back()" class="err-btn-secondary">Go Back</button>
+{% endblock %}
