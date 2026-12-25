@@ -1,0 +1,143 @@
+from flask import Flask, abort, flash, g, redirect, request, session, url_for
+from flask_login import current_user
+from app.core.config.settings import Config
+from app.core.security.decorators import ADMIN_ROLES
+from app.core.runtime.extensions import csrf, db, login_manager, scheduler
+from app.core.security.rbac import module_for_endpoint, user_can
+from app.core.runtime.toggles import get_feature_toggles
+from app.models import School, User
+
+
+def create_app(config_class=Config):
+    app = Flask(__name__, template_folder="templates", static_folder="static")
+    app.config.from_object(config_class)
+
+    db.init_app(app)
+    login_manager.init_app(app)
+    csrf.init_app(app)
+
+    @login_manager.user_loader
+    def load_user(user_id):
+        return db.session.get(User, int(user_id))
+
+    @app.before_request
+    def block_public_js_routes():
+        p = (request.path or "").lower()
+        if p.endswith(".js") or "/whatsapp_gateway" in p or p.startswith("/api/"):
+            abort(404)
+
+    @app.before_request
+    def load_active_school():
+        sid = None
+        if current_user.is_authenticated and current_user.role_slug == "super_admin":
+            sid = session.get("active_school_id") or current_user.school_id
+        elif current_user.is_authenticated and current_user.school_id:
+            sid = current_user.school_id
+        else:
+            sid = session.get("active_school_id")
+        school = db.session.get(School, sid) if sid else None
+        if not school:
+            school = School.query.filter_by(is_active=True).order_by(School.id.asc()).first()
+        g.school = school
+
+    @app.before_request
+    def enforce_privilege_and_rbac():
+        path = request.path or ""
+        if not path.startswith(("/admin", "/superadmin", "/teacher")):
+            return
+        if not current_user.is_authenticated or current_user.role_slug not in ADMIN_ROLES:
+            abort(404)
+        if not session.get("privileged_verified"):
+            flash("Privilege verification required. Verify your security OTP to continue.", "warning")
+            return redirect(url_for("auth.elevate"))
+        if current_user.role_slug == "super_admin":
+            return
+        mod = module_for_endpoint(request.endpoint)
+        if mod:
+            sid = g.school.id if getattr(g, "school", None) else current_user.school_id
+            if not user_can(current_user, mod, sid):
+                flash("Access denied: your role does not have permission for this module.", "danger")
+                abort(403)
+
+    @app.after_request
+    def apply_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'self';",
+        )
+        if request.path.startswith(("/admin", "/auth", "/parent", "/student", "/teacher", "/superadmin")):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        return response
+
+    @app.context_processor
+    def inject_globals():
+        school = getattr(g, "school", None)
+        sid = school.id if school else None
+        is_staff = current_user.is_authenticated and current_user.role_slug in ADMIN_ROLES
+        return {
+            "school": school,
+            "toggles": get_feature_toggles(sid),
+            "can": lambda mod: user_can(current_user, mod, sid),
+            "is_staff_user": is_staff,
+            "privileged_verified": bool(session.get("privileged_verified")),
+            "mock_mode": not Config.whatsapp_live(),
+            "berry_live": Config.berry_whatsapp_live(),
+            "razorpay_live": Config.razorpay_live(),
+        }
+
+    from app.routes.public.site.views import public_bp
+    from app.routes.public.auth.views import auth_bp
+    from app.routes.public.portals.views import portals_bp
+    from app.routes.admin.overview.dashboard import dashboard_bp
+    from app.routes.admin.enrollment.admissions import admissions_bp
+    from app.routes.admin.enrollment.students import students_bp
+    from app.routes.admin.academics.academics import academics_bp
+    from app.routes.admin.academics.attendance import attendance_bp
+    from app.routes.erp.finance.finance import finance_bp
+    from app.routes.erp.academics.exams import exams_bp
+    from app.routes.erp.campus.communication import communication_bp
+    from app.routes.erp.campus.operations import operations_bp
+    from app.routes.erp.governance.settings import settings_bp
+    from app.routes.erp.governance.superadmin import superadmin_bp
+    from app.routes.erp.smart.smart_suite import smart_bp
+
+    for bp in (
+        public_bp,
+        auth_bp,
+        portals_bp,
+        dashboard_bp,
+        admissions_bp,
+        students_bp,
+        academics_bp,
+        attendance_bp,
+        finance_bp,
+        exams_bp,
+        communication_bp,
+        operations_bp,
+        settings_bp,
+        superadmin_bp,
+        smart_bp,
+    ):
+        app.register_blueprint(bp)
+
+    from app.core.runtime.bootstrap import ensure_database_ready
+    ensure_database_ready(app)
+
+    if app.config.get("ENABLE_SCHEDULER") and not app.config.get("TESTING") and not scheduler.running:
+        from app.services.system.scheduler_jobs import run_all_daily_automations
+        scheduler.add_job(
+            func=run_all_daily_automations,
+            args=[app],
+            trigger="cron",
+            hour=10,
+            minute=0,
+            id="vidyasetu_daily_automations",
+            replace_existing=True,
+        )
+        scheduler.start()
+
+    return app

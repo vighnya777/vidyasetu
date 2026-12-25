@@ -1,0 +1,82 @@
+from app.core.runtime.extensions import db
+from app.models import School, Setting
+
+TOGGLE_GROUPS = [
+    (
+        "Core & Campus Modules",
+        [
+            ("enable_admissions", "Online Admissions & Enquiries"),
+            ("enable_finance", "Fees, Invoices & Payments"),
+            ("enable_exams", "Exams, Marks & Report Cards"),
+            ("enable_attendance", "Daily Class Attendance"),
+            ("enable_library", "Library Catalogue & Circulation"),
+            ("enable_transport", "Transport Fleet & Routes"),
+            ("enable_hostel", "Hostel Rooms & Allocations"),
+            ("enable_payroll", "Staff Payroll & Payslips"),
+            ("enable_hr", "HR & Recruitment"),
+            ("enable_frontdesk", "Front Desk & Gate Passes"),
+            ("enable_health_discipline", "Health & Discipline"),
+            ("enable_events_houses", "Events & House Points"),
+            ("enable_inventory", "Inventory & Fixed Assets"),
+        ],
+    ),
+    (
+        "Smart Suite Modules",
+        [
+            ("enable_qr_attendance", "QR / RFID / Biometric Attendance"),
+            ("enable_ptm", "PTM Online Slot Booking"),
+            ("enable_quizzes", "Online MCQ Exams & Auto-Grading"),
+            ("enable_lms", "Study Materials & Homework Submissions"),
+            ("enable_at_risk", "At-Risk Progress Analytics"),
+            ("enable_certificates", "Online TC / Bonafide Requests"),
+            ("enable_transport_alerts", "Bus Pickup & Drop Alerts"),
+            ("enable_activity_fees", "Canteen, Uniform & Picnic Fees"),
+        ],
+    ),
+    (
+        "Automations & Public Portals",
+        [
+            ("auto_whatsapp_notifications", "Master WhatsApp Notifications"),
+            ("auto_absence_alerts", "Daily Absence WhatsApp Alerts"),
+            ("auto_fee_reminders", "Scheduled Fee Due Reminders"),
+            ("auto_birthday_wishes", "Auto Student Birthday Wishes"),
+            ("auto_public_results", "Public Website Result Portal"),
+            ("auto_public_fee_pay", "Public Website Online Fee Payment"),
+        ],
+    ),
+]
+
+SCHOOL_MODEL_FLAGS = {"enable_library", "enable_transport", "enable_hostel", "enable_payroll"}
+
+
+def all_toggle_keys():
+    return [key for _, items in TOGGLE_GROUPS for key, _ in items]
+
+
+def get_feature_toggles(school_id):
+    toggles = {k: True for k in all_toggle_keys()}
+    if not school_id:
+        return toggles
+    school = db.session.get(School, school_id)
+    if school:
+        for flag in SCHOOL_MODEL_FLAGS:
+            toggles[flag] = bool(getattr(school, flag, True))
+    rows = Setting.query.filter_by(school_id=school_id).all()
+    for row in rows:
+        if row.key in toggles:
+            toggles[row.key] = str(row.value).lower() in ("1", "true", "on", "yes")
+    return toggles
+
+
+def save_feature_toggles(school_id, form_data):
+    school = db.session.get(School, school_id)
+    for key in all_toggle_keys():
+        enabled = key in form_data
+        if school and key in SCHOOL_MODEL_FLAGS:
+            setattr(school, key, enabled)
+        row = Setting.query.filter_by(school_id=school_id, key=key).first()
+        if not row:
+            db.session.add(Setting(school_id=school_id, key=key, value="1" if enabled else "0"))
+        else:
+            row.value = "1" if enabled else "0"
+    db.session.commit()
