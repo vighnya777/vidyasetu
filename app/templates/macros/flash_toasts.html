@@ -1,7 +1,7 @@
 {% macro render_flash_toasts() %}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% if messages %}
-    <div id="vs-flash-stack" aria-live="polite" style="position:fixed;top:18px;right:18px;z-index:9999;display:flex;flex-direction:column;gap:10px;max-width:420px;width:calc(100vw - 36px);pointer-events:none;">
+    <div id="vs-flash-stack" aria-live="polite" style="position:fixed;top:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:12px;max-width:420px;width:calc(100vw - 36px);pointer-events:none;">
       {% for category, msg in messages %}
         {% if category == 'success' %}
           {% set border_col = '#059669' %}
@@ -28,35 +28,48 @@
           {% set badge_bg = '#ECFDF5' %}
           {% set label = 'Update' %}
         {% endif %}
-        <div class="vs-flash-toast" role="alert" style="pointer-events:auto;background:{{ bg_col }};color:{{ text_col }};border:1px solid {{ border_col }}33;border-left:4px solid {{ border_col }};border-radius:14px;padding:12px 14px;box-shadow:0 12px 28px rgba(13,59,38,0.14);display:flex;align-items:flex-start;gap:10px;font-family:Inter,system-ui,sans-serif;transition:opacity .25s ease,transform .25s ease;">
-          <div style="width:26px;height:26px;border-radius:8px;background:{{ badge_bg }};color:{{ border_col }};display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;">
+        <div class="vs-flash-toast" role="alert" style="pointer-events:auto;position:relative;overflow:hidden;background:{{ bg_col }};color:{{ text_col }};border:1px solid {{ border_col }}33;border-left:4px solid {{ border_col }};border-radius:14px;padding:13px 14px 16px;box-shadow:0 16px 36px rgba(13,59,38,0.16);display:flex;align-items:flex-start;gap:11px;font-family:Inter,system-ui,sans-serif;animation:vsToastIn 0.42s cubic-bezier(0.22,1,0.36,1) both;">
+          <div style="width:28px;height:28px;border-radius:9px;background:{{ badge_bg }};color:{{ border_col }};display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;">
             {% if category == 'success' %}
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
             {% elif category == 'danger' %}
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
             {% elif category == 'warning' %}
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             {% else %}
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             {% endif %}
           </div>
           <div style="flex:1;min-width:0;">
-            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:{{ border_col }};margin-bottom:2px;">{{ label }}</div>
+            <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:{{ border_col }};margin-bottom:2px;">{{ label }}</div>
             <div style="font-size:13px;font-weight:500;line-height:1.45;">{{ msg }}</div>
           </div>
-          <button type="button" aria-label="Dismiss notification" onclick="this.parentElement.remove()" style="background:transparent;border:none;color:{{ text_col }};opacity:0.55;cursor:pointer;padding:2px 4px;font-size:16px;line-height:1;font-weight:700;">&times;</button>
+          <button type="button" aria-label="Dismiss notification" onclick="vsDismissToast(this.parentElement)" style="background:transparent;border:none;color:{{ text_col }};opacity:0.55;cursor:pointer;padding:2px 4px;font-size:17px;line-height:1;font-weight:700;transition:opacity .15s;">&times;</button>
+          <span class="vs-toast-bar" style="position:absolute;left:0;bottom:0;height:3px;width:100%;background:{{ border_col }};opacity:0.75;transform-origin:left center;animation:vsToastProgress 6.5s linear forwards;"></span>
         </div>
       {% endfor %}
     </div>
     <script>
+      function vsDismissToast(el) {
+        if (!el || el.dataset.dismissed) return;
+        el.dataset.dismissed = '1';
+        el.style.animation = 'vsToastOut 0.28s cubic-bezier(0.4,0,1,1) forwards';
+        setTimeout(function(){ if (el.parentNode) el.remove(); }, 280);
+      }
       (function(){
         var toasts = document.querySelectorAll('.vs-flash-toast');
         toasts.forEach(function(el, i){
-          setTimeout(function(){
-            el.style.opacity = '0';
-            el.style.transform = 'translateY(-6px)';
-            setTimeout(function(){ if (el.parentNode) el.remove(); }, 260);
-          }, 6500 + (i * 700));
+          var timer = setTimeout(function(){ vsDismissToast(el); }, 6500 + (i * 600));
+          el.addEventListener('mouseenter', function(){
+            clearTimeout(timer);
+            var bar = el.querySelector('.vs-toast-bar');
+            if (bar) bar.style.animationPlayState = 'paused';
+          });
+          el.addEventListener('mouseleave', function(){
+            var bar = el.querySelector('.vs-toast-bar');
+            if (bar) bar.style.animationPlayState = 'running';
+            timer = setTimeout(function(){ vsDismissToast(el); }, 2500);
+          });
         });
       })();
     </script>

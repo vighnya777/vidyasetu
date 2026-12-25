@@ -170,5 +170,57 @@
       {% block content %}{% endblock %}
     </main>
   </div>
+
+<script>
+(function(){
+  var els = document.querySelectorAll('[data-reveal]');
+  if ('IntersectionObserver' in window && els.length) {
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting) {
+          e.target.classList.add('vs-revealed');
+          io.unobserve(e.target);
+        }
+      });
+    }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
+    els.forEach(function(el){
+      var r = el.getBoundingClientRect();
+      if (r.top < window.innerHeight * 0.96) {
+        el.classList.add('vs-revealed');
+      } else {
+        io.observe(el);
+      }
+    });
+  } else {
+    els.forEach(function(el){ el.classList.add('vs-revealed'); });
+  }
+
+  var counters = document.querySelectorAll('[data-count]');
+  if ('IntersectionObserver' in window && counters.length) {
+    var cio = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (!e.isIntersecting || e.target.dataset.counted) return;
+        e.target.dataset.counted = '1';
+        var el = e.target;
+        var target = parseFloat(el.dataset.count);
+        var suffix = el.dataset.suffix || '';
+        var decimals = (el.dataset.count.indexOf('.') >= 0) ? 1 : 0;
+        var start = performance.now();
+        var dur = 1100;
+        function tick(now){
+          var p = Math.min(1, (now - start) / dur);
+          var eased = 1 - Math.pow(1 - p, 3);
+          var val = target * eased;
+          el.textContent = (decimals ? val.toFixed(decimals) : Math.round(val).toLocaleString()) + suffix;
+          if (p < 1) requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+        cio.unobserve(el);
+      });
+    }, { threshold: 0.2 });
+    counters.forEach(function(c){ cio.observe(c); });
+  }
+})();
+</script>
 </body>
 </html>
