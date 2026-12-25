@@ -1,0 +1,70 @@
+{% extends 'base_admin.html' %}
+{% block title %}Activity Fees{% endblock %}
+{% block page_title %}Canteen, Uniform, Books & Picnic (Activity) Fees{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div class="vs-card p-5">
+      <div class="text-xs text-gray-500">Activity Fees Collected</div>
+      <div class="text-2xl font-extrabold text-[#059669] mt-1">₹{{ '{:,.0f}'.format(collected_total) }}</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-xs text-gray-500">Activity Fees Pending</div>
+      <div class="text-2xl font-extrabold text-amber-600 mt-1">₹{{ '{:,.0f}'.format(due_total) }}</div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+    <div class="vs-card p-6 space-y-3">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Add Ancillary / Activity Fee</h2>
+      <form method="POST" class="space-y-2.5">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="add_fee">
+        <select name="student_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
+          {% for s in students %}<option value="{{ s.id }}">{{ s.full_name }} ({{ s.roll_number }})</option>{% endfor %}
+        </select>
+        <select name="category" class="w-full px-3 py-2 border rounded-xl bg-white">
+          <option>Uniform</option><option>Books & Stationery</option><option>Picnic / Excursion</option><option>Canteen</option><option>Sports / Club</option>
+        </select>
+        <input name="item_label" required placeholder="Item Details (e.g. Winter Blazer Set)" class="w-full px-3 py-2 border rounded-xl">
+        <input name="amount" type="number" step="10" required placeholder="Amount (INR)" class="w-full px-3 py-2 border rounded-xl">
+        <button class="w-full vs-btn-primary py-2.5">Create Entry</button>
+      </form>
+    </div>
+
+    <div class="lg:col-span-2 vs-card p-6 overflow-x-auto">
+      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Separate Activity Fee Ledger ({{ fees|length }})</h2>
+      <table class="w-full text-xs text-left">
+        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Category / Item</th><th class="pb-2">Amount</th><th class="pb-2">Status</th><th class="pb-2">Action / Receipt</th></tr></thead>
+        <tbody class="divide-y">
+          {% for f in fees %}
+            <tr>
+              <td class="py-2.5 font-semibold">{{ f.student.full_name if f.student else '-' }}</td>
+              <td class="py-2.5"><span class="font-semibold text-[#0D3B26]">{{ f.category }}</span> · {{ f.item_label }}</td>
+              <td class="py-2.5 font-semibold">₹{{ '%.0f'|format(f.amount) }}</td>
+              <td class="py-2.5">
+                <span class="px-2 py-0.5 rounded-full font-semibold {% if f.status == 'Paid' %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">{{ f.status }}</span>
+              </td>
+              <td class="py-2.5">
+                {% if f.status == 'Paid' %}
+                  <a href="{{ url_for('smart.activity_receipt_pdf', fee_id=f.id) }}" class="text-emerald-700 font-semibold hover:underline">PDF ({{ f.receipt_no }}) ↓</a>
+                {% else %}
+                  <form method="POST" class="inline flex items-center gap-1">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="collect">
+                    <input type="hidden" name="fee_id" value="{{ f.id }}">
+                    <select name="payment_mode" class="px-2 py-1 border rounded-lg bg-white"><option>UPI</option><option>Cash</option><option>Card</option></select>
+                    <button class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold">Collect</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="py-4 text-center text-gray-400">No activity fee entries yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

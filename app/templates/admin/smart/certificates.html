@@ -1,0 +1,47 @@
+{% extends 'base_admin.html' %}
+{% block title %}Certificate Requests{% endblock %}
+{% block page_title %}Online TC, Bonafide & Character Certificate Requests{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="vs-card p-6 overflow-x-auto text-xs">
+    <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Parent Certificate Applications ({{ requests_list|length }})</h2>
+    <table class="w-full text-left">
+      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Date</th><th class="pb-2">Student</th><th class="pb-2">Certificate</th><th class="pb-2">Reason</th><th class="pb-2">Status</th><th class="pb-2">Action</th></tr></thead>
+      <tbody class="divide-y">
+        {% for cr in requests_list %}
+          <tr>
+            <td class="py-2.5 text-gray-500">{{ cr.created_at.strftime('%d %b %Y') }}</td>
+            <td class="py-2.5 font-semibold">{{ cr.student.full_name if cr.student else '-' }} <span class="text-gray-400">({{ cr.student.roll_number if cr.student else '' }})</span></td>
+            <td class="py-2.5 font-semibold text-[#0D3B26]">{{ cr.cert_type }}</td>
+            <td class="py-2.5 text-gray-600">{{ cr.reason or '-' }}</td>
+            <td class="py-2.5">
+              <span class="px-2 py-0.5 rounded-full font-semibold {% if cr.status == 'Approved' %}bg-emerald-100 text-emerald-800{% elif cr.status == 'Rejected' %}bg-red-100 text-red-800{% else %}bg-amber-100 text-amber-800{% endif %}">{{ cr.status }}</span>
+              {% if cr.certificate_no %}<div class="font-mono text-[10px] text-gray-500 mt-0.5">{{ cr.certificate_no }}</div>{% endif %}
+            </td>
+            <td class="py-2.5 space-x-1">
+              {% if cr.status == 'Pending' %}
+                <form method="POST" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="request_id" value="{{ cr.id }}">
+                  <input type="hidden" name="decision" value="Approved">
+                  <button class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold">Approve</button>
+                </form>
+                <form method="POST" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="request_id" value="{{ cr.id }}">
+                  <input type="hidden" name="decision" value="Rejected">
+                  <button class="px-2.5 py-1 rounded-lg bg-red-100 text-red-800 font-semibold">Reject</button>
+                </form>
+              {% else %}
+                <span class="text-gray-400">Processed</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="py-4 text-center text-gray-400">No certificate requests submitted yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

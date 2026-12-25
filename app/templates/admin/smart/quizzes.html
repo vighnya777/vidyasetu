@@ -1,0 +1,112 @@
+{% extends 'base_admin.html' %}
+{% block title %}Online MCQ Exams{% endblock %}
+{% block page_title %}Online MCQ Tests, Auto-Grading & Gradebook Sync{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+    <div class="vs-card p-6 space-y-5">
+      <div>
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Create MCQ Quiz</h2>
+        <form method="POST" class="space-y-2.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="create_quiz">
+          <input name="title" required placeholder="Quiz Title (e.g. Science Unit Test 1)" class="w-full px-3 py-2 border rounded-xl">
+          <div class="grid grid-cols-2 gap-2">
+            <select name="class_id" required class="px-3 py-2 border rounded-xl bg-white">
+              {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+            </select>
+            <select name="subject_id" required class="px-3 py-2 border rounded-xl bg-white">
+              {% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input name="duration_minutes" type="number" min="5" value="20" placeholder="Minutes" class="px-3 py-2 border rounded-xl">
+            <select name="exam_id" class="px-3 py-2 border rounded-xl bg-white">
+              <option value="">Link Exam (Optional)</option>
+              {% for e in exams %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <button class="w-full vs-btn-primary py-2.5">Publish Quiz</button>
+        </form>
+      </div>
+
+      <div class="pt-4 border-t">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Add MCQ Question</h2>
+        <form method="POST" class="space-y-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_question">
+          <select name="quiz_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
+            {% for q in quizzes %}<option value="{{ q.id }}">{{ q.title }} ({{ q.questions|length }} Qs)</option>{% endfor %}
+          </select>
+          <textarea name="question_text" rows="2" required placeholder="Question text..." class="w-full px-3 py-2 border rounded-xl"></textarea>
+          <div class="grid grid-cols-2 gap-2">
+            <input name="option_a" required placeholder="Option A" class="px-3 py-2 border rounded-xl">
+            <input name="option_b" required placeholder="Option B" class="px-3 py-2 border rounded-xl">
+            <input name="option_c" required placeholder="Option C" class="px-3 py-2 border rounded-xl">
+            <input name="option_d" required placeholder="Option D" class="px-3 py-2 border rounded-xl">
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <select name="correct_option" class="px-3 py-2 border rounded-xl bg-white">
+              <option value="A">Correct: A</option><option value="B">Correct: B</option>
+              <option value="C">Correct: C</option><option value="D">Correct: D</option>
+            </select>
+            <input name="marks" type="number" step="0.5" value="2" placeholder="Marks" class="px-3 py-2 border rounded-xl">
+          </div>
+          <button class="w-full vs-btn-primary py-2.5">Add Question</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="lg:col-span-2 space-y-6">
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Active Online Quizzes ({{ quizzes|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Quiz</th><th class="pb-2">Class / Subject</th><th class="pb-2">Timer</th><th class="pb-2">Questions</th></tr></thead>
+          <tbody class="divide-y">
+            {% for q in quizzes %}
+              <tr>
+                <td class="py-2 font-semibold">{{ q.title }}</td>
+                <td class="py-2">{{ q.school_class.name if q.school_class else '-' }} · {{ q.subject.name if q.subject else '-' }}</td>
+                <td class="py-2">{{ q.duration_minutes }} min</td>
+                <td class="py-2"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{{ q.questions|length }} Qs</span></td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="py-4 text-center text-gray-400">No quizzes created yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="vs-card p-6 overflow-x-auto">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Student Attempts & Gradebook Sync ({{ attempts|length }})</h2>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Quiz</th><th class="pb-2">Score</th><th class="pb-2">Gradebook</th></tr></thead>
+          <tbody class="divide-y">
+            {% for a in attempts %}
+              <tr>
+                <td class="py-2 font-semibold">{{ a.student.full_name if a.student else '-' }}</td>
+                <td class="py-2">{{ a.quiz.title if a.quiz else '-' }}</td>
+                <td class="py-2 font-semibold">{{ '%.0f'|format(a.score) }}/{{ '%.0f'|format(a.max_score) }} ({{ a.percentage }}%)</td>
+                <td class="py-2">
+                  {% if a.synced_to_gradebook %}
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Synced ✓</span>
+                  {% else %}
+                    <form method="POST" class="inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="action" value="sync_gradebook">
+                      <input type="hidden" name="attempt_id" value="{{ a.id }}">
+                      <button class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-semibold">Sync to Marks</button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="py-4 text-center text-gray-400">No student quiz attempts yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
