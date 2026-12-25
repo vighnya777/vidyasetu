@@ -1,16 +1,50 @@
 {% extends 'base_public.html' %}
 {% block title %}Online Admission Portal — {{ school.name }}{% endblock %}
 {% block content %}
+<style>
+  .vs-field-ok {
+    border-color: #059669 !important;
+    background-color: #f0fdf4;
+  }
+  .vs-field-err {
+    border-color: #dc2626 !important;
+    background-color: #fef2f2;
+  }
+  .vs-hint-err {
+    color: #dc2626;
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 4px;
+    min-height: 16px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .vs-hint-ok {
+    color: #047857;
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 4px;
+    min-height: 16px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+</style>
+
+{% set fd = form_data if form_data is defined and form_data else {} %}
+{% set errs = field_errors if field_errors is defined and field_errors else {} %}
+
 <div class="max-w-3xl mx-auto px-4 py-10">
   {% if created_admission %}
     <div class="vs-card p-8 text-center space-y-4">
       <div class="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl font-bold">✓</div>
       <h1 class="text-2xl font-extrabold text-[#0D3B26]">Application Submitted!</h1>
       <p class="text-sm text-gray-600">Application Number: <span class="font-bold text-emerald-700">{{ created_admission.application_no }}</span></p>
-      <p class="text-xs text-gray-500">WhatsApp confirmation has been logged for {{ created_admission.parent_whatsapp }}.</p>
+      <p class="text-xs text-gray-500">Confirmation has been logged for {{ created_admission.parent_whatsapp }}{% if created_admission.parent_email %} and {{ created_admission.parent_email }}{% endif %}.</p>
       <div class="pt-3 flex justify-center gap-3">
-        <a href="{{ url_for('public.admission_status') }}" class="vs-btn-primary px-5 py-2.5 text-sm">Track Status</a>
-        <a href="{{ url_for('public.home') }}" class="px-5 py-2.5 text-sm border rounded-xl">Back to Home</a>
+        <a href="{{ url_for('portals.student_dashboard') }}" class="vs-btn-primary px-5 py-2.5 text-sm">Go to My Dashboard →</a>
+        <a href="{{ url_for('public.admission_status') }}" class="px-5 py-2.5 text-sm border rounded-xl">Track Status</a>
       </div>
     </div>
   {% else %}
@@ -22,70 +56,294 @@
         </div>
         <div class="flex items-center gap-4 text-xs font-semibold">
           <a href="{{ url_for('public.admission_status') }}" class="text-emerald-700 hover:underline">Track Existing →</a>
-          <a href="{{ url_for('auth.login') }}" class="text-gray-600 hover:text-[#0D3B26] hover:underline">Already Registered? Sign In</a>
+          <a href="{{ url_for('portals.student_dashboard') }}" class="text-gray-600 hover:text-[#0D3B26] hover:underline">My Dashboard</a>
         </div>
       </div>
-      <form method="POST" enctype="multipart/form-data" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+
+      <form id="admissionForm" method="POST" enctype="multipart/form-data" novalidate class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <!-- Student Full Name -->
         <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Student Full Name *</label>
-          <input name="student_name" required placeholder="e.g. Aarav Sharma" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <label for="f_student_name" class="block text-xs font-semibold text-gray-700 mb-1">Student Full Name *</label>
+          <input id="f_student_name" name="student_name" required value="{{ fd.get('student_name', '') }}" placeholder="e.g. Aarav Sharma"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('student_name') }}">
+          <div id="err_student_name" class="{{ 'vs-hint-err' if errs.get('student_name') else 'hidden' }}">{{ errs.get('student_name', '') }}</div>
         </div>
+
+        <!-- Class Applying For -->
         <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Class Applying For *</label>
-          <select name="class_id" required class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white">
-            {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          <label for="f_class_id" class="block text-xs font-semibold text-gray-700 mb-1">Class Applying For *</label>
+          <select id="f_class_id" name="class_id" required class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white {{ 'vs-field-err' if errs.get('class_id') }}">
+            {% for c in classes %}
+              <option value="{{ c.id }}" {{ 'selected' if fd.get('class_id')|string == c.id|string }}>{{ c.name }}</option>
+            {% endfor %}
+          </select>
+          <div id="err_class_id" class="{{ 'vs-hint-err' if errs.get('class_id') else 'hidden' }}">{{ errs.get('class_id', '') }}</div>
+        </div>
+
+        <!-- Gender -->
+        <div>
+          <label for="f_gender" class="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
+          <select id="f_gender" name="gender" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white">
+            {% for g_opt in ['Male', 'Female', 'Other'] %}
+              <option value="{{ g_opt }}" {{ 'selected' if fd.get('gender', 'Male') == g_opt }}>{{ g_opt }}</option>
+            {% endfor %}
           </select>
         </div>
+
+        <!-- Date of Birth -->
         <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
-          <select name="gender" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white">
-            <option>Male</option><option>Female</option><option>Other</option>
-          </select>
+          <label for="f_dob" class="block text-xs font-semibold text-gray-700 mb-1">Date of Birth</label>
+          <input id="f_dob" type="date" name="dob" value="{{ fd.get('dob', '') }}"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('dob') }}">
+          <div id="err_dob" class="{{ 'vs-hint-err' if errs.get('dob') else 'hidden' }}">{{ errs.get('dob', '') }}</div>
         </div>
+
+        <!-- Father's Name -->
         <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Date of Birth</label>
-          <input type="date" name="dob" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl">
+          <label for="f_father_name" class="block text-xs font-semibold text-gray-700 mb-1">Father's Name *</label>
+          <input id="f_father_name" name="father_name" required value="{{ fd.get('father_name', '') }}" placeholder="Father's full name"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('father_name') }}">
+          <div id="err_father_name" class="{{ 'vs-hint-err' if errs.get('father_name') else 'hidden' }}">{{ errs.get('father_name', '') }}</div>
         </div>
+
+        <!-- Mother's Name -->
         <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Father's Name *</label>
-          <input name="father_name" required placeholder="Father's full name" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <label for="f_mother_name" class="block text-xs font-semibold text-gray-700 mb-1">Mother's Name</label>
+          <input id="f_mother_name" name="mother_name" value="{{ fd.get('mother_name', '') }}" placeholder="Mother's full name"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('mother_name') }}">
+          <div id="err_mother_name" class="{{ 'vs-hint-err' if errs.get('mother_name') else 'hidden' }}">{{ errs.get('mother_name', '') }}</div>
         </div>
+
+        <!-- Parent WhatsApp Mobile -->
         <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Mother's Name</label>
-          <input name="mother_name" placeholder="Mother's full name" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <label for="f_parent_whatsapp" class="block text-xs font-semibold text-gray-700 mb-1">Parent WhatsApp Mobile (+91) *</label>
+          <input id="f_parent_whatsapp" name="parent_whatsapp" required inputmode="tel" value="{{ fd.get('parent_whatsapp', '') }}" placeholder="9876543210"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('parent_whatsapp') }}">
+          <div id="err_parent_whatsapp" class="{{ 'vs-hint-err' if errs.get('parent_whatsapp') else 'hidden' }}">{{ errs.get('parent_whatsapp', '') }}</div>
         </div>
+
+        <!-- Parent Email -->
         <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Parent WhatsApp Mobile (+91) *</label>
-          <input name="parent_whatsapp" required placeholder="9876543210" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <label for="f_parent_email" class="block text-xs font-semibold text-gray-700 mb-1">Parent / Applicant Email</label>
+          <input id="f_parent_email" type="email" name="parent_email" value="{{ fd.get('parent_email', '') }}" placeholder="parent@example.com"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('parent_email') }}">
+          <div id="err_parent_email" class="{{ 'vs-hint-err' if errs.get('parent_email') else 'hidden' }}">{{ errs.get('parent_email', '') }}</div>
         </div>
-        <div>
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Parent Email</label>
-          <input type="email" name="parent_email" placeholder="parent@example.com" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
-        </div>
+
+        <!-- Previous School -->
         <div class="sm:col-span-2">
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Previous School (if any)</label>
-          <input name="previous_school" placeholder="Previous school name" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <label for="f_previous_school" class="block text-xs font-semibold text-gray-700 mb-1">Previous School (if any)</label>
+          <input id="f_previous_school" name="previous_school" value="{{ fd.get('previous_school', '') }}" placeholder="Previous school name"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
         </div>
+
+        <!-- Residential Address -->
         <div class="sm:col-span-2">
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Residential Address</label>
-          <textarea name="address" rows="2" placeholder="Full residential address" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+          <label for="f_address" class="block text-xs font-semibold text-gray-700 mb-1">Residential Address</label>
+          <textarea id="f_address" name="address" rows="2" placeholder="Full residential address"
+                    class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('address') }}">{{ fd.get('address', '') }}</textarea>
+          <div id="err_address" class="{{ 'vs-hint-err' if errs.get('address') else 'hidden' }}">{{ errs.get('address', '') }}</div>
         </div>
+
+        <!-- Document Upload -->
         <div class="sm:col-span-2">
-          <label class="block text-xs font-semibold text-gray-700 mb-1">Upload Birth Certificate / Document (PDF/JPG/PNG, max 5MB)</label>
-          <div class="p-3 rounded-xl border border-gray-300 bg-gray-50">
-            <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs text-gray-600">
+          <label for="f_document" class="block text-xs font-semibold text-gray-700 mb-1">Upload Birth Certificate / Document (PDF/JPG/PNG, max 5MB)</label>
+          <div id="docBox" class="p-3 rounded-xl border border-gray-300 bg-gray-50 {{ 'vs-field-err' if errs.get('document') }}">
+            <input id="f_document" type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs text-gray-600">
           </div>
+          <div id="err_document" class="{{ 'vs-hint-err' if errs.get('document') else 'hidden' }}">{{ errs.get('document', '') }}</div>
         </div>
-        <div class="sm:col-span-2 flex items-start gap-2.5 text-xs text-gray-600 pt-1">
-          <input type="checkbox" name="consent" required checked class="mt-0.5 w-4 h-4 accent-emerald-600">
-          <span>I consent to {{ school.name }} processing this application and sending admission updates via WhatsApp/SMS/Email (DPDP compliant).</span>
+
+        <!-- Consent -->
+        <div class="sm:col-span-2 pt-1">
+          <label class="flex items-start gap-2.5 text-xs text-gray-600 cursor-pointer">
+            <input id="f_consent" type="checkbox" name="consent" required {{ 'checked' if fd.get('consent', True) }} class="mt-0.5 w-4 h-4 accent-emerald-600">
+            <span>I consent to {{ school.name }} processing this application and sending admission updates via WhatsApp/SMS/Email (DPDP compliant).</span>
+          </label>
+          <div id="err_consent" class="{{ 'vs-hint-err' if errs.get('consent') else 'hidden' }}">{{ errs.get('consent', '') }}</div>
         </div>
+
         <div class="sm:col-span-2 pt-2">
-          <button type="submit" class="w-full vs-btn-primary py-3 text-sm">Submit Admission Application</button>
+          <button type="submit" id="submitAdmBtn" class="w-full vs-btn-primary py-3 text-sm font-bold">
+            Submit Admission Application
+          </button>
         </div>
       </form>
     </div>
   {% endif %}
 </div>
+
+<script>
+(function () {
+  const form = document.getElementById("admissionForm");
+  if (!form) return;
+
+  const setFieldState = (inputEl, hintEl, ok, message, containerEl) => {
+    const target = containerEl || inputEl;
+    if (!target || !hintEl) return ok;
+    target.classList.remove("vs-field-ok", "vs-field-err");
+    hintEl.classList.remove("hidden", "vs-hint-ok", "vs-hint-err");
+    if (ok === null) {
+      hintEl.textContent = "";
+      hintEl.classList.add("hidden");
+      return true;
+    }
+    if (ok) {
+      target.classList.add("vs-field-ok");
+      hintEl.classList.add("vs-hint-ok");
+      hintEl.textContent = message || "✓ Looks good";
+      return true;
+    } else {
+      target.classList.add("vs-field-err");
+      hintEl.classList.add("vs-hint-err");
+      hintEl.textContent = "⚠ " + message;
+      return false;
+    }
+  };
+
+  const validators = {
+    student_name: () => {
+      const el = document.getElementById("f_student_name");
+      const h = document.getElementById("err_student_name");
+      const v = (el.value || "").trim();
+      if (!v) return setFieldState(el, h, false, "Student Full Name is required.");
+      if (v.length < 3 || !/[a-zA-Z]{2,}/.test(v)) {
+        return setFieldState(el, h, false, "Enter a valid full name (at least 3 letters, no numbers only).");
+      }
+      if (/\d/.test(v)) return setFieldState(el, h, false, "Student name should not contain numbers.");
+      return setFieldState(el, h, true, "✓ Valid student name");
+    },
+    father_name: () => {
+      const el = document.getElementById("f_father_name");
+      const h = document.getElementById("err_father_name");
+      const v = (el.value || "").trim();
+      if (!v) return setFieldState(el, h, false, "Father's Name is required.");
+      if (v.length < 2 || /\d/.test(v)) {
+        return setFieldState(el, h, false, "Enter a valid father's name (letters only, min 2 characters).");
+      }
+      return setFieldState(el, h, true, "✓ Valid father's name");
+    },
+    mother_name: () => {
+      const el = document.getElementById("f_mother_name");
+      const h = document.getElementById("err_mother_name");
+      const v = (el.value || "").trim();
+      if (!v) return setFieldState(el, h, null, "");
+      if (v.length < 2 || /\d/.test(v)) {
+        return setFieldState(el, h, false, "Mother's name should contain letters only (min 2 characters).");
+      }
+      return setFieldState(el, h, true, "✓ Valid mother's name");
+    },
+    parent_whatsapp: () => {
+      const el = document.getElementById("f_parent_whatsapp");
+      const h = document.getElementById("err_parent_whatsapp");
+      const raw = (el.value || "").trim();
+      if (!raw) return setFieldState(el, h, false, "Parent WhatsApp mobile number is required.");
+      let digits = raw.replace(/\D/g, "");
+      if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
+      if (digits.startsWith("0") && digits.length === 11) digits = digits.slice(1);
+      if (digits.length !== 10) {
+        return setFieldState(el, h, false, `Enter a valid 10-digit Indian mobile number (currently ${digits.length}/10 digits).`);
+      }
+      if (!/^[6-9]\d{9}$/.test(digits)) {
+        return setFieldState(el, h, false, "Indian mobile numbers must start with 6, 7, 8, or 9.");
+      }
+      return setFieldState(el, h, true, `✓ Valid mobile: +91 ${digits}`);
+    },
+    parent_email: () => {
+      const el = document.getElementById("f_parent_email");
+      const h = document.getElementById("err_parent_email");
+      const v = (el.value || "").trim();
+      if (!v) return setFieldState(el, h, null, "");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+        return setFieldState(el, h, false, "Enter a valid email address (e.g. parent@example.com).");
+      }
+      return setFieldState(el, h, true, "✓ Valid email address");
+    },
+    dob: () => {
+      const el = document.getElementById("f_dob");
+      const h = document.getElementById("err_dob");
+      const v = (el.value || "").trim();
+      if (!v) return setFieldState(el, h, null, "");
+      const dt = new Date(v + "T00:00:00");
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (isNaN(dt.getTime())) return setFieldState(el, h, false, "Invalid date format.");
+      if (dt > today) return setFieldState(el, h, false, "Date of birth cannot be in the future.");
+      const age = (today - dt) / (365.25 * 24 * 3600 * 1000);
+      if (age < 2 || age > 30) {
+        return setFieldState(el, h, false, "Please enter a valid student date of birth (age 2 to 30 years).");
+      }
+      return setFieldState(el, h, true, "✓ Valid date of birth");
+    },
+    address: () => {
+      const el = document.getElementById("f_address");
+      const h = document.getElementById("err_address");
+      const v = (el.value || "").trim();
+      if (!v) return setFieldState(el, h, null, "");
+      if (v.length < 8) {
+        return setFieldState(el, h, false, "Please enter a complete residential address (at least 8 characters).");
+      }
+      return setFieldState(el, h, true, "✓ Address looks complete");
+    },
+    document: () => {
+      const el = document.getElementById("f_document");
+      const box = document.getElementById("docBox");
+      const h = document.getElementById("err_document");
+      const file = el.files && el.files[0];
+      if (!file) return setFieldState(el, h, null, "", box);
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (!["pdf", "jpg", "jpeg", "png"].includes(ext)) {
+        return setFieldState(el, h, false, "Unsupported file format. Upload PDF, JPG, or PNG only.", box);
+      }
+      const maxBytes = 5 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        const mb = (file.size / (1024 * 1024)).toFixed(1);
+        return setFieldState(el, h, false, `File too large (${mb} MB). Maximum allowed size is 5 MB.`, box);
+      }
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      return setFieldState(el, h, true, `✓ Ready to upload: ${file.name} (${kb} KB)`, box);
+    },
+    consent: () => {
+      const el = document.getElementById("f_consent");
+      const h = document.getElementById("err_consent");
+      if (!el.checked) {
+        return setFieldState(el, h, false, "Please accept the DPDP consent checkbox before submitting.");
+      }
+      return setFieldState(el, h, null, "");
+    },
+  };
+
+  // Bind real-time input, blur, and change events
+  ["student_name", "father_name", "mother_name", "parent_whatsapp", "parent_email", "address"].forEach(name => {
+    const el = document.getElementById("f_" + name);
+    if (!el) return;
+    el.addEventListener("input", validators[name]);
+    el.addEventListener("blur", validators[name]);
+  });
+  ["dob", "document", "consent"].forEach(name => {
+    const el = document.getElementById("f_" + name);
+    if (!el) return;
+    el.addEventListener("change", validators[name]);
+  });
+
+  // Full validation on form submit -> scroll & focus first invalid field
+  form.addEventListener("submit", (e) => {
+    const order = ["student_name", "dob", "father_name", "mother_name", "parent_whatsapp", "parent_email", "address", "document", "consent"];
+    let firstInvalid = null;
+    for (const key of order) {
+      const ok = validators[key]();
+      if (!ok && !firstInvalid) {
+        firstInvalid = document.getElementById("f_" + key);
+      }
+    }
+    if (firstInvalid) {
+      e.preventDefault();
+      firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => firstInvalid.focus(), 250);
+    }
+  });
+})();
+</script>
 {% endblock %}

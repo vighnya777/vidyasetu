@@ -1,0 +1,252 @@
+{% from 'macros/flash_toasts.html' import render_flash_toasts %}
+{% from 'macros/logo.html' import vidyasetu_logo %}
+{% from 'macros/icons.html' import ui_icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Student Portal{% endblock %} — {{ school.name if school else 'VidyaSetu' }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css') }}">
+  <style>
+    :root {
+      --vs-primary: {{ school.theme_color if school else '#059669' }};
+      --vs-sidebar: {{ school.sidebar_color if school else '#0D3B26' }};
+    }
+    .vs-st-nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: rgba(209, 250, 229, 0.88);
+      transition: all 0.16s ease;
+      cursor: pointer;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 0;
+    }
+    .vs-st-nav-item:hover {
+      background: rgba(6, 78, 59, 0.65);
+      color: #ffffff;
+    }
+    .vs-st-nav-item.active {
+      background: #10B981;
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 2px 8px rgba(5, 150, 105, 0.35);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex bg-[#F7F6F2]">
+  <!-- Desktop & Mobile Sidebar (Matches Admin Panel Architecture) -->
+  <aside id="studentSidebar" class="vs-sidebar w-64 shrink-0 text-emerald-100 hidden md:flex flex-col justify-between min-h-screen sticky top-0 h-screen overflow-y-auto z-30">
+    <div>
+      <div class="p-6 text-center border-b border-emerald-900/70">
+        <div class="flex justify-center mb-2">{{ vidyasetu_logo(46, True) }}</div>
+        <div class="text-xl font-extrabold text-white tracking-tight">VidyaSetu</div>
+        <div class="text-xs text-emerald-200 font-medium mt-0.5">{{ school.name if school else 'School ERP' }}</div>
+        {% if student %}
+          <div class="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full bg-emerald-900/80 border border-emerald-700/60 text-[10px] font-bold text-emerald-200">
+            <span class="vs-live-dot"></span> Enrolled • Roll {{ student.roll_number }}
+          </div>
+        {% else %}
+          <div class="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full bg-amber-900/60 border border-amber-600/50 text-[10px] font-bold text-amber-200">
+            Applicant Portal
+          </div>
+        {% endif %}
+      </div>
+
+      <nav class="p-3 space-y-1">
+        {% if student %}
+          <div class="pt-1 pb-1 px-3.5 text-[10px] uppercase tracking-wider text-emerald-300/60 font-semibold">Student Portal</div>
+          <button type="button" data-st-tab="overview" class="vs-st-nav-item active">
+            <span class="flex items-center gap-3">{{ ui_icon('home', 17) }}<span>Dashboard</span></span>
+          </button>
+          {% if quizzes %}
+          <button type="button" data-st-tab="exams" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('quiz', 17) }}<span>Online MCQ Exams</span></span>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-100 text-[10px] font-bold">{{ quizzes|length }}</span>
+          </button>
+          {% endif %}
+          <button type="button" data-st-tab="materials" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('lms', 17) }}<span>Study Materials</span></span>
+            {% if materials %}<span class="text-[10px] text-emerald-200/80">{{ materials|length }}</span>{% endif %}
+          </button>
+          <button type="button" data-st-tab="homework" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('academics', 17) }}<span>Homework</span></span>
+            {% if homework %}<span class="text-[10px] text-emerald-200/80">{{ homework|length }}</span>{% endif %}
+          </button>
+          <button type="button" data-st-tab="results" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('exams', 17) }}<span>Results &amp; Reports</span></span>
+            {% if report_cards %}<span class="text-[10px] text-emerald-200/80">{{ report_cards|length }}</span>{% endif %}
+          </button>
+
+          <div class="pt-3 pb-1 px-3.5 text-[10px] uppercase tracking-wider text-emerald-300/60 font-semibold">Campus Life</div>
+          <button type="button" data-st-tab="timetable" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('timetable', 17) }}<span>Class Timetable</span></span>
+          </button>
+          <button type="button" data-st-tab="library" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('library', 17) }}<span>Library Books</span></span>
+            {% if books %}<span class="text-[10px] text-emerald-200/80">{{ books|length }}</span>{% endif %}
+          </button>
+          <button type="button" data-st-tab="notices" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('communication', 17) }}<span>Campus Notices</span></span>
+          </button>
+        {% else %}
+          <div class="pt-1 pb-1 px-3.5 text-[10px] uppercase tracking-wider text-emerald-300/60 font-semibold">Applicant Menu</div>
+          <button type="button" data-st-tab="overview" class="vs-st-nav-item active">
+            <span class="flex items-center gap-3">{{ ui_icon('home', 17) }}<span>Dashboard</span></span>
+          </button>
+          <button type="button" data-st-tab="applications" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('admissions', 17) }}<span>My Applications</span></span>
+            {% if my_admissions %}<span class="text-[10px] text-emerald-200/80">{{ my_admissions|length }}</span>{% endif %}
+          </button>
+          {% if toggles.get('enable_admissions', True) %}
+          <a href="{{ url_for('public.admission_apply') }}" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('admissions', 17) }}<span>Apply for Admission</span></span>
+          </a>
+          {% endif %}
+          <a href="{{ url_for('public.admission_status') }}" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('reports', 17) }}<span>Track Status</span></span>
+          </a>
+          <button type="button" data-st-tab="notices" class="vs-st-nav-item">
+            <span class="flex items-center gap-3">{{ ui_icon('communication', 17) }}<span>Campus Notices</span></span>
+          </button>
+        {% endif %}
+      </nav>
+    </div>
+
+    <div class="p-4 border-t border-emerald-900/70 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-sm font-semibold text-white truncate">{{ student.full_name if student else current_user.full_name }}</div>
+        <div class="text-xs text-emerald-300/80 truncate">{{ student.class_section if student else ('@' ~ (current_user.username or 'applicant')) }}</div>
+      </div>
+      <a href="{{ url_for('auth.logout') }}" class="text-xs px-2.5 py-1.5 rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-100 shrink-0">Logout</a>
+    </div>
+  </aside>
+
+  <!-- Main Workspace Column -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="bg-white border-b border-gray-200 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-20">
+      <div class="flex items-center gap-3">
+        <button type="button" id="mobileMenuBtn" class="md:hidden p-2 rounded-xl border border-gray-200 text-[#0D3B26] hover:bg-gray-50" aria-label="Toggle Menu">
+          ☰
+        </button>
+        <div>
+          <h1 id="portalPageTitle" class="text-xl font-bold text-[#0D3B26]">{% block page_title %}{{ 'Student Dashboard' if student else 'Applicant Dashboard' }}{% endblock %}</h1>
+          <p class="text-xs text-gray-500">
+            {{ school.name if school else 'VidyaSetu' }} • {{ school.academic_year_label if school else '2026-27' }}
+            {% if student %} • {{ student.class_section }}{% endif %}
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        {% if student %}
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+            <span class="vs-live-dot"></span> Admission Confirmed
+          </span>
+        {% else %}
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+            Admission Pending
+          </span>
+          {% if toggles.get('enable_admissions', True) %}
+            <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-3.5 py-2 text-xs">
+              Apply for Admission →
+            </a>
+          {% endif %}
+        {% endif %}
+        <a href="{{ url_for('public.home') }}" class="px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50">
+          Public Site ↗
+        </a>
+      </div>
+    </header>
+
+    {{ render_flash_toasts() }}
+
+    <main class="p-4 sm:p-8 flex-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+<script>
+(function () {
+  // Mobile sidebar drawer toggle
+  const menuBtn = document.getElementById("mobileMenuBtn");
+  const sidebar = document.getElementById("studentSidebar");
+  if (menuBtn && sidebar) {
+    menuBtn.addEventListener("click", () => {
+      sidebar.classList.toggle("hidden");
+      sidebar.classList.toggle("fixed");
+      sidebar.classList.toggle("inset-y-0");
+      sidebar.classList.toggle("left-0");
+      sidebar.classList.toggle("flex");
+    });
+  }
+
+  // Smooth Sidebar Section Switching
+  const navBtns = document.querySelectorAll("[data-st-tab]");
+  const panels = document.querySelectorAll("[data-st-panel]");
+  const titleEl = document.getElementById("portalPageTitle");
+  const titles = {
+    overview: "{{ 'Student Dashboard' if student else 'Applicant Dashboard' }}",
+    exams: "Scheduled Online MCQ Exams",
+    materials: "Study Materials & Notes",
+    homework: "Homework & Online Submissions",
+    results: "Published Results & Report Cards",
+    timetable: "Class Timetable",
+    library: "Library Books",
+    notices: "Campus Notices & Circulars",
+    applications: "My Admission Applications",
+  };
+
+  function activateTab(tabName) {
+    if (!panels.length) return;
+    navBtns.forEach(b => b.classList.toggle("active", b.getAttribute("data-st-tab") === tabName));
+    panels.forEach(p => {
+      const pName = p.getAttribute("data-st-panel");
+      if (tabName === "overview") {
+        p.classList.toggle("hidden", pName !== "overview");
+      } else {
+        p.classList.toggle("hidden", pName !== tabName);
+      }
+    });
+    if (titleEl && titles[tabName]) titleEl.textContent = titles[tabName];
+    if (sidebar && sidebar.classList.contains("fixed")) {
+      sidebar.classList.add("hidden");
+      sidebar.classList.remove("fixed", "inset-y-0", "left-0", "flex");
+    }
+  }
+
+  navBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      const tab = btn.getAttribute("data-st-tab");
+      activateTab(tab);
+      history.replaceState(null, "", "#" + tab);
+    });
+  });
+
+  // Also support quick jump buttons inside cards
+  document.querySelectorAll("[data-st-jump]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const tab = btn.getAttribute("data-st-jump");
+      activateTab(tab);
+      history.replaceState(null, "", "#" + tab);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  });
+
+  const initialHash = (window.location.hash || "").replace("#", "");
+  if (initialHash && document.querySelector(`[data-st-panel="${initialHash}"]`)) {
+    activateTab(initialHash);
+  }
+})();
+</script>
+</body>
+</html>

@@ -153,6 +153,18 @@ def ptm():
     return render_template("admin/smart/ptm.html", slots=slots, bookings=bookings)
 
 
+def _parse_dt_local(val: str):
+    val = (val or "").strip()
+    if not val:
+        return None
+    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(val, fmt)
+        except ValueError:
+            continue
+    return None
+
+
 @smart_bp.route("/quizzes", methods=["GET", "POST"])
 @roles_required("school_admin", "vice_principal", "teacher")
 def quizzes():
@@ -160,19 +172,52 @@ def quizzes():
     if request.method == "POST":
         action = request.form.get("action")
         if action == "create_quiz":
+            title = request.form.get("title", "").strip()
+            if not title:
+                flash("Please enter an exam title.", "warning")
+                return redirect(url_for("smart.quizzes"))
             q = OnlineQuiz(
                 school_id=sid,
                 class_id=request.form.get("class_id", type=int),
                 subject_id=request.form.get("subject_id", type=int),
                 exam_id=request.form.get("exam_id", type=int) or None,
-                title=request.form.get("title", "").strip(),
-                duration_minutes=request.form.get("duration_minutes", 20, type=int),
-                is_published=True,
+                title=title,
+                description=request.form.get("description", "").strip(),
+                duration_minutes=max(5, request.form.get("duration_minutes", 20, type=int) or 20),
+                scheduled_start=_parse_dt_local(request.form.get("scheduled_start")),
+                scheduled_end=_parse_dt_local(request.form.get("scheduled_end")),
+                passing_percentage=request.form.get("passing_percentage", 40.0, type=float) or 40.0,
+                negative_marking=max(0.0, request.form.get("negative_marking", 0.0, type=float) or 0.0),
+                max_warnings=max(1, request.form.get("max_warnings", 3, type=int) or 3),
+                strict_proctoring=bool(request.form.get("strict_proctoring")),
+                shuffle_questions=bool(request.form.get("shuffle_questions")),
+                show_answers_after_submit=bool(request.form.get("show_answers_after_submit", "1")),
+                is_published=False,
                 created_by=current_user.id,
             )
             db.session.add(q)
             db.session.commit()
-            flash(f"Online quiz '{q.title}' created.", "success")
+            flash(f"Exam draft '{q.title}' created. Add questions & select correct answers, then schedule/publish when ready.", "success")
+            return redirect(url_for("smart.edit_quiz", quiz_id=q.id))
+        elif action == "toggle_publish":
+            quiz_id = request.form.get("quiz_id", type=int)
+            quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+            if quiz:
+                if not quiz.is_published and len(quiz.questions) == 0:
+                    flash("Add at least 1 MCQ question with a correct answer before scheduling this exam.", "warning")
+                else:
+                    quiz.is_published = not quiz.is_published
+                    db.session.commit()
+                    state = "scheduled & published to students" if quiz.is_published else "moved back to Draft"
+                    flash(f"Exam '{quiz.title}' is now {state}.", "success")
+        elif action == "delete_quiz":
+            quiz_id = request.form.get("quiz_id", type=int)
+            quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+            if quiz:
+                QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id).delete()
+                db.session.delete(quiz)
+                db.session.commit()
+                flash(f"Deleted exam '{quiz.title}'.", "info")
         elif action == "add_question":
             quiz_id = request.form.get("quiz_id", type=int)
             quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
@@ -185,7 +230,8 @@ def quizzes():
                     option_c=request.form.get("option_c", "").strip(),
                     option_d=request.form.get("option_d", "").strip(),
                     correct_option=request.form.get("correct_option", "A").upper()[:1],
-                    marks=request.form.get("marks", 1.0, type=float),
+                    marks=request.form.get("marks", 1.0, type=float) or 1.0,
+                    explanation=request.form.get("explanation", "").strip(),
                 ))
                 db.session.commit()
                 flash("MCQ question added.", "success")
@@ -217,10 +263,12 @@ def quizzes():
         return redirect(url_for("smart.quizzes"))
 
     quiz_list = OnlineQuiz.query.filter_by(school_id=sid).order_by(OnlineQuiz.created_at.desc()).all()
-    attempts = QuizAttempt.query.filter_by(school_id=sid).order_by(QuizAttempt.submitted_at.desc()).limit(30).all()
+    attempts = QuizAttempt.query.filter_by(school_id=sid).order_by(QuizAttempt.updated_at.desc()).limit(50).all()
     classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
     subjects = Subject.query.filter_by(school_id=sid).all()
     exams = Exam.query.filter_by(school_id=sid).all()
+    flagged_count = sum(1 for a in attempts if a.flagged_for_cheating)
+    live_count = sum(1 for a in attempts if a.status == "In Progress")
     return render_template(
         "admin/smart/quizzes.html",
         quizzes=quiz_list,
@@ -228,6 +276,98 @@ def quizzes():
         classes=classes,
         subjects=subjects,
         exams=exams,
+        flagged_count=flagged_count,
+        live_count=live_count,
+    )
+
+
+@smart_bp.route("/quizzes/<int:quiz_id>/edit", methods=["GET", "POST"])
+@roles_required("school_admin", "vice_principal", "teacher")
+def edit_quiz(quiz_id):
+    sid = current_school_id()
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first_or_404()
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "update_quiz":
+            quiz.title = request.form.get("title", quiz.title).strip() or quiz.title
+            quiz.description = request.form.get("description", "").strip()
+            quiz.class_id = request.form.get("class_id", type=int) or quiz.class_id
+            quiz.subject_id = request.form.get("subject_id", type=int) or quiz.subject_id
+            quiz.exam_id = request.form.get("exam_id", type=int) or None
+            quiz.duration_minutes = max(5, request.form.get("duration_minutes", quiz.duration_minutes, type=int) or 20)
+            quiz.scheduled_start = _parse_dt_local(request.form.get("scheduled_start"))
+            quiz.scheduled_end = _parse_dt_local(request.form.get("scheduled_end"))
+            quiz.passing_percentage = request.form.get("passing_percentage", 40.0, type=float) or 40.0
+            quiz.negative_marking = max(0.0, request.form.get("negative_marking", 0.0, type=float) or 0.0)
+            quiz.max_warnings = max(1, request.form.get("max_warnings", 3, type=int) or 3)
+            quiz.strict_proctoring = bool(request.form.get("strict_proctoring"))
+            quiz.shuffle_questions = bool(request.form.get("shuffle_questions"))
+            quiz.show_answers_after_submit = bool(request.form.get("show_answers_after_submit"))
+            want_publish = bool(request.form.get("is_published"))
+            if want_publish and len(quiz.questions) == 0:
+                quiz.is_published = False
+                flash("Settings saved as Draft — add at least 1 question before scheduling/publishing.", "warning")
+            else:
+                quiz.is_published = want_publish
+                flash("Exam settings & schedule updated.", "success")
+            db.session.commit()
+        elif action == "add_question":
+            q_text = request.form.get("question_text", "").strip()
+            if q_text:
+                db.session.add(QuizQuestion(
+                    quiz_id=quiz.id,
+                    question_text=q_text,
+                    option_a=request.form.get("option_a", "").strip(),
+                    option_b=request.form.get("option_b", "").strip(),
+                    option_c=request.form.get("option_c", "").strip(),
+                    option_d=request.form.get("option_d", "").strip(),
+                    correct_option=request.form.get("correct_option", "A").upper()[:1],
+                    marks=max(0.5, request.form.get("marks", 2.0, type=float) or 2.0),
+                    explanation=request.form.get("explanation", "").strip(),
+                ))
+                db.session.commit()
+                flash("Question added with answer key.", "success")
+        elif action == "update_question":
+            qid = request.form.get("question_id", type=int)
+            qq = QuizQuestion.query.filter_by(id=qid, quiz_id=quiz.id).first()
+            if qq:
+                qq.question_text = request.form.get("question_text", qq.question_text).strip()
+                qq.option_a = request.form.get("option_a", qq.option_a).strip()
+                qq.option_b = request.form.get("option_b", qq.option_b).strip()
+                qq.option_c = request.form.get("option_c", qq.option_c).strip()
+                qq.option_d = request.form.get("option_d", qq.option_d).strip()
+                qq.correct_option = request.form.get("correct_option", qq.correct_option).upper()[:1]
+                qq.marks = max(0.5, request.form.get("marks", qq.marks, type=float) or 1.0)
+                qq.explanation = request.form.get("explanation", "").strip()
+                db.session.commit()
+                flash("Question & correct answer updated.", "success")
+        elif action == "delete_question":
+            qid = request.form.get("question_id", type=int)
+            qq = QuizQuestion.query.filter_by(id=qid, quiz_id=quiz.id).first()
+            if qq:
+                db.session.delete(qq)
+                db.session.commit()
+                flash("Question removed.", "info")
+        elif action == "publish_now":
+            if len(quiz.questions) == 0:
+                flash("Add at least 1 question before scheduling this exam.", "warning")
+            else:
+                quiz.is_published = True
+                db.session.commit()
+                flash(f"Exam '{quiz.title}' is now scheduled and visible to enrolled {quiz.school_class.name if quiz.school_class else ''} students!", "success")
+        return redirect(url_for("smart.edit_quiz", quiz_id=quiz.id))
+
+    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
+    subjects = Subject.query.filter_by(school_id=sid).all()
+    exams = Exam.query.filter_by(school_id=sid).all()
+    attempts = QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id).order_by(QuizAttempt.updated_at.desc()).all()
+    return render_template(
+        "admin/smart/quiz_editor.html",
+        quiz=quiz,
+        classes=classes,
+        subjects=subjects,
+        exams=exams,
+        attempts=attempts,
     )
 
 

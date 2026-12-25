@@ -1,12 +1,15 @@
+import json
+import random
 import os
 from datetime import date, datetime
-from flask import Blueprint, current_app, flash, g, redirect, render_template, request, send_file, session, url_for
+from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 from app.core.security.decorators import current_school_id
 from app.core.runtime.extensions import db
 from app.models import (
     ActivityFee,
+    Admission,
     AttendanceStudent,
     BookIssue,
     Certificate,
@@ -170,7 +173,9 @@ def student_dashboard():
         flash("Access restricted to Students.", "danger")
         return redirect(url_for("public.home"))
     sid = current_school_id()
-    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first() or Student.query.filter_by(school_id=sid).first()
+    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not st and current_user.role_slug == "super_admin":
+        st = Student.query.filter_by(school_id=sid).first()
 
     if request.method == "POST" and st:
         hw_id = request.form.get("homework_id", type=int)
@@ -198,15 +203,46 @@ def student_dashboard():
     hw = Homework.query.filter_by(school_id=sid, class_id=st.class_id).order_by(Homework.due_date.desc()).all() if st else []
     materials = StudyMaterial.query.filter_by(school_id=sid, class_id=st.class_id).order_by(StudyMaterial.created_at.desc()).all() if st else []
     submissions = {s.homework_id: s for s in HomeworkSubmission.query.filter_by(school_id=sid, student_id=st.id).all()} if st else {}
-    quizzes = OnlineQuiz.query.filter_by(school_id=sid, class_id=st.class_id, is_published=True).all() if st else []
-    attempts = {a.quiz_id: a for a in QuizAttempt.query.filter_by(school_id=sid, student_id=st.id).all()} if st else {}
+    quizzes = (
+        [
+            q
+            for q in OnlineQuiz.query.filter_by(school_id=sid, class_id=st.class_id, is_published=True)
+            .order_by(OnlineQuiz.scheduled_start.desc(), OnlineQuiz.created_at.desc())
+            .all()
+            if len(q.questions) > 0
+        ]
+        if st
+        else []
+    )
+    attempts = {}
+    if st:
+        for a in QuizAttempt.query.filter_by(school_id=sid, student_id=st.id).order_by(QuizAttempt.id.asc()).all():
+            if a.status != "In Progress":
+                attempts[a.quiz_id] = a
     tt = TimetableSlot.query.filter_by(school_id=sid, section_id=st.section_id).all() if st else []
     cards = [rc for rc in ReportCard.query.filter_by(school_id=sid, student_id=st.id).all() if rc.exam and rc.exam.is_published] if st else []
     books = BookIssue.query.filter_by(school_id=sid, student_id=st.id).all() if st else []
     notices = Notice.query.filter_by(school_id=sid, is_public=True).order_by(Notice.created_at.desc()).limit(6).all()
+    my_admissions = []
+    if not st:
+        filters = []
+        if current_user.email:
+            filters.append(db.func.lower(Admission.parent_email) == current_user.email.lower())
+        if current_user.phone:
+            filters.append(Admission.parent_whatsapp == current_user.phone)
+        if filters:
+            my_admissions = (
+                Admission.query.filter(
+                    Admission.school_id == sid,
+                    db.or_(*filters),
+                )
+                .order_by(Admission.created_at.desc())
+                .all()
+            )
     return render_template(
         "portals/student_dashboard.html",
         student=st,
+        my_admissions=my_admissions,
         homework=hw,
         materials=materials,
         submissions=submissions,
@@ -223,32 +259,247 @@ def student_dashboard():
 @login_required
 def take_quiz(quiz_id):
     if current_user.role_slug not in ("student", "super_admin"):
-        flash("Access restricted to Students.", "danger")
+        flash("Access restricted to enrolled Students.", "danger")
         return redirect(url_for("public.home"))
     sid = current_school_id()
-    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first() or Student.query.filter_by(school_id=sid).first()
+    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not st and current_user.role_slug == "super_admin":
+        st = Student.query.filter_by(school_id=sid).first()
+    if not st:
+        flash("Your admission must be confirmed before accessing scheduled Online MCQ Exams.", "warning")
+        return redirect(url_for("portals.student_dashboard"))
+
     quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid, is_published=True).first_or_404()
-    if request.method == "POST" and st:
-        score = 0.0
-        max_score = 0.0
-        for q in quiz.questions:
-            max_score += q.marks
-            ans = request.form.get(f"q_{q.id}", "").upper()
-            if ans == q.correct_option:
-                score += q.marks
-        pct = round(score / max_score * 100, 1) if max_score else 0.0
-        db.session.add(QuizAttempt(
+    if current_user.role_slug == "student" and quiz.class_id != st.class_id:
+        flash("This exam is scheduled for a different class.", "danger")
+        return redirect(url_for("portals.student_dashboard"))
+
+    if len(quiz.questions) == 0:
+        flash("This exam has no questions configured yet.", "warning")
+        return redirect(url_for("portals.student_dashboard"))
+
+    # If already submitted, jump straight to live result & answer review
+    existing_done = (
+        QuizAttempt.query.filter(
+            QuizAttempt.school_id == sid,
+            QuizAttempt.quiz_id == quiz.id,
+            QuizAttempt.student_id == st.id,
+            QuizAttempt.status != "In Progress",
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if existing_done:
+        return redirect(url_for("portals.quiz_result", quiz_id=quiz.id))
+
+    # Enforce schedule window for GET/POST
+    sched_status = quiz.schedule_status
+    if sched_status == "Upcoming":
+        when = quiz.scheduled_start.strftime("%d %b %Y, %I:%M %p") if quiz.scheduled_start else "soon"
+        flash(f"This exam is scheduled to start on {when}.", "info")
+        return redirect(url_for("portals.student_dashboard"))
+    if sched_status == "Ended" and request.method == "GET":
+        flash("The scheduled window for this exam has closed.", "warning")
+        return redirect(url_for("portals.student_dashboard"))
+
+    # Get or create active In Progress attempt for real-time proctoring
+    attempt = (
+        QuizAttempt.query.filter_by(
             school_id=sid,
             quiz_id=quiz.id,
             student_id=st.id,
-            score=score,
-            max_score=max_score,
-            percentage=pct,
-        ))
+            status="In Progress",
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if not attempt:
+        attempt = QuizAttempt(
+            school_id=sid,
+            quiz_id=quiz.id,
+            student_id=st.id,
+            max_score=quiz.total_marks,
+            status="In Progress",
+            started_at=datetime.utcnow(),
+        )
+        db.session.add(attempt)
         db.session.commit()
-        flash(f"Quiz submitted! Score: {score:.0f}/{max_score:.0f} ({pct}%).", "success")
+
+    if request.method == "POST":
+        score = 0.0
+        max_score = 0.0
+        correct_count = 0
+        wrong_count = 0
+        unanswered_count = 0
+        answers = {}
+        neg = float(quiz.negative_marking or 0.0)
+
+        for q in quiz.questions:
+            max_score += float(q.marks or 1.0)
+            ans = (request.form.get(f"q_{q.id}", "") or "").strip().upper()[:1]
+            if ans in ("A", "B", "C", "D"):
+                answers[str(q.id)] = ans
+                if ans == q.correct_option:
+                    score += float(q.marks or 1.0)
+                    correct_count += 1
+                else:
+                    score -= neg
+                    wrong_count += 1
+            else:
+                answers[str(q.id)] = ""
+                unanswered_count += 1
+
+        score = max(0.0, round(score, 2))
+        max_score = round(max_score, 2)
+        pct = round((score / max_score) * 100, 1) if max_score else 0.0
+
+        auto_sub = request.form.get("auto_submitted", "0") == "1"
+        auto_reason = (request.form.get("auto_submit_reason", "") or "").strip()[:120]
+        elapsed = request.form.get("time_taken_seconds", type=int)
+        if elapsed is None and attempt.started_at:
+            elapsed = max(1, int((datetime.utcnow() - attempt.started_at).total_seconds()))
+
+        attempt.score = score
+        attempt.max_score = max_score
+        attempt.percentage = pct
+        attempt.correct_count = correct_count
+        attempt.wrong_count = wrong_count
+        attempt.unanswered_count = unanswered_count
+        attempt.answers_json = json.dumps(answers)
+        attempt.time_taken_seconds = elapsed or 0
+        attempt.auto_submitted = auto_sub
+        attempt.auto_submit_reason = auto_reason
+        attempt.status = "Auto-Submitted" if auto_sub else "Submitted"
+        attempt.submitted_at = datetime.utcnow()
+        db.session.commit()
+
+        if auto_sub:
+            flash(f"Exam auto-submitted ({auto_reason or 'Proctoring / Timer limit'}). Score: {score:g}/{max_score:g} ({pct}%).", "warning")
+        else:
+            flash(f"Exam submitted! Score: {score:g}/{max_score:g} ({pct}%). Review live answers below.", "success")
+        return redirect(url_for("portals.quiz_result", quiz_id=quiz.id))
+
+    questions = list(quiz.questions)
+    if quiz.shuffle_questions:
+        rng = random.Random(f"{quiz.id}-{st.id}")
+        rng.shuffle(questions)
+
+    return render_template(
+        "portals/student_quiz.html",
+        student=st,
+        quiz=quiz,
+        questions=questions,
+        attempt=attempt,
+    )
+
+
+@portals_bp.route("/student/quiz/<int:quiz_id>/proctor-event", methods=["POST"])
+@login_required
+def quiz_proctor_event(quiz_id):
+    if current_user.role_slug not in ("student", "super_admin"):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
+    sid = current_school_id()
+    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not st and current_user.role_slug == "super_admin":
+        st = Student.query.filter_by(school_id=sid).first()
+    if not st:
+        return jsonify({"ok": False, "error": "Student not enrolled"}), 403
+
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+    if not quiz:
+        return jsonify({"ok": False, "error": "Exam not found"}), 404
+
+    attempt = (
+        QuizAttempt.query.filter_by(
+            school_id=sid,
+            quiz_id=quiz.id,
+            student_id=st.id,
+            status="In Progress",
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if not attempt:
+        return jsonify({"ok": False, "error": "No active exam session"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    ev_type = (payload.get("event_type") or "unknown").strip()[:40]
+    detail = (payload.get("detail") or ev_type).strip()[:160]
+
+    attempt.violation_count = int(attempt.violation_count or 0) + 1
+    if ev_type in ("tab_switch", "window_blur"):
+        attempt.tab_switches = int(attempt.tab_switches or 0) + 1
+    elif ev_type == "fullscreen_exit":
+        attempt.fullscreen_exits = int(attempt.fullscreen_exits or 0) + 1
+    elif ev_type in ("copy_attempt", "cut_attempt", "paste_attempt", "right_click"):
+        attempt.copy_attempts = int(attempt.copy_attempts or 0) + 1
+    elif ev_type in ("devtools_shortcut", "print_screen", "view_source"):
+        attempt.devtools_attempts = int(attempt.devtools_attempts or 0) + 1
+
+    logs = attempt.violation_logs
+    logs.append({
+        "type": ev_type,
+        "detail": detail,
+        "at": datetime.utcnow().strftime("%H:%M:%S UTC"),
+    })
+    attempt.violation_log_json = json.dumps(logs[-50:])
+    attempt.flagged_for_cheating = True
+    db.session.commit()
+
+    max_w = int(quiz.max_warnings or 3)
+    return jsonify({
+        "ok": True,
+        "violation_count": attempt.violation_count,
+        "max_warnings": max_w,
+        "should_auto_submit": bool(quiz.strict_proctoring and attempt.violation_count >= max_w),
+    })
+
+
+@portals_bp.route("/student/quiz/<int:quiz_id>/result")
+@login_required
+def quiz_result(quiz_id):
+    if current_user.role_slug not in ("student", "super_admin"):
+        flash("Access restricted to Students.", "danger")
+        return redirect(url_for("public.home"))
+    sid = current_school_id()
+    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not st and current_user.role_slug == "super_admin":
+        st = Student.query.filter_by(school_id=sid).first()
+    if not st:
+        flash("Admission confirmation required.", "warning")
         return redirect(url_for("portals.student_dashboard"))
-    return render_template("portals/student_quiz.html", student=st, quiz=quiz)
+
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first_or_404()
+    attempt = (
+        QuizAttempt.query.filter(
+            QuizAttempt.school_id == sid,
+            QuizAttempt.quiz_id == quiz.id,
+            QuizAttempt.student_id == st.id,
+            QuizAttempt.status != "In Progress",
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first_or_404()
+    )
+    answers_map = attempt.answers_map
+    review_rows = []
+    for idx, q in enumerate(quiz.questions, start=1):
+        chosen = answers_map.get(str(q.id), "")
+        is_correct = chosen == q.correct_option
+        review_rows.append({
+            "index": idx,
+            "question": q,
+            "chosen": chosen,
+            "is_correct": is_correct,
+            "is_unanswered": not chosen,
+        })
+
+    return render_template(
+        "portals/student_quiz_result.html",
+        student=st,
+        quiz=quiz,
+        attempt=attempt,
+        review_rows=review_rows,
+    )
 
 
 @portals_bp.route("/teacher")
