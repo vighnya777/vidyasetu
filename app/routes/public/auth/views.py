@@ -1,0 +1,300 @@
+import re
+from collections import defaultdict
+from datetime import datetime, timedelta
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
+from flask_login import current_user, login_required, login_user, logout_user
+from sqlalchemy import func
+from app.core.security.decorators import ADMIN_ROLES
+from app.core.runtime.extensions import db
+from app.models import Parent, Role, Student, User
+from app.services.system.audit_service import log_audit
+from app.services.messaging.channels import normalize_indian_mobile
+from app.services.messaging.otp_service import (
+    is_mock_otp_mode,
+    request_otp,
+    request_privilege_otp,
+    verify_otp,
+    verify_privilege_otp,
+)
+
+auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
+_FAILED_LOGINS = defaultdict(list)
+_USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{3,30}$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _is_rate_limited(key, limit=10, window_minutes=15):
+    cutoff = datetime.utcnow() - timedelta(minutes=window_minutes)
+    attempts = [t for t in _FAILED_LOGINS[key] if t > cutoff]
+    _FAILED_LOGINS[key] = attempts
+    return len(attempts) >= limit
+
+
+def _record_failure(key):
+    _FAILED_LOGINS[key].append(datetime.utcnow())
+
+
+def _clear_failures(key):
+    _FAILED_LOGINS.pop(key, None)
+
+
+def _post_login_redirect(user):
+    if user.role_slug == "student":
+        return redirect(url_for("portals.student_dashboard"))
+    if user.role_slug == "parent":
+        return redirect(url_for("portals.parent_dashboard"))
+    if user.role_slug in ADMIN_ROLES:
+        if session.get("privileged_verified"):
+            return redirect(url_for("dashboard.index"))
+        return redirect(url_for("public.home"))
+    return redirect(url_for("public.home"))
+
+
+def _resolve_user_by_identifier(identifier: str):
+    ident = (identifier or "").strip()
+    if not ident:
+        return None
+    if "@" in ident:
+        return User.query.filter_by(email=ident.lower(), is_active=True).first()
+    u = User.query.filter(func.lower(User.username) == ident.lower(), User.is_active.is_(True)).first()
+    if u:
+        return u
+    if g.school:
+        student = Student.query.filter_by(school_id=g.school.id, roll_number=ident).first()
+        if student and student.user and student.user.is_active:
+            return student.user
+    norm = normalize_indian_mobile(ident)
+    if norm:
+        u = User.query.filter_by(phone=norm, is_active=True).first()
+        if u:
+            return u
+    return User.query.filter_by(email=ident.lower(), is_active=True).first()
+
+
+@auth_bp.route("/login", methods=["GET", "POST"])
+def login():
+    if current_user.is_authenticated:
+        return _post_login_redirect(current_user)
+
+    mode = request.values.get("mode", "password")
+    step = "request"
+    phone = request.values.get("phone", "").strip()
+    otp_preview = None
+
+    if request.method == "POST":
+        action = request.form.get("action", "password_login")
+        if action == "password_login":
+            identifier = request.form.get("identifier") or request.form.get("email", "")
+            identifier = identifier.strip()
+            password = request.form.get("password", "")
+            rk = f"unified:{request.remote_addr}:{identifier.lower()}"
+            if _is_rate_limited(rk):
+                flash("Too many failed attempts. Please wait 15 minutes before trying again.", "danger")
+                return render_template("auth/login.html", mode="password", step=step, phone=phone, otp_preview=otp_preview), 429
+            user = _resolve_user_by_identifier(identifier)
+            if user and user.check_password(password):
+                _clear_failures(rk)
+                session.clear()
+                session["privileged_verified"] = False
+                login_user(user)
+                user.last_login_at = datetime.utcnow()
+                db.session.commit()
+                log_audit("LOGIN", "User", user.id, f"{user.email} signed in via unified login", school_id=user.school_id)
+                if user.role_slug in ADMIN_ROLES:
+                    flash(f"Signed in as {user.full_name}. Click '{user.role.name} Panel' in the top bar and verify OTP to unlock your dashboard.", "info")
+                return _post_login_redirect(user)
+            _record_failure(rk)
+            flash("Invalid Username, Email, Roll Number, or password.", "danger")
+        elif action == "send_otp":
+            mode = "otp"
+            norm = normalize_indian_mobile(phone)
+            parent = Parent.query.filter_by(school_id=g.school.id, whatsapp_number=norm).first() if g.school else None
+            if not parent or not parent.user:
+                flash("No parent account found with this mobile number.", "danger")
+            else:
+                otp, err = request_otp(g.school.id, norm, "parent_login")
+                if err:
+                    flash(err, "danger")
+                else:
+                    step = "verify"
+                    if is_mock_otp_mode():
+                        otp_preview = otp.code
+                    flash("OTP sent to your registered WhatsApp number.", "info")
+        elif action == "verify_otp":
+            mode = "otp"
+            code = request.form.get("otp_code", "").strip()
+            ok, msg = verify_otp(phone, "parent_login", code)
+            if not ok:
+                flash(msg, "danger")
+                step = "verify"
+            else:
+                norm = normalize_indian_mobile(phone)
+                parent = Parent.query.filter_by(school_id=g.school.id, whatsapp_number=norm).first() if g.school else None
+                if parent and parent.user:
+                    session.clear()
+                    session["privileged_verified"] = False
+                    login_user(parent.user)
+                    parent.user.last_login_at = datetime.utcnow()
+                    db.session.commit()
+                    log_audit("LOGIN", "Parent", parent.id, "Parent OTP login", school_id=g.school.id)
+                    return redirect(url_for("portals.parent_dashboard"))
+                flash("Parent account not linked.", "danger")
+
+    return render_template("auth/login.html", mode=mode, step=step, phone=phone, otp_preview=otp_preview)
+
+
+@auth_bp.route("/register", methods=["GET", "POST"])
+def register():
+    if current_user.is_authenticated:
+        return _post_login_redirect(current_user)
+
+    errors = {}
+    form_data = {"username": "", "email": ""}
+
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+        form_data = {"username": username, "email": email}
+
+        if not _USERNAME_RE.match(username):
+            errors["username"] = "Username must be 3–30 characters (letters, numbers, underscores)."
+        elif User.query.filter(func.lower(User.username) == username.lower()).first():
+            errors["username"] = "This username is already taken."
+
+        if not _EMAIL_RE.match(email):
+            errors["email"] = "Please enter a valid email address."
+        elif User.query.filter(func.lower(User.email) == email).first():
+            errors["email"] = "This email is already registered."
+
+        if len(password) < 6:
+            errors["password"] = "Password must be at least 6 characters."
+
+        if confirm_password != password:
+            errors["confirm_password"] = "Passwords do not match."
+
+        if not errors:
+            sid = g.school.id if getattr(g, "school", None) else 1
+            student_role = Role.query.filter_by(school_id=sid, slug="student").first() or Role.query.filter_by(slug="student").first()
+            u = User(
+                school_id=sid,
+                role_id=student_role.id,
+                full_name=username,
+                username=username.lower(),
+                email=email,
+                phone="",
+            )
+            u.set_password(password)
+            db.session.add(u)
+            db.session.commit()
+            log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email})", school_id=sid)
+            flash("Account created successfully! Sign in with your username and password.", "success")
+            return redirect(url_for("auth.login"))
+
+    return render_template("auth/register.html", errors=errors, form_data=form_data)
+
+
+@auth_bp.route("/check-availability", methods=["POST"])
+def check_availability():
+    data = request.get_json(silent=True) or request.form
+    username = (data.get("username") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    resp = {}
+
+    if "username" in data:
+        if not username:
+            resp["username_status"] = "empty"
+            resp["username_message"] = ""
+        elif not _USERNAME_RE.match(username):
+            resp["username_status"] = "invalid"
+            resp["username_message"] = "Use 3–30 letters, numbers, or underscores."
+        elif User.query.filter(func.lower(User.username) == username.lower()).first():
+            resp["username_status"] = "taken"
+            resp["username_message"] = "This username is already taken."
+        else:
+            resp["username_status"] = "available"
+            resp["username_message"] = "Username is available."
+
+    if "email" in data:
+        if not email:
+            resp["email_status"] = "empty"
+            resp["email_message"] = ""
+        elif not _EMAIL_RE.match(email):
+            resp["email_status"] = "invalid"
+            resp["email_message"] = "Please enter a valid email address."
+        elif User.query.filter(func.lower(User.email) == email).first():
+            resp["email_status"] = "taken"
+            resp["email_message"] = "This email is already registered."
+        else:
+            resp["email_status"] = "available"
+            resp["email_message"] = "Email is available."
+
+    return jsonify(resp)
+
+
+@auth_bp.route("/elevate", methods=["GET", "POST"])
+@login_required
+def elevate():
+    if current_user.role_slug not in ADMIN_ROLES:
+        abort(404)
+    if session.get("privileged_verified"):
+        return redirect(url_for("dashboard.index"))
+
+    sid = g.school.id if getattr(g, "school", None) else (current_user.school_id or 1)
+    otp_preview = None
+    masked_contact = ""
+
+    if request.method == "POST":
+        action = request.form.get("action", "verify_otp")
+        if action == "resend_otp":
+            otp, masked_contact, err = request_privilege_otp(sid, current_user)
+            if err:
+                flash(err, "danger")
+            else:
+                if is_mock_otp_mode():
+                    otp_preview = otp.code
+                flash(f"New security OTP sent to {masked_contact}.", "info")
+        else:
+            code = request.form.get("otp_code", "").strip()
+            ok, msg = verify_privilege_otp(current_user, code)
+            if ok:
+                session["privileged_verified"] = True
+                session["privileged_at"] = datetime.utcnow().isoformat()
+                log_audit("PRIVILEGE_ELEVATED", "User", current_user.id, f"{current_user.role_slug} verified OTP", school_id=sid)
+                flash(f"OTP verified. Welcome to the {current_user.role.name} Dashboard.", "success")
+                return redirect(url_for("dashboard.index"))
+            flash(msg, "danger")
+            masked_contact = f"{current_user.phone or ''} / {current_user.email}"
+    else:
+        otp, masked_contact, err = request_privilege_otp(sid, current_user)
+        if err:
+            flash(err, "danger")
+        elif is_mock_otp_mode():
+            otp_preview = otp.code
+
+    return render_template(
+        "auth/elevate.html",
+        masked_contact=masked_contact,
+        otp_preview=otp_preview,
+    )
+
+
+@auth_bp.route("/parent-login")
+def parent_login():
+    return redirect(url_for("auth.login", mode="otp"))
+
+
+@auth_bp.route("/student-login")
+def student_login():
+    return redirect(url_for("auth.login"))
+
+
+@auth_bp.route("/logout")
+def logout():
+    if current_user.is_authenticated:
+        log_audit("LOGOUT", "User", current_user.id, f"{current_user.email} logged out")
+    logout_user()
+    session.clear()
+    flash("You have been logged out.", "info")
+    return redirect(url_for("public.home"))
