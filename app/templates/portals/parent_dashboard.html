@@ -1,0 +1,155 @@
+{% extends 'base_portal.html' %}
+{% block title %}Parent Portal{% endblock %}
+{% block portal_subtitle %}Parent Dashboard{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  {% for card in child_cards %}
+    {% set st = card.student %}
+    <div class="vs-card p-6 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <div>
+          <h2 class="text-xl font-extrabold text-[#0D3B26]">{{ st.full_name }}</h2>
+          <p class="text-xs text-gray-500">{{ st.class_section }} • Roll No: {{ st.roll_number }} • Adm: {{ st.admission_no }}</p>
+        </div>
+        <span class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">Attendance: {{ card.att_pct }}%</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="p-4 rounded-xl bg-[#F7F6F2] space-y-2">
+          <div class="text-xs font-bold uppercase text-gray-500">Fees & Activity Ledger</div>
+          {% for inv in card.invoices %}
+            <div class="flex items-center justify-between text-xs bg-white p-2.5 rounded-lg border">
+              <div>
+                <div class="font-bold text-[#0D3B26]">{{ inv.fee_label }}</div>
+                <div class="text-gray-500">Due: {{ inv.due_date.strftime('%d %b') }}</div>
+              </div>
+              {% if inv.balance_due > 0 %}
+                <form method="POST">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="pay_invoice">
+                  <input type="hidden" name="invoice_id" value="{{ inv.id }}">
+                  <button class="vs-btn-primary px-3 py-1.5 text-xs">Pay ₹{{ "%.0f"|format(inv.balance_due) }}</button>
+                </form>
+              {% else %}
+                <span class="text-emerald-700 font-bold">Paid</span>
+              {% endif %}
+            </div>
+          {% endfor %}
+          {% for af in card.activity_fees %}
+            <div class="flex items-center justify-between text-xs bg-white p-2 rounded-lg border">
+              <div><strong>{{ af.category }}</strong>: {{ af.item_label }}</div>
+              <span class="font-semibold {% if af.status == 'Paid' %}text-emerald-700{% else %}text-amber-800{% endif %}">₹{{ '%.0f'|format(af.amount) }} ({{ af.status }})</span>
+            </div>
+          {% endfor %}
+          {% for r in card.receipts[:2] %}
+            <a href="{{ url_for('public.download_receipt_pdf', receipt_no=r.receipt_no) }}" class="block text-xs font-semibold text-emerald-700 pt-1">↓ Receipt {{ r.receipt_no }} (PDF)</a>
+          {% endfor %}
+        </div>
+
+        <div class="p-4 rounded-xl bg-[#F7F6F2] space-y-2">
+          <div class="text-xs font-bold uppercase text-gray-500">Results & Bus Alerts</div>
+          {% for rc in card.report_cards %}
+            <div class="bg-white p-3 rounded-lg border text-xs flex items-center justify-between">
+              <div>
+                <div class="font-bold text-[#0D3B26]">{{ rc.exam.name }}</div>
+                <div class="text-gray-500">{{ "%.0f"|format(rc.total_obtained) }}/{{ "%.0f"|format(rc.total_max) }} • {{ rc.percentage }}% ({{ rc.result_status }})</div>
+              </div>
+              <a href="{{ url_for('public.download_result_pdf', rc_id=rc.id) }}" class="text-emerald-700 font-bold">PDF ↓</a>
+            </div>
+          {% else %}
+            <p class="text-xs text-gray-500">No published report cards yet.</p>
+          {% endfor %}
+          {% if card.transport %}
+            <div class="pt-2 text-xs text-gray-700"><strong>Bus:</strong> {{ card.transport.route.name }} ({{ card.transport.pickup_stop }})</div>
+            {% for ta in card.transport_alerts %}
+              <div class="bg-emerald-50 border border-emerald-200 p-2 rounded-lg text-[11px] text-emerald-900">
+                🚌 <strong>{{ ta.alert_type }}</strong> ({{ ta.created_at.strftime('%d %b %H:%M') }})
+              </div>
+            {% endfor %}
+          {% endif %}
+        </div>
+
+        <div class="p-4 rounded-xl bg-[#F7F6F2] space-y-2">
+          <div class="text-xs font-bold uppercase text-gray-500">Certificates & Leaves</div>
+          {% for cr in card.cert_requests %}
+            <div class="bg-white p-2.5 rounded-lg border text-xs flex items-center justify-between">
+              <div>
+                <div class="font-bold text-[#0D3B26]">{{ cr.cert_type }}</div>
+                <div class="text-gray-500">{{ cr.status }}</div>
+              </div>
+              {% if cr.status == 'Approved' %}
+                <a href="{{ url_for('portals.download_parent_certificate', req_id=cr.id) }}" class="text-emerald-700 font-bold">PDF ↓</a>
+              {% endif %}
+            </div>
+          {% else %}
+            <p class="text-xs text-gray-500">No certificate requests yet.</p>
+          {% endfor %}
+          {% for lv in card.leaves[:2] %}
+            <div class="bg-white p-2 rounded-lg border text-[11px] flex justify-between">
+              <span>Leave {{ lv.from_date.strftime('%d %b') }}</span>
+              <span class="font-semibold text-emerald-700">{{ lv.status }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+        <form method="POST" class="p-4 rounded-xl border space-y-2 text-xs">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="apply_leave">
+          <input type="hidden" name="student_id" value="{{ st.id }}">
+          <div class="font-bold text-[#0D3B26]">Apply Student Leave</div>
+          <div class="grid grid-cols-2 gap-2">
+            <input type="date" name="from_date" required class="px-2.5 py-2 border rounded-lg">
+            <input type="date" name="to_date" required class="px-2.5 py-2 border rounded-lg">
+          </div>
+          <input name="reason" required placeholder="Reason for leave" class="w-full px-2.5 py-2 border rounded-lg">
+          <button class="w-full vs-btn-primary px-4 py-2 text-xs">Submit Leave</button>
+        </form>
+
+        <form method="POST" class="p-4 rounded-xl border space-y-2 text-xs">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="request_certificate">
+          <input type="hidden" name="student_id" value="{{ st.id }}">
+          <div class="font-bold text-[#0D3B26]">Request Bonafide / TC</div>
+          <select name="cert_type" class="w-full px-2.5 py-2 border rounded-lg bg-white">
+            <option>Bonafide</option>
+            <option>Transfer Certificate (TC)</option>
+            <option>Character Certificate</option>
+          </select>
+          <input name="reason" required placeholder="Purpose (e.g. Scholarship / Passport)" class="w-full px-2.5 py-2 border rounded-lg">
+          <button class="w-full vs-btn-primary px-4 py-2 text-xs">Apply Online</button>
+        </form>
+
+        <form method="POST" class="p-4 rounded-xl border space-y-2 text-xs">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="book_ptm">
+          <input type="hidden" name="student_id" value="{{ st.id }}">
+          <div class="font-bold text-[#0D3B26]">Book PTM Slot</div>
+          <select name="slot_id" class="w-full px-2.5 py-2 border rounded-lg bg-white">
+            {% for s in ptm_slots %}
+              <option value="{{ s.id }}">{{ s.title }} — {{ s.slot_date.strftime('%d %b') }} ({{ s.start_time }})</option>
+            {% endfor %}
+          </select>
+          <button class="w-full vs-btn-primary px-4 py-2 text-xs">Confirm PTM Slot</button>
+          {% for b in my_bookings %}
+            <div class="text-[11px] text-emerald-700 font-semibold">✓ Booked: {{ b.slot.title if b.slot else '' }} ({{ b.slot.start_time if b.slot else '' }})</div>
+          {% endfor %}
+        </form>
+      </div>
+    </div>
+  {% endfor %}
+
+  <div class="vs-card p-6">
+    <h3 class="font-bold text-[#0D3B26] mb-3">School Notices</h3>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {% for n in notices %}
+        <div class="p-3 rounded-xl bg-[#F7F6F2] text-xs">
+          <div class="font-bold text-[#0D3B26]">{{ n.title }}</div>
+          <p class="text-gray-600 mt-1">{{ n.content }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

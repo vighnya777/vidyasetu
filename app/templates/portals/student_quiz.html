@@ -1,0 +1,32 @@
+{% extends 'base_portal.html' %}
+{% block title %}{{ quiz.title }}{% endblock %}
+{% block portal_subtitle %}Online MCQ Examination{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-6">
+  <div class="vs-card p-6 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-xl font-extrabold text-[#0D3B26]">{{ quiz.title }}</h2>
+      <p class="text-xs text-gray-500">{{ quiz.subject.name if quiz.subject else '' }} • {{ quiz.questions|length }} Questions</p>
+    </div>
+    <span class="px-3.5 py-1.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">Time Limit: {{ quiz.duration_minutes }} Mins</span>
+  </div>
+
+  <form method="POST" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for q in quiz.questions %}
+      <div class="vs-card p-5 space-y-3 text-sm">
+        <div class="font-bold text-[#0D3B26]">Q{{ loop.index }}. {{ q.question_text }} <span class="text-xs font-normal text-gray-500">({{ '%.0f'|format(q.marks) }} marks)</span></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          {% for opt, val in [('A', q.option_a), ('B', q.option_b), ('C', q.option_c), ('D', q.option_d)] %}
+            <label class="flex items-center gap-2 p-2.5 rounded-xl border hover:bg-emerald-50 cursor-pointer">
+              <input type="radio" name="q_{{ q.id }}" value="{{ opt }}" required>
+              <span><strong>{{ opt }}.</strong> {{ val }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+    <button class="w-full vs-btn-primary py-3 text-sm">Submit Quiz & View Instant Score</button>
+  </form>
+</div>
+{% endblock %}

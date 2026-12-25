@@ -1,0 +1,50 @@
+{% extends 'base_public.html' %}
+{% block title %}Track Admission Status — {{ school.name }}{% endblock %}
+{% block content %}
+<div class="max-w-lg mx-auto px-4 py-12">
+  <div class="vs-card p-6 sm:p-8">
+    <h1 class="text-xl font-extrabold text-[#0D3B26] mb-1">Track Admission Status</h1>
+    <p class="text-xs text-gray-500 mb-6">Verified via Parent WhatsApp OTP</p>
+
+    {% if step == 'request' %}
+      <form method="POST" class="space-y-4 text-sm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="send_otp">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Application Number</label>
+          <input name="application_no" value="{{ app_no }}" required placeholder="VS-2026-0141" class="w-full px-3.5 py-2.5 border rounded-xl">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Registered Parent Mobile</label>
+          <input name="phone" value="{{ phone }}" required placeholder="9876543211" class="w-full px-3.5 py-2.5 border rounded-xl">
+        </div>
+        <button class="w-full vs-btn-primary py-3 text-sm">Send Verification OTP</button>
+      </form>
+    {% elif step == 'verify' %}
+      {% if otp_preview %}
+        <div class="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          <strong>Demo OTP Preview:</strong> {{ otp_preview }}
+        </div>
+      {% endif %}
+      <form method="POST" class="space-y-4 text-sm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="verify_otp">
+        <input type="hidden" name="application_no" value="{{ app_no }}">
+        <input type="hidden" name="phone" value="{{ phone }}">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Enter 6-Digit OTP</label>
+          <input name="otp_code" required placeholder="123456" class="w-full px-3.5 py-2.5 border rounded-xl">
+        </div>
+        <button class="w-full vs-btn-primary py-3 text-sm">Verify & View Status</button>
+      </form>
+    {% elif admission %}
+      <div class="space-y-3 text-sm">
+        <div class="flex justify-between py-2 border-b"><span class="text-gray-500">Application No</span><span class="font-bold">{{ admission.application_no }}</span></div>
+        <div class="flex justify-between py-2 border-b"><span class="text-gray-500">Student Name</span><span class="font-bold">{{ admission.student_name }}</span></div>
+        <div class="flex justify-between py-2 border-b"><span class="text-gray-500">Class</span><span class="font-bold">{{ admission.class_applying }}</span></div>
+        <div class="flex justify-between py-2"><span class="text-gray-500">Status</span><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">{{ admission.status }}</span></div>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

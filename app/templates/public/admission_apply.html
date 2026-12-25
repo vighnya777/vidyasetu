@@ -1,0 +1,91 @@
+{% extends 'base_public.html' %}
+{% block title %}Online Admission Portal — {{ school.name }}{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 py-10">
+  {% if created_admission %}
+    <div class="vs-card p-8 text-center space-y-4">
+      <div class="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl font-bold">✓</div>
+      <h1 class="text-2xl font-extrabold text-[#0D3B26]">Application Submitted!</h1>
+      <p class="text-sm text-gray-600">Application Number: <span class="font-bold text-emerald-700">{{ created_admission.application_no }}</span></p>
+      <p class="text-xs text-gray-500">WhatsApp confirmation has been logged for {{ created_admission.parent_whatsapp }}.</p>
+      <div class="pt-3 flex justify-center gap-3">
+        <a href="{{ url_for('public.admission_status') }}" class="vs-btn-primary px-5 py-2.5 text-sm">Track Status</a>
+        <a href="{{ url_for('public.home') }}" class="px-5 py-2.5 text-sm border rounded-xl">Back to Home</a>
+      </div>
+    </div>
+  {% else %}
+    <div class="vs-card p-6 sm:p-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-gray-200">
+        <div>
+          <h1 class="text-2xl font-extrabold text-[#0D3B26]">Online Admission Application</h1>
+          <p class="text-xs text-gray-500 mt-1">Academic Session {{ school.academic_year_label }} • {{ school.name }}</p>
+        </div>
+        <div class="flex items-center gap-4 text-xs font-semibold">
+          <a href="{{ url_for('public.admission_status') }}" class="text-emerald-700 hover:underline">Track Existing →</a>
+          <a href="{{ url_for('auth.login') }}" class="text-gray-600 hover:text-[#0D3B26] hover:underline">Already Registered? Sign In</a>
+        </div>
+      </div>
+      <form method="POST" enctype="multipart/form-data" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Student Full Name *</label>
+          <input name="student_name" required placeholder="e.g. Aarav Sharma" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Class Applying For *</label>
+          <select name="class_id" required class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white">
+            {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Gender</label>
+          <select name="gender" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white">
+            <option>Male</option><option>Female</option><option>Other</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Date of Birth</label>
+          <input type="date" name="dob" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Father's Name *</label>
+          <input name="father_name" required placeholder="Father's full name" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Mother's Name</label>
+          <input name="mother_name" placeholder="Mother's full name" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Parent WhatsApp Mobile (+91) *</label>
+          <input name="parent_whatsapp" required placeholder="9876543210" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Parent Email</label>
+          <input type="email" name="parent_email" placeholder="parent@example.com" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Previous School (if any)</label>
+          <input name="previous_school" placeholder="Previous school name" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Residential Address</label>
+          <textarea name="address" rows="2" placeholder="Full residential address" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold text-gray-700 mb-1">Upload Birth Certificate / Document (PDF/JPG/PNG, max 5MB)</label>
+          <div class="p-3 rounded-xl border border-gray-300 bg-gray-50">
+            <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs text-gray-600">
+          </div>
+        </div>
+        <div class="sm:col-span-2 flex items-start gap-2.5 text-xs text-gray-600 pt-1">
+          <input type="checkbox" name="consent" required checked class="mt-0.5 w-4 h-4 accent-emerald-600">
+          <span>I consent to {{ school.name }} processing this application and sending admission updates via WhatsApp/SMS/Email (DPDP compliant).</span>
+        </div>
+        <div class="sm:col-span-2 pt-2">
+          <button type="submit" class="w-full vs-btn-primary py-3 text-sm">Submit Admission Application</button>
+        </div>
+      </form>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends 'base_public.html' %}
+{% block title %}Exam Results — {{ school.name }}{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto px-4 py-12">
+  <div class="vs-card p-6 sm:p-8">
+    <h1 class="text-xl font-extrabold text-[#0D3B26] mb-1">Online Examination Results</h1>
+    <p class="text-xs text-gray-500 mb-6">Results are protected by Parent Mobile OTP verification</p>
+
+    {% if step == 'request' %}
+      <form method="POST" class="space-y-4 text-sm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="send_otp">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Student Roll Number</label>
+          <input name="roll_number" value="{{ roll_no }}" required placeholder="1042" class="w-full px-3.5 py-2.5 border rounded-xl">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Registered Parent Mobile</label>
+          <input name="phone" value="{{ phone }}" required placeholder="9876543210" class="w-full px-3.5 py-2.5 border rounded-xl">
+        </div>
+        <button class="w-full vs-btn-primary py-3 text-sm">Send Verification OTP</button>
+      </form>
+    {% elif step == 'verify' %}
+      {% if otp_preview %}
+        <div class="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          <strong>Demo OTP Preview:</strong> {{ otp_preview }}
+        </div>
+      {% endif %}
+      <form method="POST" class="space-y-4 text-sm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="verify_otp">
+        <input type="hidden" name="roll_number" value="{{ roll_no }}">
+        <input type="hidden" name="phone" value="{{ phone }}">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Enter 6-Digit OTP</label>
+          <input name="otp_code" required class="w-full px-3.5 py-2.5 border rounded-xl">
+        </div>
+        <button class="w-full vs-btn-primary py-3 text-sm">Verify & View Result</button>
+      </form>
+    {% elif step == 'result' and selected_card %}
+      <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200 mb-5">
+        <div>
+          <div class="font-bold text-[#0D3B26]">{{ student.full_name }} ({{ student.class_section }})</div>
+          <div class="text-xs text-gray-600">Roll No: {{ student.roll_number }} • {{ selected_card.exam.name }}</div>
+        </div>
+        <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white">{{ selected_card.result_status }} • {{ selected_card.percentage }}%</span>
+      </div>
+      <table class="w-full text-sm border-collapse mb-5">
+        <thead>
+          <tr class="bg-[#0D3B26] text-white text-left text-xs">
+            <th class="p-3 rounded-tl-xl">Subject</th><th class="p-3">Max</th><th class="p-3">Obtained</th><th class="p-3 rounded-tr-xl">Grade</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in marks %}
+            <tr class="border-b">
+              <td class="p-3 font-medium">{{ m.subject.name }}</td>
+              <td class="p-3">{{ "%.0f"|format(m.max_marks) }}</td>
+              <td class="p-3 font-bold">{{ "%.0f"|format(m.marks_obtained) }}</td>
+              <td class="p-3">{{ m.grade }}</td>
+            </tr>
+          {% endfor %}
+          <tr class="bg-[#F7F6F2] font-bold">
+            <td class="p-3">TOTAL</td>
+            <td class="p-3">{{ "%.0f"|format(selected_card.total_max) }}</td>
+            <td class="p-3">{{ "%.0f"|format(selected_card.total_obtained) }}</td>
+            <td class="p-3">{{ selected_card.overall_grade }} (Rank #{{ selected_card.class_rank }})</td>
+          </tr>
+        </tbody>
+      </table>
+      <a href="{{ url_for('public.download_result_pdf', rc_id=selected_card.id) }}" class="block text-center vs-btn-primary py-3 text-sm">
+        ↓ Download Official Report Card (PDF)
+      </a>
+    {% else %}
+      <p class="text-sm text-gray-600">No published results found yet for this student.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

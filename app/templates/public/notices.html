@@ -1,0 +1,29 @@
+{% extends 'base_public.html' %}
+{% block title %}Notices & Calendar — {{ school.name }}{% endblock %}
+{% block content %}
+<div class="max-w-5xl mx-auto px-4 py-12 grid grid-cols-1 lg:grid-cols-3 gap-6">
+  <div class="lg:col-span-2 space-y-4">
+    <h1 class="text-2xl font-extrabold text-[#0D3B26]">School Notice Board</h1>
+    {% for n in notices %}
+      <div class="vs-card p-5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-bold text-[#0D3B26]">{{ n.title }}</h2>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">{{ n.category }}</span>
+        </div>
+        <p class="text-sm text-gray-600 mt-2">{{ n.content }}</p>
+        <div class="text-[11px] text-gray-400 mt-3">Published {{ n.created_at.strftime('%d %b %Y') }}</div>
+      </div>
+    {% endfor %}
+  </div>
+  <div class="space-y-4">
+    <h2 class="text-xl font-extrabold text-[#0D3B26]">Academic Calendar</h2>
+    {% for ev in events %}
+      <div class="vs-card p-4">
+        <div class="text-xs font-bold text-emerald-700">{{ ev.event_date.strftime('%d %b %Y') }}</div>
+        <div class="font-bold text-sm text-[#0D3B26]">{{ ev.title }}</div>
+        <div class="text-xs text-gray-500">{{ ev.venue }}</div>
+      </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends 'base_portal.html' %}
+{% block title %}Teacher Portal{% endblock %}
+{% block portal_subtitle %}Teacher Workspace{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="vs-card p-6 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h2 class="text-xl font-extrabold text-[#0D3B26]">Welcome, {{ current_user.full_name }}</h2>
+      <p class="text-xs text-gray-500">Manage your assigned classes, attendance, marks, and homework</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="{{ url_for('attendance.index') }}" class="vs-btn-primary px-4 py-2 text-xs">Mark Attendance</a>
+      <a href="{{ url_for('exams.index') }}" class="px-4 py-2 text-xs font-semibold border rounded-xl bg-white">Enter Marks</a>
+      <a href="{{ url_for('academics.index') }}" class="px-4 py-2 text-xs font-semibold border rounded-xl bg-white">Post Homework</a>
+    </div>
+  </div>
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="vs-card p-6">
+      <h3 class="font-bold text-[#0D3B26] mb-3">My Class Students ({{ students|length }})</h3>
+      <div class="max-h-72 overflow-y-auto divide-y text-xs">
+        {% for s in students %}
+          <div class="py-2 flex justify-between">
+            <span><strong>{{ s.roll_number }}</strong> • {{ s.full_name }}</span>
+            <span class="text-gray-500">{{ s.class_section }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="vs-card p-6">
+      <h3 class="font-bold text-[#0D3B26] mb-3">My Teaching Timetable</h3>
+      {% for t in timetable %}
+        <div class="py-2 border-b text-xs flex justify-between">
+          <span>{{ t.day_of_week }} P{{ t.period_no }} ({{ t.start_time }})</span>
+          <span class="font-semibold">{{ t.section.full_name }} • {{ t.subject.name }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

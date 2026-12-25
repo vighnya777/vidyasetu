@@ -1,0 +1,108 @@
+{% extends 'base_portal.html' %}
+{% block title %}Student Portal{% endblock %}
+{% block portal_subtitle %}Student Dashboard{% endblock %}
+{% block content %}
+{% if student %}
+<div class="space-y-6">
+  <div class="vs-card p-6 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-xl font-extrabold text-[#0D3B26]">Welcome, {{ student.full_name }}</h2>
+      <p class="text-xs text-gray-500">{{ student.class_section }} • Roll No: {{ student.roll_number }}</p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="vs-card p-6 space-y-3">
+      <h3 class="font-bold text-[#0D3B26]">Online MCQ Tests & Quizzes</h3>
+      {% for q in quizzes %}
+        {% set att = attempts.get(q.id) %}
+        <div class="p-3.5 rounded-xl bg-[#F7F6F2] flex items-center justify-between gap-3 text-xs">
+          <div>
+            <div class="font-bold text-[#0D3B26]">{{ q.title }}</div>
+            <div class="text-gray-500">{{ q.subject.name if q.subject else '' }} · {{ q.questions|length }} Qs · {{ q.duration_minutes }} min</div>
+          </div>
+          {% if att %}
+            <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold">{{ '%.0f'|format(att.score) }}/{{ '%.0f'|format(att.max_score) }} ({{ att.percentage }}%)</span>
+          {% else %}
+            <a href="{{ url_for('portals.take_quiz', quiz_id=q.id) }}" class="vs-btn-primary px-3 py-1.5 text-xs">Start Quiz →</a>
+          {% endif %}
+        </div>
+      {% else %}
+        <p class="text-xs text-gray-500">No active online quizzes right now.</p>
+      {% endfor %}
+    </div>
+
+    <div class="vs-card p-6 space-y-3">
+      <h3 class="font-bold text-[#0D3B26]">Study Materials & Notes</h3>
+      {% for m in materials %}
+        <div class="p-3 rounded-xl bg-[#F7F6F2] text-xs flex items-center justify-between gap-2">
+          <div>
+            <div class="font-bold text-[#0D3B26]">{{ m.subject.name if m.subject else '' }} — {{ m.title }}</div>
+            <div class="text-gray-600 mt-0.5">{{ m.description }}</div>
+          </div>
+          {% if m.resource_url %}
+            <a href="{{ m.resource_url }}" target="_blank" class="text-emerald-700 font-bold whitespace-nowrap">Open ↗</a>
+          {% endif %}
+        </div>
+      {% else %}
+        <p class="text-xs text-gray-500">No study materials uploaded yet.</p>
+      {% endfor %}
+    </div>
+
+    <div class="vs-card p-6 space-y-3">
+      <h3 class="font-bold text-[#0D3B26]">Homework & Online Submission</h3>
+      {% for h in homework %}
+        {% set sub = submissions.get(h.id) %}
+        <div class="p-3.5 rounded-xl bg-[#F7F6F2] text-xs space-y-2">
+          <div class="flex justify-between">
+            <span class="font-bold text-[#0D3B26]">{{ h.subject.name }} — {{ h.title }}</span>
+            <span class="text-emerald-700">Due {{ h.due_date.strftime('%d %b') }}</span>
+          </div>
+          <div class="text-gray-600">{{ h.description }}</div>
+          {% if sub %}
+            <div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900">
+              <strong>{{ sub.status }}</strong>{% if sub.grade %} · Grade: {{ sub.grade }}{% endif %}{% if sub.teacher_remarks %} — "{{ sub.teacher_remarks }}"{% endif %}
+            </div>
+          {% else %}
+            <form method="POST" enctype="multipart/form-data" class="space-y-1.5 pt-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="homework_id" value="{{ h.id }}">
+              <input name="answer_text" required placeholder="Type answer or notes..." class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+              <div class="flex items-center justify-between gap-2">
+                <input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg" class="text-[11px]">
+                <button class="vs-btn-primary px-3 py-1 text-xs">Submit</button>
+              </div>
+            </form>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+
+    <div class="space-y-6">
+      <div class="vs-card p-6">
+        <h3 class="font-bold text-[#0D3B26] mb-3">Published Results</h3>
+        {% for rc in report_cards %}
+          <div class="flex justify-between items-center p-3 rounded-xl bg-emerald-50 text-xs mb-2">
+            <div><strong>{{ rc.exam.name }}</strong> — {{ rc.percentage }}% ({{ rc.result_status }})</div>
+            <a href="{{ url_for('public.download_result_pdf', rc_id=rc.id) }}" class="font-bold text-emerald-700">PDF ↓</a>
+          </div>
+        {% endfor %}
+      </div>
+
+      <div class="vs-card p-6">
+        <h3 class="font-bold text-[#0D3B26] mb-3">Class Timetable & Library</h3>
+        {% for t in timetable[:5] %}
+          <div class="flex justify-between py-1.5 border-b text-xs">
+            <span><strong>{{ t.day_of_week }} P{{ t.period_no }}</strong> ({{ t.start_time }})</span>
+            <span>{{ t.subject.name }}</span>
+          </div>
+        {% endfor %}
+        {% for b in books %}
+          <div class="text-xs pt-2 text-gray-600">📖 {{ b.book.title }} — <strong>{{ b.status }}</strong></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
