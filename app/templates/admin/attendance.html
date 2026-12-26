@@ -30,8 +30,8 @@
       <div class="flex items-center justify-between mb-4">
         <h2 class="font-bold text-[#0D3B26]">Student Roll Call ({{ students|length }})</h2>
         <div class="flex gap-2">
-          <button type="button" onclick="document.querySelectorAll('.att-select').forEach(e=>e.value='Present')" class="px-3 py-1.5 text-xs border rounded-xl font-semibold">Mark All Present</button>
-          <button type="submit" class="vs-btn-primary px-4 py-1.5 text-xs">Save Attendance</button>
+          <button type="button" {% if not students %}disabled{% endif %} onclick="document.querySelectorAll('.att-select').forEach(e=>e.value='Present')" class="px-3 py-1.5 text-xs border rounded-xl font-semibold {% if not students %}opacity-50 cursor-not-allowed{% endif %}">Mark All Present</button>
+          <button type="submit" data-loading-text="Saving..." {% if not students %}disabled{% endif %} class="vs-btn-primary px-4 py-1.5 text-xs {% if not students %}opacity-50 cursor-not-allowed{% endif %}">Save Attendance</button>
         </div>
       </div>
       <div class="overflow-x-auto">
@@ -52,6 +52,8 @@
                 </td>
                 <td class="py-2 text-gray-500">{{ cur.alert_sent_at.strftime('%H:%M') if cur and cur.alert_sent_at else '-' }}</td>
               </tr>
+            {% else %}
+              <tr><td colspan="4" class="py-6 text-center text-gray-400">No students enrolled in this class section yet.</td></tr>
             {% endfor %}
           </tbody>
         </table>

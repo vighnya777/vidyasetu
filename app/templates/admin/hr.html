@@ -25,15 +25,15 @@
       <div class="vs-card p-6 overflow-x-auto">
         <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Staff Directory ({{ staff_list|length }})</h2>
         <table class="w-full text-xs text-left">
-          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Code</th><th class="pb-2">Name</th><th class="pb-2">Role / Dept</th><th class="pb-2">Phone</th><th class="pb-2">Basic Salary</th></tr></thead>
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2 pr-3 whitespace-nowrap">Code</th><th class="pb-2 pr-3">Name</th><th class="pb-2 pr-3">Role / Dept</th><th class="pb-2 pr-4 whitespace-nowrap">Phone</th><th class="pb-2 whitespace-nowrap">Basic Salary</th></tr></thead>
           <tbody class="divide-y">
             {% for st in staff_list %}
               <tr>
-                <td class="py-2 font-mono text-gray-500">{{ st.employee_code }}</td>
-                <td class="py-2 font-semibold">{{ st.full_name }}</td>
-                <td class="py-2">{{ st.designation }} · <span class="text-gray-500">{{ st.department }}</span></td>
-                <td class="py-2">{{ st.phone or '-' }}</td>
-                <td class="py-2 font-semibold">₹{{ '{:,.0f}'.format(st.basic_salary or 0) }}</td>
+                <td class="py-2.5 pr-3 font-mono text-gray-500 whitespace-nowrap">{{ st.employee_code }}</td>
+                <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">{{ st.full_name }}</td>
+                <td class="py-2.5 pr-3">{{ st.designation }} · <span class="text-gray-500">{{ st.department }}</span></td>
+                <td class="py-2.5 pr-4 whitespace-nowrap">{{ st.phone or '-' }}</td>
+                <td class="py-2.5 font-semibold whitespace-nowrap">₹{{ '{:,.0f}'.format(st.basic_salary or 0) }}</td>
               </tr>
             {% else %}
               <tr><td colspan="5" class="py-4 text-center text-gray-400">No staff records found.</td></tr>

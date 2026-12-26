@@ -30,20 +30,23 @@
     <div class="lg:col-span-2 vs-card p-6 overflow-x-auto">
       <h2 class="font-bold text-sm text-[#0D3B26] mb-3">WhatsApp / SMS / Email Message Logs ({{ logs|length }})</h2>
       <table class="w-full text-xs text-left">
-        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Time</th><th class="pb-2">To</th><th class="pb-2">Template</th><th class="pb-2">Preview</th><th class="pb-2">Status</th></tr></thead>
+        <thead><tr class="text-gray-500 border-b"><th class="pb-2 pr-3 whitespace-nowrap">Time</th><th class="pb-2 pr-3">To</th><th class="pb-2 pr-3 whitespace-nowrap">Template</th><th class="pb-2 pr-3">Preview</th><th class="pb-2">Status</th></tr></thead>
         <tbody class="divide-y">
           {% for lg in logs %}
+            {% set safe_preview = lg.body | redact_otp(lg.template_code) %}
             <tr>
-              <td class="py-2 whitespace-nowrap text-gray-500">{{ lg.created_at.strftime('%d %b %H:%M') }}</td>
-              <td class="py-2 font-mono">{{ lg.to_address }}</td>
-              <td class="py-2">{{ lg.template_code }}</td>
-              <td class="py-2 max-w-xs truncate" title="{{ lg.body }}">{{ lg.body }}</td>
-              <td class="py-2">
+              <td class="py-2.5 pr-3 whitespace-nowrap text-gray-500">{{ lg.created_at.strftime('%d %b %H:%M') }}</td>
+              <td class="py-2.5 pr-3 font-mono whitespace-nowrap">{{ lg.to_address }}</td>
+              <td class="py-2.5 pr-3 whitespace-nowrap text-gray-600">{{ lg.template_code }}</td>
+              <td class="py-2.5 pr-3 max-w-xs truncate" title="{{ safe_preview }}">{{ safe_preview }}</td>
+              <td class="py-2.5 whitespace-nowrap">
                 <span class="px-2 py-0.5 rounded-full font-semibold {% if lg.status == 'Sent' %}bg-emerald-100 text-emerald-800{% elif lg.status == 'Failed' %}bg-red-100 text-red-800{% else %}bg-amber-100 text-amber-800{% endif %}">
                   {{ lg.status }}
                 </span>
               </td>
             </tr>
+          {% else %}
+            <tr><td colspan="5" class="py-6 text-center text-gray-400">No messages logged yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>

@@ -20,9 +20,13 @@
       <form method="POST" class="space-y-2.5">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="add_fee">
-        <select name="student_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
-          {% for s in students %}<option value="{{ s.id }}">{{ s.full_name }} ({{ s.roll_number }})</option>{% endfor %}
-        </select>
+        <div>
+          <label class="block text-[11px] font-semibold text-gray-600 mb-1">Student</label>
+          <select name="student_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">Select Student</option>
+            {% for s in students %}<option value="{{ s.id }}">{{ s.full_name }} ({{ s.roll_number }})</option>{% endfor %}
+          </select>
+        </div>
         <select name="category" class="w-full px-3 py-2 border rounded-xl bg-white">
           <option>Uniform</option><option>Books & Stationery</option><option>Picnic / Excursion</option><option>Canteen</option><option>Sports / Club</option>
         </select>

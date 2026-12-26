@@ -119,7 +119,6 @@
       <div class="pt-3 border-t space-y-1.5">
         <div class="font-semibold text-[#0D3B26]">Integration Status</div>
         <div class="flex justify-between"><span>WhatsApp Gateway</span><span class="font-semibold">{{ 'Connected' if integrations.whatsapp_gateway else 'Not Configured' }}</span></div>
-        <div class="flex justify-between"><span>Meta Cloud Fallback</span><span class="font-semibold">{{ 'Configured' if integrations.meta_whatsapp else 'Off' }}</span></div>
         <div class="flex justify-between"><span>UPI Payment Gateway</span><span class="font-semibold">{{ 'Live' if integrations.upi_gateway else 'Direct UPI' }}</span></div>
         <div class="flex justify-between"><span>MailSetu Email API</span><span class="font-semibold">{{ 'Live' if integrations.mailsetu else 'Not Configured' }}</span></div>
         <div class="flex justify-between"><span>Direct SMTP Fallback</span><span class="font-semibold">{{ 'Live' if integrations.smtp else 'Off' }}</span></div>

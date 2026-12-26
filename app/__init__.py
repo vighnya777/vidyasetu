@@ -30,6 +30,8 @@ def create_app(config_class=Config):
 
     @app.before_request
     def load_active_school():
+        if request.endpoint == "static" or (request.path or "").startswith("/static/") or request.path == "/favicon.ico":
+            return
         sid = None
         if current_user.is_authenticated and current_user.role_slug == "super_admin":
             sid = session.get("active_school_id") or current_user.school_id
@@ -74,9 +76,20 @@ def create_app(config_class=Config):
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'self';",
         )
-        if request.path.startswith(("/admin", "/auth", "/parent", "/student", "/teacher", "/superadmin")):
+        if request.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+        elif request.path.startswith(("/admin", "/auth", "/parent", "/student", "/teacher", "/superadmin")):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         return response
+
+    @app.template_filter("redact_otp")
+    def redact_otp_filter(text, template_code=""):
+        import re
+        s = str(text or "")
+        tc = str(template_code or "").lower()
+        if "otp" in tc or "otp" in s.lower() or "verification code" in s.lower():
+            return re.sub(r"\b\d{4,8}\b", "••••••", s)
+        return s
 
     @app.context_processor
     def inject_globals():

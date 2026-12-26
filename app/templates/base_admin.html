@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Admin Panel{% endblock %} — VidyaSetu</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=25) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -23,14 +23,20 @@
       <div class="p-6 text-center border-b border-emerald-900/70">
         <div class="flex justify-center mb-2">{{ vidyasetu_logo(48, True) }}</div>
         <div class="text-xl font-extrabold text-white tracking-tight">VidyaSetu</div>
-        <div class="text-xs text-emerald-200 font-medium mt-0.5">{{ school.name if school else 'School ERP' }}</div>
+        {% if school and school.name and school.name.strip().lower() != 'vidyasetu' %}
+          <div class="text-xs text-emerald-200 font-medium mt-0.5">{{ school.name }}</div>
+        {% endif %}
         <div class="text-[11px] text-emerald-300/70 mt-0.5">{{ school.tagline if school else 'Smart School. Brighter Future.' }}</div>
       </div>
 
       <nav class="p-3 space-y-1 text-sm">
         {% set ep = request.endpoint or '' %}
         {% macro nav_item(endpoint, label, icon_name) %}
-          <a href="{{ url_for(endpoint) }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium transition {% if ep.startswith(endpoint.split('.')[0]) and (endpoint == ep or endpoint.endswith('.index')) %}bg-emerald-500 text-white shadow-sm{% else %}text-emerald-100/85 hover:bg-emerald-900/60 hover:text-white{% endif %}">
+          {% set is_active = (ep == endpoint)
+             or (endpoint == 'academics.index' and ep.startswith('academics.') and ep != 'academics.timetable')
+             or (endpoint == 'smart.quizzes' and ep.startswith('smart.quiz'))
+             or (endpoint.endswith('.index') and endpoint != 'academics.index' and ep.startswith(endpoint.split('.')[0] ~ '.')) %}
+          <a href="{{ url_for(endpoint) }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium transition {% if is_active %}bg-emerald-500 text-white shadow-sm{% else %}text-emerald-100/85 hover:bg-emerald-900/60 hover:text-white{% endif %}">
             {{ ui_icon(icon_name, 17) }}
             <span>{{ label }}</span>
           </a>

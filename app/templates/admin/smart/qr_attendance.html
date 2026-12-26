@@ -14,15 +14,21 @@
           <input name="scan_code" autofocus required placeholder="e.g. 1042 or ADM-2026-1042" class="w-full mt-1 px-3 py-2.5 border rounded-xl font-mono">
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <select name="scan_type" class="px-3 py-2 border rounded-xl bg-white">
-            <option value="IN">Check IN (Arrival)</option>
-            <option value="OUT">Check OUT (Departure)</option>
-          </select>
-          <select name="method" class="px-3 py-2 border rounded-xl bg-white">
-            <option value="QR">QR Card</option>
-            <option value="RFID">RFID Tap</option>
-            <option value="Biometric">Biometric</option>
-          </select>
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Direction</label>
+            <select name="scan_type" class="w-full px-3 py-2 border rounded-xl bg-white">
+              <option value="IN">Check IN</option>
+              <option value="OUT">Check OUT</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Method</label>
+            <select name="method" class="w-full px-3 py-2 border rounded-xl bg-white">
+              <option value="QR">QR Card</option>
+              <option value="RFID">RFID Tap</option>
+              <option value="Biometric">Biometric</option>
+            </select>
+          </div>
         </div>
         <input name="device_label" value="Main Gate Scanner" placeholder="Gate / Reader Name" class="w-full px-3 py-2 border rounded-xl">
         <button class="w-full vs-btn-primary py-2.5">Record Scan & Notify Parent</button>

@@ -40,6 +40,14 @@ def get_whatsapp_gateway_status():
     return {"configured": True, "connected": False, "qr": None}
 
 
+def _safe_log_body(body: str, template_code: str = "") -> str:
+    s = str(body or "")
+    tc = str(template_code or "").lower()
+    if "otp" in tc or "otp" in s.lower() or "verification code" in s.lower():
+        return re.sub(r"\b\d{4,8}\b", "••••••", s)
+    return s
+
+
 def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_name="", dedupe_key=""):
     normalized = normalize_indian_mobile(to_phone) or str(to_phone or "").strip()
     if dedupe_key:
@@ -56,7 +64,7 @@ def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_n
             recipient_name=recipient_name,
             to_address=normalized,
             template_code=template_code,
-            body=body,
+            body=_safe_log_body(body, template_code),
             status="Paused",
             provider_id="TOGGLE-OFF",
             dedupe_key=dedupe_key,
@@ -100,7 +108,7 @@ def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_n
         recipient_name=recipient_name,
         to_address=normalized,
         template_code=template_code,
-        body=body,
+        body=_safe_log_body(body, template_code),
         status=status,
         provider_id=provider_id,
         dedupe_key=dedupe_key,
@@ -302,7 +310,7 @@ def send_email(school_id, to_email, subject, body, template_code="email_notice",
         recipient_name=recipient_name,
         to_address=to_email if isinstance(to_email, str) else ", ".join(to_email),
         template_code=template_code,
-        body=f"[{subject}] {body}",
+        body=_safe_log_body(f"[{subject}] {body}", template_code),
         status=status,
         provider_id=provider_id,
         dedupe_key=dedupe_key,
@@ -330,7 +338,7 @@ def send_sms(school_id, to_phone, body, template_code="sms_notice", recipient_na
         recipient_name=recipient_name,
         to_address=normalized,
         template_code=template_code,
-        body=body,
+        body=_safe_log_body(body, template_code),
         status=status,
         provider_id=provider_id,
         dedupe_key=dedupe_key,

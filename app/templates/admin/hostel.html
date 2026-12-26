@@ -11,12 +11,24 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="add_room">
           <div class="grid grid-cols-2 gap-2">
-            <input name="block_name" value="Block A" placeholder="Block" class="px-3 py-2 border rounded-xl">
-            <input name="room_no" required placeholder="Room No (e.g. 101)" class="px-3 py-2 border rounded-xl">
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Block</label>
+              <input name="block_name" value="Block A" placeholder="Block A" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Room No.</label>
+              <input name="room_no" required placeholder="e.g. 101" class="w-full px-3 py-2 border rounded-xl">
+            </div>
           </div>
           <div class="grid grid-cols-2 gap-2">
-            <input name="capacity" type="number" min="1" value="4" placeholder="Beds" class="px-3 py-2 border rounded-xl">
-            <input name="monthly_fee" type="number" step="100" value="4500" placeholder="Fee (INR)" class="px-3 py-2 border rounded-xl">
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Beds</label>
+              <input name="capacity" type="number" min="1" value="4" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Monthly Fee (₹)</label>
+              <input name="monthly_fee" type="number" step="100" value="4500" class="w-full px-3 py-2 border rounded-xl">
+            </div>
           </div>
           <input name="warden_name" placeholder="Warden Name" class="w-full px-3 py-2 border rounded-xl">
           <button class="w-full vs-btn-primary py-2.5">Add Room</button>

@@ -13,10 +13,16 @@
           {% for c in classes %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}
         </select>
         <input name="parent_name" placeholder="Parent Name" class="w-full px-3 py-2 border rounded-xl">
-        <input name="parent_whatsapp" required placeholder="Parent WhatsApp (+91)" class="w-full px-3 py-2 border rounded-xl">
+        <input name="parent_whatsapp" type="tel" inputmode="tel" pattern="[+0-9\s\-]{10,16}" title="Enter a valid 10–15 digit WhatsApp number" required placeholder="Parent WhatsApp (+91)" class="w-full px-3 py-2 border rounded-xl">
         <div class="grid grid-cols-2 gap-2">
-          <select name="source" class="px-3 py-2 border rounded-xl bg-white"><option>Walk-in</option><option>Call</option><option>Website</option><option>Referral</option></select>
-          <input type="date" name="follow_up_date" class="px-3 py-2 border rounded-xl">
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Source</label>
+            <select name="source" class="w-full px-3 py-2 border rounded-xl bg-white"><option>Walk-in</option><option>Call</option><option>Website</option><option>Referral</option></select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Follow-up Date</label>
+            <input type="date" name="follow_up_date" class="w-full px-3 py-2 border rounded-xl">
+          </div>
         </div>
         <button class="w-full vs-btn-primary py-2.5 text-sm">Save Enquiry</button>
       </form>
@@ -52,6 +58,8 @@
                   {% endif %}
                 </td>
               </tr>
+            {% else %}
+              <tr><td colspan="6" class="py-6 text-center text-gray-400">No admission applications submitted yet.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -84,6 +92,8 @@
                 </form>
               </td>
             </tr>
+          {% else %}
+            <tr><td colspan="6" class="py-6 text-center text-gray-400">No enquiries logged yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>

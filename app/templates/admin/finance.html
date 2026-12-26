@@ -22,11 +22,20 @@
         <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Create Fee Invoice</h3>
         <form method="POST" action="{{ url_for('finance.create_invoice') }}" class="space-y-2">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <select name="student_id" class="w-full px-3 py-2 border rounded-xl bg-white">{% for s in students %}<option value="{{ s.id }}">{{ s.roll_number }} — {{ s.full_name }} ({{ s.class_section }})</option>{% endfor %}</select>
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Student</label>
+            <select name="student_id" required class="w-full px-3 py-2 border rounded-xl bg-white"><option value="">Select Student</option>{% for s in students %}<option value="{{ s.id }}">{{ s.roll_number }} — {{ s.full_name }} ({{ s.class_section }})</option>{% endfor %}</select>
+          </div>
           <input name="fee_label" required placeholder="Fee Label (e.g., January Fees)" class="w-full px-3 py-2 border rounded-xl">
           <div class="grid grid-cols-2 gap-2">
-            <input type="number" name="total_amount" required placeholder="Amount (INR)" class="px-3 py-2 border rounded-xl">
-            <input type="date" name="due_date" required class="px-3 py-2 border rounded-xl">
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Amount (INR)</label>
+              <input type="number" name="total_amount" min="1" required placeholder="Amount" class="w-full px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Due Date</label>
+              <input type="date" name="due_date" required class="w-full px-3 py-2 border rounded-xl">
+            </div>
           </div>
           <button class="w-full vs-btn-primary py-2">Create Invoice</button>
         </form>
@@ -69,6 +78,8 @@
                 {% endif %}
               </td>
             </tr>
+          {% else %}
+            <tr><td colspan="6" class="py-6 text-center text-gray-400">No fee invoices created yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -83,7 +94,7 @@
           <span><strong>{{ r.receipt_no }}</strong> — {{ r.student.full_name }} (₹{{ "%.0f"|format(r.amount) }})</span>
           <a href="{{ url_for('finance.receipt_pdf', receipt_id=r.id) }}" class="text-emerald-700 font-semibold">PDF ↓</a>
         </div>
-      {% endfor %}
+      {% else %}<p class="text-gray-400">No fee receipts recorded yet.</p>{% endfor %}
     </div>
     <div class="vs-card p-6">
       <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Staff Payroll & Payslips</h3>

@@ -10,8 +10,14 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input name="name" required placeholder="e.g., Class 11 Science" class="w-full px-3 py-2 border rounded-xl">
         <div class="grid grid-cols-2 gap-2">
-          <input name="section_name" value="A" placeholder="Section" class="px-3 py-2 border rounded-xl">
-          <input type="number" name="seat_capacity" value="60" class="px-3 py-2 border rounded-xl">
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Section</label>
+            <input name="section_name" value="A" placeholder="A" class="w-full px-3 py-2 border rounded-xl">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Seat Capacity</label>
+            <input type="number" name="seat_capacity" min="1" value="60" class="w-full px-3 py-2 border rounded-xl">
+          </div>
         </div>
         <button class="w-full vs-btn-primary py-2">Create Class</button>
       </form>
@@ -33,8 +39,14 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <select name="class_id" class="px-3 py-2 border rounded-xl bg-white">{% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
       <select name="subject_id" class="px-3 py-2 border rounded-xl bg-white">{% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
-      <input name="title" required placeholder="Homework Title" class="px-3 py-2 border rounded-xl">
-      <input type="date" name="due_date" required class="px-3 py-2 border rounded-xl">
+      <div>
+        <label class="block text-[11px] font-semibold text-gray-600 mb-1">Homework Title</label>
+        <input name="title" required placeholder="e.g., Chapter 4 Exercises" class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-gray-600 mb-1">Due Date</label>
+        <input type="date" name="due_date" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
       <textarea name="description" rows="2" placeholder="Instructions" class="sm:col-span-2 px-3 py-2 border rounded-xl"></textarea>
       <button class="sm:col-span-2 vs-btn-primary py-2.5">Publish to Class</button>
     </form>
@@ -46,6 +58,8 @@
           <div><strong>{{ h.school_class.name }} • {{ h.subject.name }}:</strong> {{ h.title }}</div>
           <span class="text-emerald-700 font-semibold">Due {{ h.due_date.strftime('%d %b') }}</span>
         </div>
+      {% else %}
+        <p class="text-gray-400 py-2">No homework or study material posted yet.</p>
       {% endfor %}
     </div>
   </div>
