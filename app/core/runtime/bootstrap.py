@@ -84,13 +84,83 @@ def _apply_safe_migrations():
             db.session.rollback()
 
 
+
+def _sync_env_admins(school):
+    """Ensure DEFAULT_SUPERADMIN_EMAIL / DEFAULT_ADMIN_EMAIL from env always exist & work even on an already-initialized DB."""
+    if not school:
+        return
+    configs = [
+        (
+            "super_admin",
+            "Super Admin",
+            os.environ.get("DEFAULT_SUPERADMIN_EMAIL", "").strip().lower(),
+            os.environ.get("DEFAULT_SUPERADMIN_PASSWORD", "").strip(),
+            "admin123",
+            "+919800000001",
+        ),
+        (
+            "school_admin",
+            "School Admin",
+            os.environ.get("DEFAULT_ADMIN_EMAIL", "").strip().lower(),
+            os.environ.get("DEFAULT_ADMIN_PASSWORD", "").strip(),
+            "principal123",
+            "+919800000002",
+        ),
+    ]
+    changed = False
+    for role_slug, default_name, env_email, env_pwd, fallback_pwd, default_phone in configs:
+        if not env_email or "@" not in env_email:
+            continue
+        role = Role.query.filter_by(school_id=school.id, slug=role_slug).first()
+        if not role:
+            continue
+        user = User.query.filter(db.func.lower(User.email) == env_email).first()
+        if user:
+            if user.role_id != role.id:
+                user.role_id = role.id
+                changed = True
+            if not user.is_active:
+                user.is_active = True
+                changed = True
+            if not getattr(user, "email_verified", True):
+                user.email_verified = True
+                changed = True
+            if env_pwd and not user.check_password(env_pwd):
+                user.set_password(env_pwd)
+                changed = True
+        else:
+            base_uname = env_email.split("@")[0].lower()
+            uname = base_uname
+            suffix = 1
+            while User.query.filter(db.func.lower(User.username) == uname).first():
+                uname = f"{base_uname}{suffix}"
+                suffix += 1
+            user = User(
+                school_id=school.id,
+                role_id=role.id,
+                full_name=default_name,
+                username=uname,
+                email=env_email,
+                phone=default_phone,
+                email_verified=True,
+                is_active=True,
+            )
+            user.set_password(env_pwd or fallback_pwd)
+            db.session.add(user)
+            changed = True
+    if changed:
+        db.session.commit()
+
+
 def ensure_database_ready(app):
     """Initialize schema and minimal institutional setup (zero demo students)."""
     with app.app_context():
         db.create_all()
         _apply_safe_migrations()
 
-        if School.query.first():
+        existing_school = School.query.first()
+        if existing_school:
+            _sync_env_admins(existing_school)
             return
 
         # 1. Core School Profile
@@ -300,7 +370,7 @@ def ensure_database_ready(app):
             vehicle_id=veh.id,
         ))
         db.session.add(HostelRoom(school_id=school.id, block_name="Block A", room_no="101", capacity=4, occupied=0, monthly_fee=4500.0, warden_name="Mr. Kulkarni"))
-        db.session.add(Event(school_id=school.id, title="Annual Sports Day 2026", category="Sports", event_date=today + timedelta(days=12), venue="Main Playground", description="Inter-house athletics and march past."))
+        db.session.add(Event(school_id=school.id, title=f"Annual Sports Day {(today + timedelta(days=12)).year}", category="Sports", event_date=today + timedelta(days=12), venue="Main Playground", description="Inter-house athletics and march past."))
         db.session.add(InventoryItem(school_id=school.id, item_name="Whiteboard Markers Box", category="Stationery", quantity=45, unit="boxes", location="Admin Store"))
         db.session.add(Asset(school_id=school.id, asset_tag="AST-101", name="Interactive Smartboard Lab-1", category="IT", purchase_cost=95000.0))
 
