@@ -1,0 +1,41 @@
+{% extends "email/base_email.html" %}
+
+{% block status_banner %}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 22px;">
+    <tr>
+      <td style="background:#ECFDF5;border-left:4px solid #059669;border-radius:0 10px 10px 0;padding:15px 18px;">
+        <div style="font-size:12px;font-weight:800;color:#065F46;letter-spacing:0.4px;text-transform:uppercase;">Congratulations &bull; Admission Confirmed</div>
+        <div style="font-size:13px;color:#047857;margin-top:4px;line-height:1.55;">
+          Your admission application has been approved and your student profile is now active on VidyaSetu.
+        </div>
+      </td>
+    </tr>
+  </table>
+{% endblock %}
+
+{% block email_highlight %}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:22px 0 8px;border-top:1px solid #E5E7EB;">
+    <tr>
+      <td style="padding:18px 0 0;">
+        <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:#0D3B26;margin-bottom:10px;">Next Steps in Your Portal</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#374151;line-height:1.55;">
+              <strong style="color:#059669;">1.</strong> Sign in to your VidyaSetu Student or Parent account.
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#374151;line-height:1.55;">
+              <strong style="color:#059669;">2.</strong> Access your class timetable, study materials, and digital ID card.
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#374151;line-height:1.55;">
+              <strong style="color:#059669;">3.</strong> Complete tuition fee payment securely via UPI and download your instant PDF receipt.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "email/base_email.html" %}
+
+{% block status_banner %}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 22px;">
+    <tr>
+      <td style="background:#ECFDF5;border-left:4px solid #059669;border-radius:0 10px 10px 0;padding:15px 18px;">
+        <div style="font-size:12px;font-weight:800;color:#065F46;letter-spacing:0.4px;text-transform:uppercase;">Fee Payment Verified</div>
+        <div style="font-size:13px;color:#047857;margin-top:4px;line-height:1.55;">
+          Your fee transaction has been recorded and your official PDF receipt is available anytime inside your VidyaSetu portal.
+        </div>
+      </td>
+    </tr>
+  </table>
+{% endblock %}
