@@ -30,7 +30,7 @@
     <div>
       <div class="flex items-center justify-between mb-1.5">
         <label class="block text-xs font-semibold text-gray-700">Password</label>
-        <a href="{{ url_for('auth.login', mode='otp') }}" class="text-[11px] font-semibold text-emerald-700 hover:underline">Forgot password? Use OTP →</a>
+        <a href="{{ url_for('auth.forgot_password') }}" class="text-[11px] font-semibold text-emerald-700 hover:underline">Forgot password? →</a>
       </div>
       <div class="auth-input-wrap">
         <input type="password" name="password" id="loginPassword" required placeholder="Enter your password" autocomplete="current-password" class="w-full px-3.5 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm" style="padding-right:58px;">

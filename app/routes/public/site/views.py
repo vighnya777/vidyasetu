@@ -128,6 +128,12 @@ def cms_page(slug):
     return render_template("public/page.html", page=page, slug=slug, faculty=faculty, events=events)
 
 
+@public_bp.route("/forgot-password")
+@public_bp.route("/forgot-password/")
+def forgot_password_redirect():
+    return redirect(url_for("auth.forgot_password"))
+
+
 @public_bp.route("/admission")
 @public_bp.route("/admission/")
 @public_bp.route("/admissions")
