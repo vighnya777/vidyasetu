@@ -47,8 +47,11 @@ def create_app(config_class=Config):
         path = request.path or ""
         if not path.startswith(("/admin", "/superadmin", "/teacher")):
             return
-        if not current_user.is_authenticated or current_user.role_slug not in ADMIN_ROLES:
-            abort(404)
+        if not current_user.is_authenticated:
+            flash("Please sign in with an authorized staff or admin account to continue.", "info")
+            return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
+        if current_user.role_slug not in ADMIN_ROLES:
+            abort(403)
         if not session.get("privileged_verified"):
             flash("Privilege verification required. Verify your security OTP to continue.", "warning")
             return redirect(url_for("auth.elevate"))
