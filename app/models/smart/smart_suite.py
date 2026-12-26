@@ -32,7 +32,7 @@ class OnlineQuiz(TimestampMixin, db.Model):
     scheduled_end = db.Column(db.DateTime, nullable=True)
     passing_percentage = db.Column(db.Float, default=40.0)
     negative_marking = db.Column(db.Float, default=0.0)
-    max_warnings = db.Column(db.Integer, default=3)
+    max_warnings = db.Column(db.Integer, default=5)
     strict_proctoring = db.Column(db.Boolean, default=True)
     shuffle_questions = db.Column(db.Boolean, default=False)
     show_answers_after_submit = db.Column(db.Boolean, default=True)

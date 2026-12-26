@@ -339,6 +339,14 @@ def take_quiz(quiz_id):
         db.session.add(attempt)
         db.session.commit()
 
+    saved_answers = {}
+    try:
+        parsed = json.loads(attempt.answers_json or "{}")
+        if isinstance(parsed, dict):
+            saved_answers = {str(k): str(v).upper()[:1] for k, v in parsed.items() if str(v).upper()[:1] in ("A", "B", "C", "D")}
+    except Exception:
+        saved_answers = {}
+
     if request.method == "POST":
         score = 0.0
         max_score = 0.0
@@ -350,7 +358,11 @@ def take_quiz(quiz_id):
 
         for q in quiz.questions:
             max_score += float(q.marks or 1.0)
-            ans = (request.form.get(f"q_{q.id}", "") or "").strip().upper()[:1]
+            raw_form_ans = request.form.get(f"q_{q.id}")
+            if raw_form_ans is None:
+                ans = saved_answers.get(str(q.id), "")
+            else:
+                ans = (raw_form_ans or "").strip().upper()[:1]
             if ans in ("A", "B", "C", "D"):
                 answers[str(q.id)] = ans
                 if ans == q.correct_option:
@@ -398,13 +410,61 @@ def take_quiz(quiz_id):
         rng = random.Random(f"{quiz.id}-{st.id}")
         rng.shuffle(questions)
 
+    duration_sec = int((quiz.duration_minutes or 20) * 60)
+    elapsed_so_far = 0
+    if attempt.started_at:
+        elapsed_so_far = max(0, int((datetime.utcnow() - attempt.started_at).total_seconds()))
+    remaining_seconds = max(10, duration_sec - elapsed_so_far) if elapsed_so_far < duration_sec else 10
+    effective_max_warnings = 5 if not quiz.max_warnings or quiz.max_warnings == 3 else int(quiz.max_warnings)
+
     return render_template(
         "portals/student_quiz.html",
         student=st,
         quiz=quiz,
         questions=questions,
         attempt=attempt,
+        saved_answers=saved_answers,
+        remaining_seconds=remaining_seconds,
+        effective_max_warnings=effective_max_warnings,
     )
+
+
+@portals_bp.route("/student/quiz/<int:quiz_id>/save-progress", methods=["POST"])
+@login_required
+def quiz_save_progress(quiz_id):
+    if current_user.role_slug not in ("student", "super_admin"):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
+    sid = current_school_id()
+    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not st and current_user.role_slug == "super_admin":
+        st = Student.query.filter_by(school_id=sid).first()
+    if not st:
+        return jsonify({"ok": False, "error": "Student not enrolled"}), 403
+
+    attempt = (
+        QuizAttempt.query.filter_by(
+            school_id=sid,
+            quiz_id=quiz_id,
+            student_id=st.id,
+            status="In Progress",
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if not attempt:
+        return jsonify({"ok": False, "error": "No active exam session"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    incoming = payload.get("answers")
+    if isinstance(incoming, dict):
+        cleaned = {}
+        for k, v in incoming.items():
+            val = str(v or "").strip().upper()[:1]
+            if val in ("A", "B", "C", "D"):
+                cleaned[str(k)] = val
+        attempt.answers_json = json.dumps(cleaned)
+        db.session.commit()
+    return jsonify({"ok": True})
 
 
 @portals_bp.route("/student/quiz/<int:quiz_id>/proctor-event", methods=["POST"])
@@ -460,12 +520,13 @@ def quiz_proctor_event(quiz_id):
     attempt.flagged_for_cheating = True
     db.session.commit()
 
-    max_w = int(quiz.max_warnings or 3)
+    max_w = 5 if not quiz.max_warnings or quiz.max_warnings == 3 else int(quiz.max_warnings)
     return jsonify({
         "ok": True,
         "violation_count": attempt.violation_count,
         "max_warnings": max_w,
-        "should_auto_submit": bool(quiz.strict_proctoring and attempt.violation_count >= max_w),
+        "warnings_left": max(0, max_w - int(attempt.violation_count or 0)),
+        "should_auto_submit": bool(attempt.violation_count >= max_w),
     })
 
 

@@ -188,7 +188,7 @@ def quizzes():
                 scheduled_end=_parse_dt_local(request.form.get("scheduled_end")),
                 passing_percentage=request.form.get("passing_percentage", 40.0, type=float) or 40.0,
                 negative_marking=max(0.0, request.form.get("negative_marking", 0.0, type=float) or 0.0),
-                max_warnings=max(1, request.form.get("max_warnings", 3, type=int) or 3),
+                max_warnings=max(1, request.form.get("max_warnings", 5, type=int) or 5),
                 strict_proctoring=bool(request.form.get("strict_proctoring")),
                 shuffle_questions=bool(request.form.get("shuffle_questions")),
                 show_answers_after_submit=bool(request.form.get("show_answers_after_submit", "1")),
@@ -299,7 +299,7 @@ def edit_quiz(quiz_id):
             quiz.scheduled_end = _parse_dt_local(request.form.get("scheduled_end"))
             quiz.passing_percentage = request.form.get("passing_percentage", 40.0, type=float) or 40.0
             quiz.negative_marking = max(0.0, request.form.get("negative_marking", 0.0, type=float) or 0.0)
-            quiz.max_warnings = max(1, request.form.get("max_warnings", 3, type=int) or 3)
+            quiz.max_warnings = max(1, request.form.get("max_warnings", 5, type=int) or 5)
             quiz.strict_proctoring = bool(request.form.get("strict_proctoring"))
             quiz.shuffle_questions = bool(request.form.get("shuffle_questions"))
             quiz.show_answers_after_submit = bool(request.form.get("show_answers_after_submit"))
