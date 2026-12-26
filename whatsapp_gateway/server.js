@@ -10,9 +10,11 @@ import QRCode from 'qrcode';
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dir, '..', '.env') });
 
-const PORT = Number(process.env.BERRY_GATEWAY_PORT || 26031);
-const API_KEY = String(process.env.BERRY_WHATSAPP_API_KEY || '').trim();
-const SESSION_ID = process.env.WHATSAPP_SESSION_ID || 'vidyasetu-berry-session';
+const PORT = Number(process.env.WHATSAPP_GATEWAY_PORT || process.env.BERRY_GATEWAY_PORT || 26031);
+const API_KEY = String(
+  process.env.WHATSAPP_GATEWAY_API_KEY || process.env.BERRY_WHATSAPP_API_KEY || ''
+).trim();
+const SESSION_ID = process.env.WHATSAPP_SESSION_ID || 'vidyasetu-whatsapp-session';
 const MAX_BODY_BYTES = 64 * 1024;
 const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const PROXY_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip', 'cf-connecting-ip'];
@@ -20,7 +22,7 @@ const AUTH_DIR = path.join(__dir, 'data', 'whatsapp-auth');
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 
 if (!API_KEY) {
-  console.warn('[VidyaSetu Berry WhatsApp] BERRY_WHATSAPP_API_KEY is empty. All routes are locked (404) until set in .env.');
+  console.warn('[VidyaSetu WhatsApp Gateway] WHATSAPP_GATEWAY_API_KEY is empty. All routes are locked (404) until set in .env.');
 }
 
 let connected = false;
@@ -53,7 +55,7 @@ client.on('ready', () => {
   connected = true;
   latestQrDataUrl = null;
   lastConnectedAt = new Date().toISOString();
-  console.log('[VidyaSetu Berry WhatsApp] Connected');
+  console.log('[VidyaSetu WhatsApp Gateway] Connected');
 });
 
 client.on('disconnected', () => {
@@ -105,7 +107,7 @@ const server = createServer(async (req, res) => {
       if (!jid || !text) return sendJson(res, 400, { success: false, error: 'Missing to or text' });
       if (!connected) return sendJson(res, 503, { success: false, error: 'WhatsApp not connected' });
       const result = await client.sendMessage(jid, String(text));
-      return sendJson(res, 200, { success: true, messageId: result?.key?.id || 'BERRY-WA' });
+      return sendJson(res, 200, { success: true, messageId: result?.key?.id || 'WA-GW' });
     } catch {
       return sendJson(res, 500, { success: false, error: 'Send failed' });
     }
@@ -114,9 +116,9 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[VidyaSetu Berry WhatsApp] Private loopback gateway listening on 127.0.0.1:${PORT}`);
+  console.log(`[VidyaSetu WhatsApp Gateway] Private loopback gateway listening on 127.0.0.1:${PORT}`);
 });
 
 client.connectWithQr().catch(err => {
-  console.error('[VidyaSetu Berry WhatsApp] Connection error:', err?.message || err);
+  console.error('[VidyaSetu WhatsApp Gateway] Connection error:', err?.message || err);
 });

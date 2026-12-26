@@ -59,7 +59,7 @@ class Payment(TimestampMixin, db.Model):
     amount = db.Column(db.Float, nullable=False)
     mode = db.Column(db.String(30), nullable=False)  # UPI, Card, Netbanking, Cash, Cheque
     status = db.Column(db.String(30), default="Success", index=True)  # Pending, Success, Failed, Bounced, Refunded
-    gateway = db.Column(db.String(30), default="Mock")  # Razorpay, Mock, Offline
+    gateway = db.Column(db.String(30), default="Mock")  # UPI Gateway, Direct UPI, Offline
     gateway_order_id = db.Column(db.String(120), default="", index=True)
     gateway_payment_id = db.Column(db.String(120), default="", index=True)
     cheque_no = db.Column(db.String(60), default="")

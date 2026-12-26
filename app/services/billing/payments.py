@@ -14,17 +14,6 @@ def generate_receipt_no(school_id: int) -> str:
     return f"VS-{year}-{count}"
 
 
-def verify_razorpay_webhook_signature(raw_body: bytes, signature: str) -> bool:
-    if not Config.RAZORPAY_WEBHOOK_SECRET:
-        return True  # Mock mode allows simulated webhook verification
-    expected = hmac.new(
-        Config.RAZORPAY_WEBHOOK_SECRET.encode("utf-8"),
-        raw_body,
-        hashlib.sha256,
-    ).hexdigest()
-    return hmac.compare_digest(expected, signature or "")
-
-
 def record_payment_and_receipt(
     invoice: Invoice,
     amount: float,

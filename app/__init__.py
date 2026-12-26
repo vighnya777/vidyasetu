@@ -90,8 +90,8 @@ def create_app(config_class=Config):
             "is_staff_user": is_staff,
             "privileged_verified": bool(session.get("privileged_verified")),
             "mock_mode": not Config.whatsapp_live(),
-            "berry_live": Config.berry_whatsapp_live(),
-            "razorpay_live": Config.razorpay_live(),
+            "whatsapp_live": Config.whatsapp_live(),
+            "upi_gateway_live": Config.upi_gateway_live(),
         }
 
     from app.routes.public.site.views import public_bp

@@ -92,15 +92,15 @@
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
     <div class="vs-card p-6 space-y-4">
       <div class="flex items-center justify-between">
-        <h2 class="font-bold text-sm text-[#0D3B26]">Shraddha Berry WhatsApp</h2>
-        <span class="px-2.5 py-1 rounded-full font-semibold {% if berry_status.connected %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">
-          {% if berry_status.connected %}Connected{% else %}{{ berry_status.mode or 'Offline' }}{% endif %}
+        <h2 class="font-bold text-sm text-[#0D3B26]">WhatsApp Gateway</h2>
+        <span class="px-2.5 py-1 rounded-full font-semibold {% if whatsapp_status.connected %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">
+          {% if whatsapp_status.connected %}Connected{% else %}{{ whatsapp_status.mode or 'Offline' }}{% endif %}
         </span>
       </div>
-      <p class="text-gray-600">{{ berry_status.message or 'Set BERRY_WHATSAPP_URL and BERRY_WHATSAPP_API_KEY in .env to connect the private loopback gateway.' }}</p>
-      {% if berry_status.qr_data_url %}
+      <p class="text-gray-600">{{ whatsapp_status.message or 'Set WHATSAPP_GATEWAY_URL and WHATSAPP_GATEWAY_API_KEY in your environment to connect the private WhatsApp gateway.' }}</p>
+      {% if whatsapp_status.qr_data_url %}
         <div class="p-3 bg-white border rounded-xl text-center">
-          <img src="{{ berry_status.qr_data_url }}" alt="WhatsApp QR" class="w-44 h-44 mx-auto">
+          <img src="{{ whatsapp_status.qr_data_url }}" alt="WhatsApp QR" class="w-44 h-44 mx-auto">
           <div class="text-[11px] text-gray-500 mt-2">Scan with WhatsApp Linked Devices</div>
         </div>
       {% endif %}
@@ -118,9 +118,9 @@
       </form>
       <div class="pt-3 border-t space-y-1.5">
         <div class="font-semibold text-[#0D3B26]">Integration Status</div>
-        <div class="flex justify-between"><span>Shraddha Berry Gateway</span><span class="font-semibold">{{ 'Connected' if integrations.berry_whatsapp else 'Not Configured' }}</span></div>
+        <div class="flex justify-between"><span>WhatsApp Gateway</span><span class="font-semibold">{{ 'Connected' if integrations.whatsapp_gateway else 'Not Configured' }}</span></div>
         <div class="flex justify-between"><span>Meta Cloud Fallback</span><span class="font-semibold">{{ 'Configured' if integrations.meta_whatsapp else 'Off' }}</span></div>
-        <div class="flex justify-between"><span>Razorpay UPI / Cards</span><span class="font-semibold">{{ 'Live' if integrations.razorpay else 'Not Configured' }}</span></div>
+        <div class="flex justify-between"><span>UPI Payment Gateway</span><span class="font-semibold">{{ 'Live' if integrations.upi_gateway else 'Direct UPI' }}</span></div>
         <div class="flex justify-between"><span>MailSetu Email API</span><span class="font-semibold">{{ 'Live' if integrations.mailsetu else 'Not Configured' }}</span></div>
         <div class="flex justify-between"><span>Direct SMTP Fallback</span><span class="font-semibold">{{ 'Live' if integrations.smtp else 'Off' }}</span></div>
         <div class="flex justify-between"><span>SMS Gateway</span><span class="font-semibold">{{ 'Live' if integrations.sms else 'Not Configured' }}</span></div>

@@ -36,14 +36,17 @@ class Config:
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = 3600
 
-    # Shraddha BerryProtocol WhatsApp Gateway
-    BERRY_WHATSAPP_URL = os.environ.get("BERRY_WHATSAPP_URL", "").strip().rstrip("/")
-    BERRY_WHATSAPP_API_KEY = os.environ.get("BERRY_WHATSAPP_API_KEY", "").strip()
-
-    # Optional Meta WhatsApp Cloud API
-    WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN", "").strip()
-    WHATSAPP_PHONE_ID = os.environ.get("WHATSAPP_PHONE_ID", "").strip()
-    WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v20.0").strip()
+    # Private Loopback WhatsApp Gateway
+    WHATSAPP_GATEWAY_URL = (
+        os.environ.get("WHATSAPP_GATEWAY_URL")
+        or os.environ.get("BERRY_WHATSAPP_URL")
+        or ""
+    ).strip().rstrip("/")
+    WHATSAPP_GATEWAY_API_KEY = (
+        os.environ.get("WHATSAPP_GATEWAY_API_KEY")
+        or os.environ.get("BERRY_WHATSAPP_API_KEY")
+        or ""
+    ).strip()
 
     # MailSetu Transactional Email API (Primary)
     MAILSETU_API_URL = os.environ.get(
@@ -64,11 +67,6 @@ class Config:
     UPI_MERCHANT_NAME = os.environ.get("UPI_MERCHANT_NAME", "").strip()
     UPI_ORDER_EXPIRY_MINUTES = int(os.environ.get("UPI_ORDER_EXPIRY_MINUTES", "15") or 15)
 
-    # Razorpay
-    RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "").strip()
-    RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
-    RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()
-
     # Optional Direct SMTP Fallback & SMS
     SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
     SMTP_PORT = int(os.environ.get("SMTP_PORT", "587") or 587)
@@ -83,12 +81,8 @@ class Config:
     ENABLE_SCHEDULER = os.environ.get("ENABLE_SCHEDULER", "1") == "1"
 
     @classmethod
-    def berry_whatsapp_live(cls):
-        return bool(cls.BERRY_WHATSAPP_URL and cls.BERRY_WHATSAPP_API_KEY)
-
-    @classmethod
     def whatsapp_live(cls):
-        return bool((cls.BERRY_WHATSAPP_URL and cls.BERRY_WHATSAPP_API_KEY) or (cls.WHATSAPP_TOKEN and cls.WHATSAPP_PHONE_ID))
+        return bool(cls.WHATSAPP_GATEWAY_URL and cls.WHATSAPP_GATEWAY_API_KEY)
 
     @classmethod
     def mailsetu_live(cls):
@@ -97,10 +91,6 @@ class Config:
     @classmethod
     def upi_gateway_live(cls):
         return bool(cls.UPI_GATEWAY_BASE_URL and cls.UPI_GATEWAY_API_KEY)
-
-    @classmethod
-    def razorpay_live(cls):
-        return bool(cls.RAZORPAY_KEY_ID and cls.RAZORPAY_KEY_SECRET)
 
     @classmethod
     def smtp_live(cls):

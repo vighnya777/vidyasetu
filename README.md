@@ -8,16 +8,16 @@
   <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-0D3B26?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+"></a>
   <a href="#modular-project-structure"><img src="https://img.shields.io/badge/Flask-3.x_Modular_ERP-059669?style=for-the-badge&logo=flask&logoColor=white" alt="Flask"></a>
   <a href="#mailsetu-email-api-integration"><img src="https://img.shields.io/badge/Email-MailSetu_API-0D3B26?style=for-the-badge&logo=maildotru&logoColor=white" alt="MailSetu API"></a>
-  <a href="#shraddha-berry-whatsapp-gateway"><img src="https://img.shields.io/badge/WhatsApp-Berry_Protocol-059669?style=for-the-badge&logo=whatsapp&logoColor=white" alt="WhatsApp"></a>
+  <a href="#self-hosted-whatsapp-gateway"><img src="https://img.shields.io/badge/WhatsApp-Self_Hosted_Gateway-059669?style=for-the-badge&logo=whatsapp&logoColor=white" alt="WhatsApp"></a>
   <a href="#master-control-center-rbac--27-feature-switches"><img src="https://img.shields.io/badge/Security-RBAC_%2B_OTP_Elevation-F59E0B?style=for-the-badge&logoColor=black" alt="RBAC + OTP"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1F2937?style=for-the-badge" alt="MIT License"></a>
 </p>
 
 <p>
-  An open-source, multi-campus <strong>School &amp; College Management System</strong> built to run <strong>K-12 Schools, Junior Colleges (Science, Commerce, Arts), and Undergraduate Degree Programs (B.Sc. CS, B.Com, BBA)</strong> from one unified, self-hosted portal — with zero seed scripts, offline self-contained CSS, floating flash notifications, <strong>MailSetu</strong> transactional email, and <strong>Shraddha Berry WhatsApp</strong> automation.
+  An open-source, multi-campus <strong>School &amp; College Management System</strong> built to run <strong>K-12 Schools, Junior Colleges (Science, Commerce, Arts), and Undergraduate Degree Programs (B.Sc. CS, B.Com, BBA)</strong> from one unified, self-hosted portal — with zero seed scripts, offline self-contained CSS, floating flash notifications, <strong>MailSetu</strong> transactional email, and <strong>Self-Hosted WhatsApp Gateway</strong> automation.
 </p>
 
-[Quick Start](#quick-start) • [Campus Modules](#complete-module-suite) • [Security & RBAC](#master-control-center-rbac--27-feature-switches) • [MailSetu Email](#mailsetu-email-api-integration) • [WhatsApp Setup](#shraddha-berry-whatsapp-gateway) • [Architecture](#modular-project-structure) • [Demo Accounts](#auto-provisioned-demo-accounts)
+[Quick Start](#quick-start) • [Campus Modules](#complete-module-suite) • [Security & RBAC](#master-control-center-rbac--27-feature-switches) • [MailSetu Email](#mailsetu-email-api-integration) • [WhatsApp Setup](#self-hosted-whatsapp-gateway) • [Architecture](#modular-project-structure) • [Demo Accounts](#auto-provisioned-demo-accounts)
 
 </div>
 
@@ -31,7 +31,7 @@
 | **Zero-Seed Auto-Bootstrap** | Run `python3 run.py` once — tables, default school profile, RBAC matrix, feature toggles, and demo accounts initialize automatically. |
 | **Login-Gated Admissions** | Visitors create a verified student account first (`/auth/register`) and sign in (`/auth/login`) before unlocking the Online Admission Form (`/admissions/apply`). |
 | **Staff OTP Privilege Shield** | Staff sign in via unified login, then click their role panel button in the top bar and verify a 6-digit OTP (`/auth/elevate`) to unlock admin dashboards. |
-| **MailSetu + Berry WhatsApp** | Automated 10 AM absence alerts, fee reminders, admission confirmations, birthday wishes, and OTPs via MailSetu REST API and private loopback WhatsApp. |
+| **MailSetu + WhatsApp Gateway** | Automated 10 AM absence alerts, fee reminders, admission confirmations, birthday wishes, and OTPs via MailSetu REST API and private loopback WhatsApp. |
 | **Unified Flash Notifications** | Clean, floating top-right Flash Toast notifications across every public, auth, portal, and admin page — zero scattered inline printed banners. |
 | **100% Self-Contained UI** | Offline Forest Emerald (`#0D3B26`) & Warm Ivory (`#F7F6F2`) stylesheet (`vidyasetu.css`) + 29 Lucide-style inline SVG icons (`macros/icons.html`) with zero CDN lock-in. |
 
@@ -54,7 +54,7 @@ flowchart LR
 
 ### Hardened Security Architecture
 - **Hidden Privileged Routes**: `/admin/*`, `/superadmin/*`, and `/teacher/*` return `404` for unauthenticated users, students, and parents — never leaking internal route structure.
-- **Private Gateway Isolation**: Requests to `*.js`, `/whatsapp_gateway/*`, and `/api/*` are blocked at the Flask `@app.before_request` boundary (`404`), while the Berry WhatsApp service binds strictly to `127.0.0.1`.
+- **Private Gateway Isolation**: Requests to `*.js`, `/whatsapp_gateway/*`, and `/api/*` are blocked at the Flask `@app.before_request` boundary (`404`), while the WhatsApp Gateway service binds strictly to `127.0.0.1`.
 - **Defense in Depth**: CSRF protection on all forms, login rate limiting (10 attempts / 15 min), Content-Security-Policy (CSP) headers, IDOR tenant checks (`school_id`), and full audit logging (`AuditLog`).
 
 ---
@@ -65,7 +65,7 @@ flowchart LR
 - **Flagship School & College Home (`/`)**: Hero + Quick Enquiry, Institutional Metrics Strip, About & Vision/Promise, 4 Academic Wings (Primary to UG), 4-Step Admission Journey, Digital Campus ERP Overview, Campus Facilities, Live Notices/Events/Achievers, and Founders' Desk.
 - **Login-Gated Online Admission (`/admissions/apply`)** & **Application Status Tracker (`/admissions/status`)**
 - **Public Results (`/results`)** with OTP verification and downloadable PDF Report Cards
-- **Online Fee Payment (`/pay-fees`)** with Razorpay integration and instant PDF Receipts
+- **Online Fee Payment (`/pay-fees`)** with self-hosted UPI Payment Gateway integration and instant PDF Receipts
 - **Dedicated Role Portals**: Student Portal (`/student`), Parent OTP Portal (`/parent`), and Teacher Portal (`/teacher`)
 
 ### 2. Core School & College ERP (`/admin/*`)
@@ -77,7 +77,7 @@ flowchart LR
 | **Academics & Timetables** | Classes, sections, subjects, teacher assignments, period-wise timetables, and PDF exports |
 | **Daily Attendance** | Student & staff attendance marking, leave requests, Excel/PDF reports, and 10 AM WhatsApp absence alerts |
 | **Exams & Report Cards** | Exam schedules, mark entry, auto-grading, admit card PDFs, and official printable report card PDFs |
-| **Fees & Finance** | Fee structures, installment invoices, online/offline receipts, Razorpay webhooks, and staff payslips |
+| **Fees & Finance** | Fee structures, installment invoices, online/offline receipts, automatic UPI Gateway webhooks, and staff payslips |
 | **Campus Operations** | Library catalogue & circulation, Transport routes, Hostel rooms, HR & payroll, Inventory, Front Desk gate passes, Events/Houses, Health & Discipline |
 | **Communication Center** | Broadcast notices, reusable message templates, birthday wishes, and full WhatsApp/MailSetu/SMS logs |
 
@@ -111,7 +111,7 @@ Inside **Admin → Settings (`/admin/settings/`)**, the School Admin controls th
 
 ### Prerequisites
 - Python **3.11+**
-- Optional: Node.js **18+** (only if enabling live Shraddha Berry WhatsApp gateway)
+- Optional: Node.js **18+** (only if enabling live Self-Hosted WhatsApp Gateway gateway)
 
 ### Run Locally in 3 Commands
 ```bash
@@ -144,9 +144,9 @@ Verify live delivery anytime from **Admin → Settings → Send Test Email (Mail
 
 ---
 
-## Shraddha Berry WhatsApp Gateway
+## Self-Hosted WhatsApp Gateway Gateway
 
-VidyaSetu runs safely in **Mock Mode** out of the box. To activate real WhatsApp messaging via **Shraddha Berry WhatsApp** (`berryprotocol@0.1.10`) on private loopback:
+VidyaSetu runs safely in **Mock Mode** out of the box. To activate real WhatsApp messaging via **Self-Hosted WhatsApp Gateway** on private loopback:
 
 ```bash
 cd whatsapp_gateway
@@ -155,7 +155,7 @@ npm start
 ```
 
 1. Open **Admin → Settings** (or `http://127.0.0.1:26031/api/status`) and scan the QR code with your school's WhatsApp account.
-2. Add `BERRY_WHATSAPP_URL=http://127.0.0.1:26031` and `BERRY_WHATSAPP_API_KEY=<secret>` to `.env`.
+2. Add `WHATSAPP_GATEWAY_URL=http://127.0.0.1:26031` and `WHATSAPP_GATEWAY_API_KEY=<secret>` to `.env`.
 3. Restart `python3 run.py`.
 
 ---
@@ -170,7 +170,7 @@ vidyasetu/
 ├── .env.example                          # Environment variable template
 ├── .gitignore                            # Excludes .env, *.db, __pycache__, node_modules
 ├── LICENSE                               # MIT License
-├── whatsapp_gateway/                     # Private loopback Berry WhatsApp Node service
+├── whatsapp_gateway/                     # Private loopback WhatsApp Gateway Node service
 │   ├── server.js
 │   ├── reset-login.js
 │   ├── package.json
@@ -178,7 +178,7 @@ vidyasetu/
 └── app/
     ├── __init__.py                       # Flask app factory, CSP/security guards & scheduler
     ├── core/
-    │   ├── config/settings.py            # App, MailSetu, WhatsApp, Razorpay & SMTP config
+    │   ├── config/settings.py            # App, MailSetu, WhatsApp Gateway, UPI Gateway & SMTP config
     │   ├── security/                     # decorators.py (RBAC/OTP/Feature), rbac.py (5×15 matrix)
     │   └── runtime/                      # extensions.py, toggles.py (27 switches), bootstrap.py
     ├── models/
@@ -189,7 +189,7 @@ vidyasetu/
     ├── services/
     │   ├── messaging/                    # channels.py (MailSetu/WhatsApp/SMS), otp_service.py
     │   ├── documents/                    # pdf_service.py (ReportLab), export_service.py (Excel)
-    │   ├── billing/                      # payments.py (Razorpay checkout & webhooks)
+    │   ├── billing/                      # payments.py (UPI Gateway checkout, auto-detection webhooks & receipts)
     │   └── system/                       # audit_service.py, scheduler_jobs.py (APScheduler)
     ├── routes/
     │   ├── public/                       # auth/views.py, site/views.py, portals/views.py
@@ -239,9 +239,8 @@ gunicorn -w 4 -b 0.0.0.0:8000 wsgi:app
 | `DATABASE_URL` | PostgreSQL URI in production (SQLite default locally) |
 | `MAILSETU_API_URL`, `MAILSETU_API_KEY` | MailSetu REST API endpoint & Bearer key |
 | `MAILSETU_SEND_MODE`, `MAILSETU_SMTP_ID`, `MAILSETU_FROM_EMAIL` | MailSetu `platform` or `smtp` delivery settings |
-| `BERRY_WHATSAPP_URL`, `BERRY_WHATSAPP_API_KEY` | Private loopback Shraddha Berry WhatsApp gateway |
-| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` | Optional Meta WhatsApp Cloud API fallback |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Live UPI/Card online fee collection |
+| `WHATSAPP_GATEWAY_URL`, `WHATSAPP_GATEWAY_API_KEY` | Private loopback Self-Hosted WhatsApp Gateway gateway |
+| `UPI_GATEWAY_BASE_URL`, `UPI_GATEWAY_API_KEY`, `UPI_GATEWAY_WEBHOOK_SECRET`, `UPI_MERCHANT_VPA` | Self-hosted UPI Payment Gateway & Direct UPI fee collection |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Optional direct SMTP fallback |
 
 ---

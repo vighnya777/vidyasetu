@@ -7,7 +7,7 @@ from app.core.security.rbac import RBAC_MODULES, RBAC_ROLES, get_rbac_matrix, re
 from app.core.runtime.toggles import TOGGLE_GROUPS, get_feature_toggles, save_feature_toggles
 from app.models import AuditLog, Permission, Role, School, User
 from app.services.system.audit_service import log_audit
-from app.services.messaging.channels import get_berry_gateway_status, send_email, send_whatsapp
+from app.services.messaging.channels import get_whatsapp_gateway_status, send_email, send_whatsapp
 
 settings_bp = Blueprint("settings", __name__, url_prefix="/admin/settings")
 
@@ -84,12 +84,11 @@ def index():
     roles = Role.query.all()
     permissions = Permission.query.all()
     audit_logs = AuditLog.query.filter_by(school_id=sid).order_by(AuditLog.created_at.desc()).limit(35).all()
-    berry_status = get_berry_gateway_status()
+    whatsapp_status = get_whatsapp_gateway_status()
     integrations = {
-        "berry_whatsapp": Config.berry_whatsapp_live(),
+        "whatsapp_gateway": Config.whatsapp_live(),
+        "upi_gateway": Config.upi_gateway_live(),
         "mailsetu": Config.mailsetu_live(),
-        "meta_whatsapp": bool(Config.WHATSAPP_TOKEN and Config.WHATSAPP_PHONE_ID),
-        "razorpay": Config.razorpay_live(),
         "smtp": Config.smtp_live(),
         "sms": Config.sms_live(),
     }
@@ -100,7 +99,7 @@ def index():
         roles=roles,
         permissions=permissions,
         audit_logs=audit_logs,
-        berry_status=berry_status,
+        whatsapp_status=whatsapp_status,
         integrations=integrations,
         toggle_groups=TOGGLE_GROUPS,
         current_toggles=get_feature_toggles(sid),

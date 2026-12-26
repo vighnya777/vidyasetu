@@ -17,7 +17,7 @@ from app.models import (
 from app.services.system.audit_service import log_audit
 from app.services.documents.export_service import generate_excel_bytes
 from app.models import UPIPaymentOrder
-from app.services.billing.payments import record_payment_and_receipt, verify_razorpay_webhook_signature
+from app.services.billing.payments import record_payment_and_receipt
 from app.services.billing.upi_gateway import settle_upi_order, verify_upi_webhook_signature
 from app.services.documents.pdf_service import generate_fee_receipt_pdf, generate_generic_table_pdf, generate_payslip_pdf
 from app.services.system.scheduler_jobs import send_fee_due_reminders
@@ -129,39 +129,6 @@ def collect_offline(inv_id):
     log_audit("COLLECT_FEE", "Receipt", receipt.id, f"{receipt.receipt_no} INR {amount} via {mode}")
     flash(f"Payment recorded! Receipt {receipt.receipt_no} generated and logged for WhatsApp.", "success")
     return redirect(url_for("finance.index"))
-
-
-@finance_bp.route("/webhook/razorpay", methods=["POST"])
-@csrf.exempt
-def razorpay_webhook():
-    """
-    Razorpay webhook endpoint: verifies HMAC signature, marks invoice Paid
-    idempotently, generates receipt PDF record, and triggers WhatsApp + Email.
-    """
-    raw = request.get_data()
-    sig = request.headers.get("X-Razorpay-Signature", "")
-    if not verify_razorpay_webhook_signature(raw, sig):
-        return jsonify({"error": "Invalid signature"}), 400
-    payload = request.get_json(silent=True) or {}
-    notes = payload.get("payload", {}).get("payment", {}).get("entity", {}).get("notes", {})
-    inv_id = notes.get("invoice_id") or payload.get("invoice_id")
-    gw_pay_id = (
-        payload.get("payload", {}).get("payment", {}).get("entity", {}).get("id")
-        or payload.get("gateway_payment_id")
-        or ""
-    )
-    inv = db.session.get(Invoice, int(inv_id)) if inv_id else None
-    if not inv:
-        return jsonify({"error": "Invoice not found"}), 404
-    amount = payload.get("amount", inv.balance_due)
-    _, receipt, created = record_payment_and_receipt(
-        inv,
-        amount=amount,
-        mode="UPI",
-        gateway="Razorpay",
-        gateway_payment_id=gw_pay_id,
-    )
-    return jsonify({"status": "ok", "receipt_no": receipt.receipt_no, "created": created})
 
 
 @finance_bp.route("/webhook/upi-gateway", methods=["POST"])

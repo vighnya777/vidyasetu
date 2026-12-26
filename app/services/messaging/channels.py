@@ -21,15 +21,15 @@ def normalize_indian_mobile(phone: str) -> str:
     return f"+91{digits}"
 
 
-def get_berry_gateway_status():
-    if not Config.berry_whatsapp_live():
+def get_whatsapp_gateway_status():
+    if not Config.whatsapp_live():
         return {"configured": False, "connected": False, "qr": None, "qr_data_url": None}
     try:
         headers = {
-            "Authorization": f"Bearer {Config.BERRY_WHATSAPP_API_KEY}",
+            "Authorization": f"Bearer {Config.WHATSAPP_GATEWAY_API_KEY}",
             "X-VidyaSetu-Internal": "1",
         }
-        resp = requests.get(f"{Config.BERRY_WHATSAPP_URL}/api/status", headers=headers, timeout=4)
+        resp = requests.get(f"{Config.WHATSAPP_GATEWAY_URL}/api/status", headers=headers, timeout=4)
         if resp.status_code == 200:
             data = resp.json()
             data["configured"] = True
@@ -70,15 +70,15 @@ def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_n
     provider_id = "MOCK-WA"
     error_message = ""
 
-    if Config.berry_whatsapp_live():
+    if Config.whatsapp_live():
         try:
             headers = {
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {Config.BERRY_WHATSAPP_API_KEY}",
+                "Authorization": f"Bearer {Config.WHATSAPP_GATEWAY_API_KEY}",
                 "X-VidyaSetu-Internal": "1",
             }
             resp = requests.post(
-                f"{Config.BERRY_WHATSAPP_URL}/api/send",
+                f"{Config.WHATSAPP_GATEWAY_URL}/api/send",
                 json={"to": normalized, "text": body},
                 headers=headers,
                 timeout=10,
@@ -86,32 +86,7 @@ def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_n
             data = resp.json() if resp.content else {}
             if resp.status_code in (200, 201) and data.get("success"):
                 status = "Sent"
-                provider_id = data.get("messageId", "BERRY-WA")
-            else:
-                status = "Failed"
-                error_message = str(data.get("error", resp.text))[:400]
-        except Exception as exc:
-            status = "Failed"
-            error_message = str(exc)[:400]
-    elif Config.WHATSAPP_TOKEN and Config.WHATSAPP_PHONE_ID:
-        try:
-            url = f"https://graph.facebook.com/{Config.WHATSAPP_API_VERSION}/{Config.WHATSAPP_PHONE_ID}/messages"
-            headers = {
-                "Authorization": f"Bearer {Config.WHATSAPP_TOKEN}",
-                "Content-Type": "application/json",
-            }
-            payload = {
-                "messaging_product": "whatsapp",
-                "to": normalized.replace("+", ""),
-                "type": "text",
-                "text": {"body": body},
-            }
-            resp = requests.post(url, json=payload, headers=headers, timeout=10)
-            data = resp.json() if resp.content else {}
-            if resp.status_code in (200, 201):
-                status = "Sent"
-                msgs = data.get("messages", [])
-                provider_id = msgs[0].get("id", "META-WA") if msgs else "META-WA"
+                provider_id = data.get("messageId", "WA-GW")
             else:
                 status = "Failed"
                 error_message = str(data.get("error", resp.text))[:400]
