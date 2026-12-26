@@ -47,11 +47,11 @@
                   {% if a.status == 'Pending' %}
                     <form method="POST" action="{{ url_for('admissions.approve', adm_id=a.id) }}" class="inline">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <button class="vs-btn-primary px-2.5 py-1 text-xs">Approve</button>
+                      <button type="submit" data-loading-text="Approving..." class="vs-btn-primary px-2.5 py-1 text-xs">Approve</button>
                     </form>
                     <form method="POST" action="{{ url_for('admissions.reject', adm_id=a.id) }}" class="inline">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <button class="px-2.5 py-1 text-xs rounded-lg bg-red-50 text-red-700 border border-red-200">Reject</button>
+                      <button type="submit" data-loading-text="Rejecting..." class="px-2.5 py-1 text-xs rounded-lg bg-red-50 text-red-700 border border-red-200">Reject</button>
                     </form>
                   {% else %}
                     <span class="text-gray-400">Processed</span>

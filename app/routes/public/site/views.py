@@ -1,3 +1,4 @@
+from sqlalchemy import func, or_
 from flask_login import current_user
 import os
 from datetime import datetime, date
@@ -142,6 +143,28 @@ def admission_redirect():
     return redirect(url_for("public.admission_apply"))
 
 
+def _find_pending_admission(school_id: int, emails=(), phones=()):
+    conds = []
+    clean_emails = {e.strip().lower() for e in emails if e and "@" in e}
+    clean_phones = {normalize_indian_mobile(p) for p in phones if p}
+    clean_phones.discard("")
+    for em in clean_emails:
+        conds.append(func.lower(Admission.parent_email) == em)
+    for ph in clean_phones:
+        conds.append(Admission.parent_whatsapp == ph)
+    if not conds:
+        return None
+    return (
+        Admission.query.filter(
+            Admission.school_id == school_id,
+            Admission.status.in_(["Pending", "Waitlisted"]),
+            or_(*conds),
+        )
+        .order_by(Admission.created_at.desc())
+        .first()
+    )
+
+
 @public_bp.route("/admissions/apply", methods=["GET", "POST"])
 def admission_apply():
     if not current_user.is_authenticated:
@@ -155,6 +178,21 @@ def admission_apply():
         flash("Online admissions are currently closed by the school administration.", "warning")
         return redirect(url_for("public.home"))
     classes = SchoolClass.query.filter_by(school_id=school.id).order_by(SchoolClass.numeric_order).all()
+
+    user_pending = _find_pending_admission(
+        school.id,
+        emails=[current_user.email or ""],
+        phones=[current_user.phone or ""],
+    )
+    if request.method == "GET" and user_pending:
+        return render_template(
+            "public/admission_apply.html",
+            classes=classes,
+            created_admission=None,
+            existing_pending=user_pending,
+            form_data={},
+            field_errors={},
+        )
 
     default_form = {
         "student_name": "",
@@ -229,9 +267,29 @@ def admission_apply():
                 "public/admission_apply.html",
                 classes=classes,
                 created_admission=None,
+                existing_pending=None,
                 form_data=form_data,
                 field_errors=field_errors,
+            ), 400
+
+        existing_pending = _find_pending_admission(
+            school.id,
+            emails=[current_user.email or "", parent_email],
+            phones=[current_user.phone or "", parent_whatsapp],
+        )
+        if existing_pending:
+            flash(
+                f"You already have a {existing_pending.status.lower()} admission application ({existing_pending.application_no}). You can submit another request only after it is approved or rejected.",
+                "warning",
             )
+            return render_template(
+                "public/admission_apply.html",
+                classes=classes,
+                created_admission=None,
+                existing_pending=existing_pending,
+                form_data=form_data,
+                field_errors={},
+            ), 409
 
         seq = Admission.query.count() + 141
         app_no = f"VS-{datetime.utcnow().year}-{seq:04d}"

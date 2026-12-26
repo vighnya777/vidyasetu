@@ -47,6 +47,27 @@
         <a href="{{ url_for('public.admission_status') }}" class="px-5 py-2.5 text-sm border rounded-xl">Track Status</a>
       </div>
     </div>
+  {% elif existing_pending %}
+    <div class="vs-card p-8 text-center space-y-4">
+      <div class="w-14 h-14 mx-auto rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-2xl font-bold">⏳</div>
+      <h1 class="text-2xl font-extrabold text-[#0D3B26]">Application Already Under Review</h1>
+      <p class="text-sm text-gray-600">
+        Application Number: <span class="font-bold text-emerald-700">{{ existing_pending.application_no }}</span>
+        <span class="ml-2 inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">{{ existing_pending.status }}</span>
+      </p>
+      <div class="max-w-md mx-auto bg-[#F7F6F2] rounded-xl p-4 text-xs text-left space-y-1.5 border border-gray-200">
+        <div class="flex justify-between"><span class="text-gray-500">Student Name</span><span class="font-semibold text-[#0D3B26]">{{ existing_pending.student_name }}</span></div>
+        <div class="flex justify-between"><span class="text-gray-500">Class Applying</span><span class="font-semibold text-[#0D3B26]">{{ existing_pending.class_applying }}</span></div>
+        <div class="flex justify-between"><span class="text-gray-500">Parent WhatsApp</span><span class="font-semibold text-[#0D3B26]">{{ existing_pending.parent_whatsapp }}</span></div>
+      </div>
+      <p class="text-xs text-gray-500 max-w-md mx-auto">
+        Only one active admission request is allowed at a time. You can submit a new application only after the school administration approves or rejects this request.
+      </p>
+      <div class="pt-2 flex flex-wrap justify-center gap-3">
+        <a href="{{ url_for('public.admission_status') }}" class="vs-btn-primary px-5 py-2.5 text-sm">Track Application Status →</a>
+        <a href="{{ url_for('portals.student_dashboard') }}" class="px-5 py-2.5 text-sm border rounded-xl font-semibold text-gray-700 bg-white hover:bg-gray-50">Go to My Dashboard</a>
+      </div>
+    </div>
   {% else %}
     <div class="vs-card p-6 sm:p-8">
       <div class="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-gray-200">
