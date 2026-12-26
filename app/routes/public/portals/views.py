@@ -411,10 +411,12 @@ def take_quiz(quiz_id):
         rng.shuffle(questions)
 
     duration_sec = int((quiz.duration_minutes or 20) * 60)
-    elapsed_so_far = 0
-    if attempt.started_at:
+    has_progress = bool(saved_answers) or int(attempt.violation_count or 0) > 0
+    if has_progress and attempt.started_at:
         elapsed_so_far = max(0, int((datetime.utcnow() - attempt.started_at).total_seconds()))
-    remaining_seconds = max(10, duration_sec - elapsed_so_far) if elapsed_so_far < duration_sec else 10
+        remaining_seconds = max(30, duration_sec - elapsed_so_far)
+    else:
+        remaining_seconds = duration_sec
     effective_max_warnings = 5 if not quiz.max_warnings or quiz.max_warnings == 3 else int(quiz.max_warnings)
 
     return render_template(
@@ -427,6 +429,50 @@ def take_quiz(quiz_id):
         remaining_seconds=remaining_seconds,
         effective_max_warnings=effective_max_warnings,
     )
+
+
+@portals_bp.route("/student/quiz/<int:quiz_id>/start", methods=["POST"])
+@login_required
+def quiz_start_session(quiz_id):
+    if current_user.role_slug not in ("student", "super_admin"):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
+    sid = current_school_id()
+    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not st and current_user.role_slug == "super_admin":
+        st = Student.query.filter_by(school_id=sid).first()
+    if not st:
+        return jsonify({"ok": False, "error": "Student not enrolled"}), 403
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid, is_published=True).first()
+    if not quiz:
+        return jsonify({"ok": False, "error": "Exam not found"}), 404
+    attempt = (
+        QuizAttempt.query.filter_by(
+            school_id=sid,
+            quiz_id=quiz.id,
+            student_id=st.id,
+            status="In Progress",
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if not attempt:
+        attempt = QuizAttempt(
+            school_id=sid,
+            quiz_id=quiz.id,
+            student_id=st.id,
+            max_score=quiz.total_marks,
+            status="In Progress",
+            started_at=datetime.utcnow(),
+        )
+        db.session.add(attempt)
+    else:
+        has_saved = bool(attempt.answers_json and attempt.answers_json not in ("", "{}"))
+        if not has_saved and int(attempt.violation_count or 0) == 0:
+            attempt.started_at = datetime.utcnow()
+    db.session.commit()
+    duration_sec = int((quiz.duration_minutes or 20) * 60)
+    elapsed = max(0, int((datetime.utcnow() - attempt.started_at).total_seconds())) if attempt.started_at else 0
+    return jsonify({"ok": True, "remaining_seconds": max(30, duration_sec - elapsed)})
 
 
 @portals_bp.route("/student/quiz/<int:quiz_id>/save-progress", methods=["POST"])
