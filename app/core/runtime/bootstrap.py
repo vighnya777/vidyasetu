@@ -83,6 +83,12 @@ def _apply_safe_migrations():
         except Exception:
             db.session.rollback()
 
+    if is_pg and "otp_codes" in existing_tables:
+        try:
+            db.session.execute(db.text("ALTER TABLE otp_codes ALTER COLUMN phone TYPE VARCHAR(255)"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
 
 
 def _sync_env_admins(school):

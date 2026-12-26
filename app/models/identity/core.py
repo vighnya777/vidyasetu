@@ -128,7 +128,7 @@ class OtpCode(TimestampMixin, db.Model):
     __tablename__ = "otp_codes"
     id = db.Column(db.Integer, primary_key=True)
     school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=True, index=True)
-    phone = db.Column(db.String(20), nullable=False, index=True)
+    phone = db.Column(db.String(255), nullable=False, index=True)
     purpose = db.Column(db.String(40), nullable=False, index=True)
     code = db.Column(db.String(10), nullable=False)
     expires_at = db.Column(db.DateTime, nullable=False)
