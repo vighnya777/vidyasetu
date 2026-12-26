@@ -1,3 +1,4 @@
+{% from 'macros/form_ux.html' import render_form_ux_script %}
 {% from 'macros/flash_toasts.html' import render_flash_toasts %}
 {% from 'macros/logo.html' import vidyasetu_logo %}
 <!DOCTYPE html>
@@ -84,5 +85,6 @@
   }
 })();
 </script>
+{{ render_form_ux_script() }}
 </body>
 </html>

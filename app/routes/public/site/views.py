@@ -128,6 +128,14 @@ def cms_page(slug):
     return render_template("public/page.html", page=page, slug=slug, faculty=faculty, events=events)
 
 
+@public_bp.route("/admission")
+@public_bp.route("/admission/")
+@public_bp.route("/admissions")
+@public_bp.route("/admissions/")
+def admission_redirect():
+    return redirect(url_for("public.admission_apply"))
+
+
 @public_bp.route("/admissions/apply", methods=["GET", "POST"])
 def admission_apply():
     if not current_user.is_authenticated:

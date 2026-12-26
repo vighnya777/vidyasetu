@@ -8,11 +8,12 @@
   <p class="text-xs text-gray-500 mt-1">Sign in to your Student, Parent, or Staff account</p>
 </div>
 
+{% set next_url = request.values.get('next', '') or None %}
 <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F7F6F2] border border-gray-200 mb-5 text-xs font-semibold">
-  <a href="{{ url_for('auth.login', mode='password') }}" class="text-center py-2.5 rounded-lg transition {% if mode != 'otp' %}bg-[#0D3B26] text-white shadow-sm{% else %}text-gray-600 hover:text-[#0D3B26]{% endif %}">
+  <a href="{{ url_for('auth.login', mode='password', next=next_url) }}" class="text-center py-2.5 rounded-lg transition {% if mode != 'otp' %}bg-[#0D3B26] text-white shadow-sm{% else %}text-gray-600 hover:text-[#0D3B26]{% endif %}">
     Password Login
   </a>
-  <a href="{{ url_for('auth.login', mode='otp') }}" class="text-center py-2.5 rounded-lg transition {% if mode == 'otp' %}bg-[#0D3B26] text-white shadow-sm{% else %}text-gray-600 hover:text-[#0D3B26]{% endif %}">
+  <a href="{{ url_for('auth.login', mode='otp', next=next_url) }}" class="text-center py-2.5 rounded-lg transition {% if mode == 'otp' %}bg-[#0D3B26] text-white shadow-sm{% else %}text-gray-600 hover:text-[#0D3B26]{% endif %}">
     OTP Login
   </a>
 </div>

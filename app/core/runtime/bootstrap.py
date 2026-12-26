@@ -90,6 +90,17 @@ def _apply_safe_migrations():
         except Exception:
             db.session.rollback()
 
+    if "events" in existing_tables:
+        try:
+            for ev in Event.query.filter(Event.title.like("Annual Sports Day %")).all():
+                if ev.event_date:
+                    expected = f"Annual Sports Day {ev.event_date.year}"
+                    if ev.title != expected:
+                        ev.title = expected
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
 
 def _sync_env_admins(school):
     """Ensure DEFAULT_SUPERADMIN_EMAIL / DEFAULT_ADMIN_EMAIL from env always exist & work even on an already-initialized DB."""
