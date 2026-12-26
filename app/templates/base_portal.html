@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Portal{% endblock %} — {{ school.name if school else 'VidyaSetu' }}</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=27) }}">
 </head>
 <body class="min-h-screen bg-[#F7F6F2] flex flex-col">
   <header class="bg-[#0D3B26] text-white sticky top-0 z-20">
