@@ -10,6 +10,7 @@ from app.models import Parent, Role, Student, User
 from app.services.system.audit_service import log_audit
 from app.services.messaging.channels import normalize_indian_mobile
 from app.services.messaging.otp_service import (
+    _mask_contact,
     request_email_otp,
     request_otp,
     request_privilege_otp,
@@ -413,6 +414,204 @@ def elevate():
         "auth/elevate.html",
         masked_contact=masked_contact,
         otp_preview=otp_preview,
+    )
+
+
+
+
+def _clear_pw_reset_session():
+    for k in (
+        "pw_reset_uid",
+        "pw_reset_target",
+        "pw_reset_masked",
+        "pw_reset_verified",
+        "pw_reset_verified_at",
+    ):
+        session.pop(k, None)
+
+
+def _validate_new_password(new_password: str, confirm_password: str, user=None):
+    if not new_password or not confirm_password:
+        return "Please enter and confirm your new password."
+    if len(new_password) < 8:
+        return "Password must be at least 8 characters long."
+    if len(new_password) > 128:
+        return "Password must be 128 characters or fewer."
+    if not re.search(r"[A-Za-z]", new_password) or not re.search(r"\d", new_password):
+        return "Password must contain at least one letter and one number."
+    if new_password != confirm_password:
+        return "New password and confirmation do not match."
+    if user and user.check_password(new_password):
+        return "New password cannot be the same as your current password."
+    return None
+
+
+@auth_bp.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if current_user.is_authenticated:
+        return _post_login_redirect(current_user)
+
+    if request.args.get("reset") == "1":
+        _clear_pw_reset_session()
+        return redirect(url_for("auth.forgot_password"))
+
+    sid = g.school.id if getattr(g, "school", None) else 1
+    identifier = (request.values.get("identifier") or "").strip()
+    field_error = None
+
+    uid = session.get("pw_reset_uid")
+    target = session.get("pw_reset_target", "")
+    masked_contact = session.get("pw_reset_masked", "")
+    verified = bool(session.get("pw_reset_verified"))
+    verified_at_raw = session.get("pw_reset_verified_at")
+
+    # Enforce 10-minute verification window for Step 3
+    if verified and verified_at_raw:
+        try:
+            verified_dt = datetime.fromisoformat(verified_at_raw)
+            if datetime.utcnow() - verified_dt > timedelta(minutes=10):
+                _clear_pw_reset_session()
+                flash("Your password reset session expired. Please request a new OTP.", "warning")
+                return redirect(url_for("auth.forgot_password"))
+        except ValueError:
+            _clear_pw_reset_session()
+            return redirect(url_for("auth.forgot_password"))
+
+    if verified and uid:
+        step = "reset"
+    elif uid and target:
+        step = "verify"
+    else:
+        step = "request"
+
+    if request.method == "POST":
+        action = request.form.get("action", "request_otp")
+
+        if action == "request_otp":
+            step = "request"
+            identifier = (request.form.get("identifier") or "").strip()
+            if not identifier:
+                field_error = "Please enter your registered email, username, roll number, or mobile number."
+                return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 400
+
+            rk = f"pwreset:{request.remote_addr}:{identifier.lower()}"
+            if _is_rate_limited(rk, limit=6, window_minutes=15):
+                field_error = "Too many password reset attempts. Please wait 15 minutes before trying again."
+                return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 429
+
+            user = _resolve_user_by_identifier(identifier)
+            if not user:
+                _record_failure(rk)
+                field_error = "No active account found matching that email, username, roll number, or mobile."
+                return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 404
+
+            norm_phone = normalize_indian_mobile(user.phone)
+            send_target = norm_phone if norm_phone else (user.email or "").strip().lower()
+            if not send_target:
+                field_error = "This account has no registered email or mobile number. Please contact your school admin."
+                return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 400
+
+            otp, err = request_otp(
+                user.school_id or sid,
+                send_target,
+                "password_reset",
+                fallback_email=user.email or "",
+                recipient_name=user.full_name or user.email or "User",
+            )
+            if err:
+                field_error = err
+                return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 429
+
+            used_email = (otp and str(otp.phone).startswith("email:")) or ("@" in send_target)
+            final_target = (user.email or "").strip().lower() if (used_email and user.email) else send_target
+            masked = _mask_contact(
+                "" if used_email else final_target,
+                user.email or "" if used_email else "",
+                whatsapp_sent=not used_email,
+                email_sent=used_email,
+            )
+            session["pw_reset_uid"] = user.id
+            session["pw_reset_target"] = final_target
+            session["pw_reset_masked"] = masked
+            session["pw_reset_verified"] = False
+            session.pop("pw_reset_verified_at", None)
+            _clear_failures(rk)
+            flash(f"A 6-digit password reset OTP has been sent to {masked}.", "info")
+            return redirect(url_for("auth.forgot_password"))
+
+        elif action == "resend_otp":
+            user = db.session.get(User, uid) if uid else None
+            if not user or not user.is_active or not target:
+                _clear_pw_reset_session()
+                flash("Reset session expired. Please enter your account details again.", "warning")
+                return redirect(url_for("auth.forgot_password"))
+
+            otp, err = request_otp(
+                user.school_id or sid,
+                target,
+                "password_reset",
+                fallback_email=user.email or "",
+                recipient_name=user.full_name or user.email or "User",
+            )
+            if err:
+                field_error = err
+                return render_template("auth/forgot_password.html", step="verify", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 429
+            flash(f"A new 6-digit reset OTP has been sent to {masked_contact}.", "info")
+            return redirect(url_for("auth.forgot_password"))
+
+        elif action == "verify_otp":
+            user = db.session.get(User, uid) if uid else None
+            if not user or not user.is_active or not target:
+                _clear_pw_reset_session()
+                flash("Reset session expired. Please start again.", "warning")
+                return redirect(url_for("auth.forgot_password"))
+
+            code = (request.form.get("otp_code") or "").strip()
+            if not re.fullmatch(r"\d{6}", code):
+                field_error = "Please enter a valid 6-digit numeric OTP."
+                return render_template("auth/forgot_password.html", step="verify", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 400
+
+            ok, msg = verify_otp(target, "password_reset", code, fallback_email=user.email or "")
+            if not ok:
+                field_error = msg
+                return render_template("auth/forgot_password.html", step="verify", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 400
+
+            session["pw_reset_verified"] = True
+            session["pw_reset_verified_at"] = datetime.utcnow().isoformat()
+            flash("OTP verified! You can now set a new password.", "success")
+            return redirect(url_for("auth.forgot_password"))
+
+        elif action == "reset_password":
+            user = db.session.get(User, uid) if uid else None
+            if not verified or not user or not user.is_active:
+                _clear_pw_reset_session()
+                flash("Please verify your reset OTP first before setting a new password.", "warning")
+                return redirect(url_for("auth.forgot_password"))
+
+            new_password = request.form.get("new_password") or ""
+            confirm_password = request.form.get("confirm_password") or ""
+            err_msg = _validate_new_password(new_password, confirm_password, user=user)
+            if err_msg:
+                field_error = err_msg
+                return render_template("auth/forgot_password.html", step="reset", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 400
+
+            user.set_password(new_password)
+            db.session.commit()
+            _clear_failures(f"unified:{request.remote_addr}:{(user.email or '').lower()}")
+            if user.username:
+                _clear_failures(f"unified:{request.remote_addr}:{user.username.lower()}")
+            log_audit("PASSWORD_RESET", "User", user.id, f"{user.email} reset password via OTP", school_id=user.school_id)
+            login_hint = user.email or user.username or ""
+            _clear_pw_reset_session()
+            flash("Password updated successfully! Sign in with your new password.", "success")
+            return redirect(url_for("auth.login", identifier=login_hint))
+
+    return render_template(
+        "auth/forgot_password.html",
+        step=step,
+        identifier=identifier,
+        masked_contact=masked_contact,
+        field_error=field_error,
     )
 
 
