@@ -10,11 +10,13 @@ from app.models import (
     Mark,
     MedicalRecord,
     Parent,
+    Role,
     SchoolClass,
     Section,
     Student,
     StudentParent,
     TransportAssignment,
+    User,
 )
 from app.services.system.audit_service import log_audit
 from app.services.documents.export_service import generate_excel_bytes
@@ -81,6 +83,34 @@ def add_student():
         section_id=sec.id,
         address=request.form.get("address", "").strip(),
     )
+    student_email = (request.form.get("student_email") or "").strip().lower()
+    student_pwd = (request.form.get("student_password") or "").strip()
+    if student_email and "@" in student_email:
+        existing_u = User.query.filter(db.func.lower(User.email) == student_email).first()
+        if existing_u:
+            existing_u.email_verified = True
+            st.user_id = existing_u.id
+        else:
+            st_role = Role.query.filter_by(school_id=sid, slug="student").first() or Role.query.filter_by(slug="student").first()
+            if st_role:
+                base_uname = student_email.split("@")[0].lower().replace(".", "_").replace("-", "_")[:24] or f"stu_{next_roll}"
+                uname = base_uname
+                if User.query.filter(db.func.lower(User.username) == uname).first():
+                    uname = f"{base_uname}_{next_roll}"[:30]
+                u = User(
+                    school_id=sid,
+                    role_id=st_role.id,
+                    full_name=f"{st.first_name} {st.last_name}".strip() or uname,
+                    username=uname,
+                    email=student_email,
+                    phone=normalize_indian_mobile(request.form.get("parent_whatsapp", "")) or "",
+                    email_verified=True,
+                )
+                u.set_password(student_pwd if len(student_pwd) >= 6 else "student123")
+                db.session.add(u)
+                db.session.flush()
+                st.user_id = u.id
+
     db.session.add(st)
     db.session.flush()
 

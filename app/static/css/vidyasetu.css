@@ -486,3 +486,29 @@ main {
   .sm\:flex-row { flex-direction: row; }
   .sm\:w-auto { width: auto; }
 }
+
+/* v23 Button Loading Spinner & Form Alignment Utilities */
+@keyframes vsSpin {
+  to { transform: rotate(360deg); }
+}
+.vs-btn-spinner {
+  animation: vsSpin 0.72s linear infinite;
+  flex-shrink: 0;
+}
+.vs-btn-loading {
+  cursor: wait !important;
+  opacity: 0.88 !important;
+  pointer-events: none;
+}
+.vs-btn-loading-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.items-end { align-items: flex-end; }
+.min-w-0 { min-width: 0; }
+.flex-nowrap { flex-wrap: nowrap; }
+@media (min-width: 1024px) {
+  .lg\:flex-nowrap { flex-wrap: nowrap; }
+}

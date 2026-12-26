@@ -1,3 +1,4 @@
+{% from 'macros/form_ux.html' import render_form_ux_script %}
 {% from 'macros/flash_toasts.html' import render_flash_toasts %}
 {% from 'macros/logo.html' import vidyasetu_logo %}
 {% from 'macros/icons.html' import ui_icon %}
@@ -128,12 +129,12 @@
   </aside>
 
   <div class="flex-1 flex flex-col min-w-0">
-    <header class="bg-white border-b border-gray-200 px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
+    <header class="bg-white border-b border-gray-200 px-4 sm:px-8 py-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-4">
       <div>
         <h1 class="text-xl font-bold text-[#0D3B26]">{% block page_title %}Admin Dashboard{% endblock %}</h1>
         <p class="text-xs text-gray-500">{{ school.name if school else '' }} • {{ school.academic_year_label if school else '' }}</p>
       </div>
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3 shrink-0 whitespace-nowrap">
         {% if whatsapp_live %}
           <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
             <span class="vs-live-dot"></span> WhatsApp Live
@@ -222,5 +223,6 @@
   }
 })();
 </script>
+{{ render_form_ux_script() }}
 </body>
 </html>

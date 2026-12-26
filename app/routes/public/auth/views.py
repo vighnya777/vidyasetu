@@ -91,18 +91,21 @@ def login():
     mode = request.values.get("mode", "password")
     step = "request"
     phone = request.values.get("phone", "").strip()
+    identifier = (request.values.get("identifier") or request.values.get("email") or "").strip()
     otp_preview = None
 
     if request.method == "POST":
         action = request.form.get("action", "password_login")
         if action == "password_login":
-            identifier = request.form.get("identifier") or request.form.get("email", "")
-            identifier = identifier.strip()
+            identifier = (request.form.get("identifier") or request.form.get("email") or "").strip()
             password = request.form.get("password", "")
+            if not identifier or not password:
+                flash("Please enter both your Username/Email/Roll Number and password.", "danger")
+                return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 400
             rk = f"unified:{request.remote_addr}:{identifier.lower()}"
             if _is_rate_limited(rk):
                 flash("Too many failed attempts. Please wait 15 minutes before trying again.", "danger")
-                return render_template("auth/login.html", mode="password", step=step, phone=phone, otp_preview=otp_preview), 429
+                return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             user = _resolve_user_by_identifier(identifier)
             if user and user.check_password(password):
                 if not getattr(user, "email_verified", True):
@@ -207,7 +210,7 @@ def login():
                     return _post_login_redirect(target_user)
                 flash("Account not linked.", "danger")
 
-    return render_template("auth/login.html", mode=mode, step=step, phone=phone, otp_preview=otp_preview)
+    return render_template("auth/login.html", mode=mode, step=step, phone=phone, identifier=identifier, otp_preview=otp_preview)
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
@@ -244,21 +247,36 @@ def register():
         if not errors:
             sid = g.school.id if getattr(g, "school", None) else 1
             student_role = Role.query.filter_by(school_id=sid, slug="student").first() or Role.query.filter_by(slug="student").first()
-            u = User(
-                school_id=sid,
-                role_id=student_role.id,
-                full_name=username,
-                username=username.lower(),
-                email=email,
-                phone="",
-                email_verified=False,
-            )
-            u.set_password(password)
-            db.session.add(u)
-            db.session.commit()
-            log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email})", school_id=sid)
-            otp, err = request_email_otp(sid, u.email, purpose="email_verify", recipient_name=u.full_name)
+            if not student_role:
+                flash("Student role is not configured yet. Please contact the school administrator.", "danger")
+                return render_template("auth/register.html", errors=errors, form_data=form_data), 500
+            try:
+                u = User(
+                    school_id=sid,
+                    role_id=student_role.id,
+                    full_name=username,
+                    username=username.lower(),
+                    email=email,
+                    phone="",
+                    email_verified=False,
+                )
+                u.set_password(password)
+                db.session.add(u)
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                errors["email"] = "Could not create account right now. This username or email may already exist."
+                return render_template("auth/register.html", errors=errors, form_data=form_data), 400
+            try:
+                log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email})", school_id=sid)
+            except Exception:
+                db.session.rollback()
             session["pending_verify_email"] = u.email
+            try:
+                otp, err = request_email_otp(sid, u.email, purpose="email_verify", recipient_name=u.full_name)
+            except Exception:
+                db.session.rollback()
+                err = "Account created, but we couldn't send the verification OTP right now. Please click Resend OTP below."
             if err:
                 flash(err, "warning")
             else:

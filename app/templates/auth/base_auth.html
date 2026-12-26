@@ -1,3 +1,4 @@
+{% from 'macros/form_ux.html' import render_form_ux_script %}
 {% from 'macros/flash_toasts.html' import render_flash_toasts %}
 {% from 'macros/logo.html' import vidyasetu_logo %}
 {% from 'macros/icons.html' import ui_icon %}
@@ -219,5 +220,6 @@
   }
 })();
 </script>
+{{ render_form_ux_script() }}
 </body>
 </html>

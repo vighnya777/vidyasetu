@@ -1,3 +1,4 @@
+{% from 'macros/form_ux.html' import render_form_ux_script %}
 {% from 'macros/flash_toasts.html' import render_flash_toasts %}
 {% from 'macros/logo.html' import vidyasetu_logo %}
 {% from 'macros/icons.html' import ui_icon %}
@@ -290,7 +291,7 @@
           var p = Math.min(1, (now - start) / dur);
           var eased = 1 - Math.pow(1 - p, 3);
           var val = target * eased;
-          el.textContent = (decimals ? val.toFixed(decimals) : Math.round(val).toLocaleString()) + suffix;
+          var dispNum = decimals ? val.toFixed(decimals) : Math.round(val).toLocaleString(); var sfx = (suffix === ' Wings' && Math.round(val) === 1) ? ' Wing' : suffix; el.textContent = dispNum + sfx;
           if (p < 1) requestAnimationFrame(tick);
         }
         requestAnimationFrame(tick);
@@ -301,5 +302,6 @@
   }
 })();
 </script>
+{{ render_form_ux_script() }}
 </body>
 </html>

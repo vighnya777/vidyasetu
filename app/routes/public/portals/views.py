@@ -46,6 +46,7 @@ def _allowed_file(filename):
 
 
 @portals_bp.route("/parent", methods=["GET", "POST"])
+@portals_bp.route("/parent/", methods=["GET", "POST"])
 @login_required
 def parent_dashboard():
     if current_user.role_slug not in ("parent", "super_admin"):
@@ -168,6 +169,7 @@ def download_parent_certificate(req_id):
 
 
 @portals_bp.route("/student", methods=["GET", "POST"])
+@portals_bp.route("/student/", methods=["GET", "POST"])
 @login_required
 def student_dashboard():
     if current_user.role_slug not in ("student", "super_admin"):
@@ -515,6 +517,7 @@ def quiz_result(quiz_id):
 
 
 @portals_bp.route("/teacher")
+@portals_bp.route("/teacher/")
 @login_required
 def teacher_dashboard():
     if current_user.role_slug not in ("teacher", "school_admin", "vice_principal", "super_admin"):

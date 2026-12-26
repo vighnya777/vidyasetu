@@ -1,7 +1,7 @@
 {% macro render_flash_toasts() %}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% if messages %}
-    <div id="vs-flash-stack" aria-live="polite" style="position:fixed;top:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:12px;max-width:420px;width:calc(100vw - 36px);pointer-events:none;">
+    <div id="vs-flash-stack" aria-live="polite" style="position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column-reverse;gap:10px;max-width:410px;width:calc(100vw - 36px);pointer-events:none;">
       {% for category, msg in messages %}
         {% if category == 'success' %}
           {% set border_col = '#059669' %}
@@ -28,7 +28,7 @@
           {% set badge_bg = '#ECFDF5' %}
           {% set label = 'Update' %}
         {% endif %}
-        <div class="vs-flash-toast" role="alert" style="pointer-events:auto;position:relative;overflow:hidden;background:{{ bg_col }};color:{{ text_col }};border:1px solid {{ border_col }}33;border-left:4px solid {{ border_col }};border-radius:14px;padding:13px 14px 16px;box-shadow:0 16px 36px rgba(13,59,38,0.16);display:flex;align-items:flex-start;gap:11px;font-family:Inter,system-ui,sans-serif;animation:vsToastIn 0.42s cubic-bezier(0.22,1,0.36,1) both;">
+        <div class="vs-flash-toast" role="alert" style="pointer-events:auto;position:relative;overflow:hidden;background:{{ bg_col }};color:{{ text_col }};border:1px solid {{ border_col }}33;border-left:4px solid {{ border_col }};border-radius:14px;padding:13px 14px 16px;box-shadow:0 16px 36px rgba(13,59,38,0.16);display:flex;align-items:flex-start;gap:11px;font-family:Inter,system-ui,sans-serif;animation:vsToastIn 0.36s cubic-bezier(0.22,1,0.36,1) both;">
           <div style="width:28px;height:28px;border-radius:9px;background:{{ badge_bg }};color:{{ border_col }};display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;">
             {% if category == 'success' %}
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>

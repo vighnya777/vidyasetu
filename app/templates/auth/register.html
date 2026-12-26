@@ -7,7 +7,7 @@
   <p class="text-xs text-gray-500 mt-1">Set up your VidyaSetu login in seconds</p>
 </div>
 
-<form method="POST" id="registerForm" class="space-y-4 text-sm" novalidate>
+<form method="POST" id="registerForm" class="space-y-4 text-sm" novalidate data-no-loading>
   <input type="hidden" name="csrf_token" id="csrfToken" value="{{ csrf_token() }}">
 
   <div>
@@ -55,7 +55,7 @@
   </div>
 
   <div class="pt-1">
-    <button type="submit" id="registerBtn" class="w-full vs-btn-primary py-3 text-sm">Create Account →</button>
+    <button type="submit" id="registerBtn" data-loading-text="Creating account..." class="w-full vs-btn-primary py-3 text-sm">Create Account →</button>
   </div>
 </form>
 
@@ -79,6 +79,7 @@ function togglePwd(id, btn) {
 }
 
 (function () {
+  const form = document.getElementById('registerForm');
   const csrf = document.getElementById('csrfToken').value;
   const uInput = document.getElementById('regUsername');
   const eInput = document.getElementById('regEmail');
@@ -86,10 +87,14 @@ function togglePwd(id, btn) {
   const cInput = document.getElementById('regConfirm');
   const uMsg = document.getElementById('usernameFeedback');
   const eMsg = document.getElementById('emailFeedback');
+  const pMsg = document.getElementById('passwordFeedback');
   const cMsg = document.getElementById('confirmFeedback');
   const ruleLen = document.getElementById('ruleLen');
   const ruleMix = document.getElementById('ruleMix');
   const btn = document.getElementById('registerBtn');
+
+  const USERNAME_RE = /^[a-zA-Z0-9_]{3,30}$/;
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
   let state = { usernameOk: true, emailOk: true, passOk: true, confirmOk: true };
   let timers = {};
@@ -109,8 +114,50 @@ function togglePwd(id, btn) {
   }
 
   function syncBtn() {
+    if (btn.dataset.vsLoading === '1') return;
     btn.disabled = !(state.usernameOk && state.emailOk && state.passOk && state.confirmOk);
     btn.style.opacity = btn.disabled ? '0.6' : '1';
+  }
+
+  async function verifyRemoteField(field, value) {
+    const el = field === 'username' ? uInput : eInput;
+    const msgEl = field === 'username' ? uMsg : eMsg;
+    const trimmed = (value || '').trim();
+    if (!trimmed) {
+      setFieldFeedback(el, msgEl, 'invalid', field === 'username' ? 'Username is required.' : 'Email address is required.');
+      state[field === 'username' ? 'usernameOk' : 'emailOk'] = false;
+      syncBtn();
+      return false;
+    }
+    if (field === 'username' && !USERNAME_RE.test(trimmed)) {
+      setFieldFeedback(el, msgEl, 'invalid', '3–30 characters: letters, numbers, or underscores only.');
+      state.usernameOk = false;
+      syncBtn();
+      return false;
+    }
+    if (field === 'email' && !EMAIL_RE.test(trimmed)) {
+      setFieldFeedback(el, msgEl, 'invalid', 'Please enter a valid email address.');
+      state.emailOk = false;
+      syncBtn();
+      return false;
+    }
+    try {
+      const res = await fetch('{{ url_for("auth.check_availability") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({ [field]: trimmed })
+      });
+      const data = await res.json();
+      const st = data[field + '_status'];
+      const tx = data[field + '_message'];
+      setFieldFeedback(el, msgEl, st, tx);
+      const ok = (st === 'available');
+      state[field === 'username' ? 'usernameOk' : 'emailOk'] = ok;
+      syncBtn();
+      return ok;
+    } catch (e) {
+      return true;
+    }
   }
 
   function checkRemote(field, value) {
@@ -123,49 +170,79 @@ function togglePwd(id, btn) {
       syncBtn();
       return;
     }
-    timers[field] = setTimeout(async () => {
-      try {
-        const res = await fetch('{{ url_for("auth.check_availability") }}', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-          body: JSON.stringify({ [field]: value.trim() })
-        });
-        const data = await res.json();
-        const st = data[field + '_status'];
-        const tx = data[field + '_message'];
-        setFieldFeedback(el, msgEl, st, tx);
-        state[field === 'username' ? 'usernameOk' : 'emailOk'] = (st === 'available');
-        syncBtn();
-      } catch (e) {}
-    }, 220);
+    timers[field] = setTimeout(() => verifyRemoteField(field, value), 220);
   }
 
-  function checkPasswords() {
+  function checkPasswords(strict) {
     const p = pInput.value;
     const c = cInput.value;
     const okLen = p.length >= 6;
     const okMix = /[a-zA-Z]/.test(p) && /[0-9]/.test(p);
     setRule(ruleLen, okLen);
     setRule(ruleMix, okMix);
-    state.passOk = !p || okLen;
 
-    if (c && c !== p) {
+    if (strict && !p) {
+      setFieldFeedback(pInput, pMsg, 'invalid', 'Password is required.');
+      state.passOk = false;
+    } else if (p && !okLen) {
+      setFieldFeedback(pInput, pMsg, 'invalid', 'Password must be at least 6 characters.');
+      state.passOk = false;
+    } else {
+      setFieldFeedback(pInput, pMsg, p ? 'available' : 'empty', '');
+      state.passOk = !strict || okLen;
+    }
+
+    if (strict && !c) {
+      setFieldFeedback(cInput, cMsg, 'invalid', 'Please confirm your password.');
+      state.confirmOk = false;
+    } else if (c && c !== p) {
       setFieldFeedback(cInput, cMsg, 'invalid', 'Passwords do not match.');
       state.confirmOk = false;
-    } else if (c && c === p) {
+    } else if (c && c === p && okLen) {
       setFieldFeedback(cInput, cMsg, 'available', 'Passwords match.');
       state.confirmOk = true;
     } else {
       setFieldFeedback(cInput, cMsg, 'empty', '');
-      state.confirmOk = true;
+      state.confirmOk = !strict;
     }
     syncBtn();
+    return state.passOk && state.confirmOk;
   }
 
   uInput.addEventListener('input', () => checkRemote('username', uInput.value));
   eInput.addEventListener('input', () => checkRemote('email', eInput.value));
-  pInput.addEventListener('input', checkPasswords);
-  cInput.addEventListener('input', checkPasswords);
+  pInput.addEventListener('input', () => checkPasswords(false));
+  cInput.addEventListener('input', () => checkPasswords(false));
+
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    if (form.dataset.vsSubmitting === '1') return;
+
+    const passValid = checkPasswords(true);
+    if (window.vsSetButtonLoading) window.vsSetButtonLoading(btn, 'Validating...');
+
+    const [uOk, eOk] = await Promise.all([
+      verifyRemoteField('username', uInput.value),
+      verifyRemoteField('email', eInput.value),
+    ]);
+
+    if (!uOk || !eOk || !passValid) {
+      if (window.vsResetFormButtons) window.vsResetFormButtons();
+      syncBtn();
+      const firstBad = !uOk ? uInput : (!eOk ? eInput : (!state.passOk ? pInput : cInput));
+      if (firstBad) firstBad.focus();
+      return;
+    }
+
+    form.dataset.vsSubmitting = '1';
+    if (btn.dataset.vsLoading === '1') {
+      const sp = btn.querySelector('.vs-btn-loading-inner span:last-child');
+      if (sp) sp.textContent = 'Creating account...';
+    } else if (window.vsSetButtonLoading) {
+      window.vsSetButtonLoading(btn, 'Creating account...');
+    }
+    form.submit();
+  });
 })();
 </script>
 {% endblock %}
