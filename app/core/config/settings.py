@@ -18,6 +18,11 @@ class Config:
         else _raw_db_url
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = (
+        {"pool_pre_ping": True, "pool_recycle": 280, "pool_size": 5, "max_overflow": 10}
+        if SQLALCHEMY_DATABASE_URI.startswith("postgresql://")
+        else {}
+    )
 
     UPLOAD_FOLDER = os.path.join(ROOT_DIR, "uploads")
     MAX_CONTENT_LENGTH = 5 * 1024 * 1024
