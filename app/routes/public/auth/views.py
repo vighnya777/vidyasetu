@@ -1,5 +1,4 @@
 import re
-from collections import defaultdict
 from datetime import datetime, timedelta
 from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
@@ -9,6 +8,16 @@ from app.core.runtime.extensions import db
 from app.models import Parent, Role, Student, User
 from app.services.system.audit_service import log_audit
 from app.services.messaging.channels import normalize_indian_mobile
+from app.services.security.rate_limit_service import (
+    check_login_lockout,
+    clear_login_failures,
+    clear_rate_hits,
+    format_wait_time,
+    get_client_ip,
+    is_rate_limited,
+    record_login_failure,
+    record_rate_hit,
+)
 from app.services.messaging.otp_service import (
     _mask_contact,
     request_email_otp,
@@ -20,24 +29,21 @@ from app.services.messaging.otp_service import (
 )
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
-_FAILED_LOGINS = defaultdict(list)
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{3,30}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _is_rate_limited(key, limit=5, window_minutes=15):
-    cutoff = datetime.utcnow() - timedelta(minutes=window_minutes)
-    attempts = [t for t in _FAILED_LOGINS[key] if t > cutoff]
-    _FAILED_LOGINS[key] = attempts
-    return len(attempts) >= limit
+    limited, _ = is_rate_limited("auth_gen", key, limit=limit, window_minutes=window_minutes)
+    return limited
 
 
 def _record_failure(key):
-    _FAILED_LOGINS[key].append(datetime.utcnow())
+    record_rate_hit("auth_gen", key, ip=get_client_ip(), commit=True)
 
 
 def _clear_failures(key):
-    _FAILED_LOGINS.pop(key, None)
+    clear_rate_hits("auth_gen", key, commit=True)
 
 
 def _safe_next_url():
@@ -67,12 +73,21 @@ def _resolve_user_by_identifier(identifier: str):
     ident = (identifier or "").strip()
     if not ident:
         return None
-    if "@" in ident:
-        return User.query.filter_by(email=ident.lower(), is_active=True).first()
-    u = User.query.filter(func.lower(User.username) == ident.lower(), User.is_active.is_(True)).first()
+    ident_low = ident.lower()
+    if "@" in ident_low:
+        return (
+            User.query.filter_by(email=ident_low, is_active=True).first()
+            or User.query.filter(func.lower(User.email) == ident_low, User.is_active.is_(True)).first()
+        )
+    # Fast indexed exact lowercase username lookup first
+    u = User.query.filter_by(username=ident_low, is_active=True).first()
     if u:
         return u
-    if g.school:
+    if ident != ident_low:
+        u = User.query.filter(func.lower(User.username) == ident_low, User.is_active.is_(True)).first()
+        if u:
+            return u
+    if getattr(g, "school", None):
         student = Student.query.filter_by(school_id=g.school.id, roll_number=ident).first()
         if student and student.user and student.user.is_active:
             return student.user
@@ -81,7 +96,12 @@ def _resolve_user_by_identifier(identifier: str):
         u = User.query.filter_by(phone=norm, is_active=True).first()
         if u:
             return u
-    return User.query.filter_by(email=ident.lower(), is_active=True).first()
+        # Also match 10-digit stored phone
+        digits10 = norm[-10:]
+        u = User.query.filter_by(phone=digits10, is_active=True).first()
+        if u:
+            return u
+    return User.query.filter_by(email=ident_low, is_active=True).first()
 
 
 def _check_user_ban_message(user):
@@ -120,11 +140,12 @@ def login():
             if not identifier or not password:
                 flash("Please enter both your Username/Email/Roll Number and password.", "danger")
                 return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 400
-            rk = f"unified:{request.remote_addr}:{identifier.lower()}"
-            if _is_rate_limited(rk, limit=5, window_minutes=15):
-                flash("Too many failed attempts. Please wait 15 minutes before trying again.", "danger")
-                return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 429
+            client_ip = get_client_ip()
             user = _resolve_user_by_identifier(identifier)
+            locked, rem_secs, lock_msg = check_login_lockout(identifier, user, ip=client_ip)
+            if locked:
+                flash(lock_msg, "danger")
+                return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             if user and user.check_password(password):
                 ban_msg = _check_user_ban_message(user)
                 if ban_msg:
@@ -139,22 +160,33 @@ def login():
                     else:
                         flash(f"You are not verified yet. Please verify your email ({user.email}) with the 6-digit OTP sent to your inbox before logging in.", "warning")
                     return redirect(url_for("auth.verify_email"))
-                _clear_failures(rk)
+                clear_login_failures(user, identifier=identifier, ip=client_ip, commit=False)
                 session.clear()
                 session["privileged_verified"] = False
                 login_user(user)
                 session["sv"] = int(getattr(user, "session_version", 1) or 1)
                 user.last_login_at = datetime.utcnow()
+                log_audit("LOGIN", "User", user.id, f"{user.email} signed in via unified login", school_id=user.school_id, commit=False)
                 db.session.commit()
-                log_audit("LOGIN", "User", user.id, f"{user.email} signed in via unified login", school_id=user.school_id)
                 if user.role_slug in ADMIN_ROLES:
                     flash(f"Signed in as {user.full_name}. Click '{user.role.name} Panel' in the top bar and verify OTP to unlock your dashboard.", "info")
                 return _post_login_redirect(user)
-            _record_failure(rk)
+            now_locked, rem_secs, lock_msg = record_login_failure(identifier, user, ip=client_ip)
+            if now_locked:
+                flash(lock_msg, "danger")
+                return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             flash("Invalid Username, Email, Roll Number, or password.", "danger")
         elif action == "send_otp":
             mode = "otp"
             sid = g.school.id if getattr(g, "school", None) else 1
+            client_ip = get_client_ip()
+            lim_ip, rem_ip = is_rate_limited("otp_send_ip", f"login:{client_ip}", limit=8, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("otp_send_acct", f"login:{phone.lower()}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                flash(f"Too many OTP requests. Please wait {format_wait_time(max(rem_ip, rem_ac))} before trying again.", "danger")
+                return render_template("auth/login.html", mode="otp", step="request", phone=phone, identifier=identifier, otp_preview=otp_preview), 429
+            record_rate_hit("otp_send_ip", f"login:{client_ip}", ip=client_ip, commit=False)
+            record_rate_hit("otp_send_acct", f"login:{phone.lower()}", ip=client_ip, commit=True)
             norm = normalize_indian_mobile(phone)
             target_user = None
             send_target = ""
@@ -208,15 +240,17 @@ def login():
         elif action == "verify_otp":
             mode = "otp"
             sid = g.school.id if getattr(g, "school", None) else 1
-            vrk = f"otpverify:{request.remote_addr}:{phone.lower()}"
-            if _is_rate_limited(vrk, limit=6, window_minutes=15):
-                flash("Too many OTP verification attempts. Please wait 15 minutes.", "danger")
+            client_ip = get_client_ip()
+            lim_ip, rem_ip = is_rate_limited("otp_verify_ip", f"login:{client_ip}", limit=10, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("otp_verify_acct", f"login:{phone.lower()}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                flash(f"Too many OTP verification attempts. Please wait {format_wait_time(max(rem_ip, rem_ac))}.", "danger")
                 return render_template("auth/login.html", mode="otp", step="verify", phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_otp(phone, "parent_login", code)
             if not ok:
-                _record_failure(vrk)
-            if not ok:
+                record_rate_hit("otp_verify_ip", f"login:{client_ip}", ip=client_ip, commit=False)
+                record_rate_hit("otp_verify_acct", f"login:{phone.lower()}", ip=client_ip, commit=True)
                 flash(msg, "danger")
                 step = "verify"
             else:
@@ -333,7 +367,15 @@ def verify_email():
 
     if request.method == "POST":
         action = request.form.get("action", "verify_email_otp")
+        client_ip = get_client_ip()
         if action == "resend_email_otp":
+            lim_ip, rem_ip = is_rate_limited("otp_send_ip", f"vemail:{client_ip}", limit=8, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("otp_send_acct", f"vemail:{email}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                flash(f"Too many OTP requests. Please wait {format_wait_time(max(rem_ip, rem_ac))}.", "danger")
+                return render_template("auth/verify_email.html", email=email), 429
+            record_rate_hit("otp_send_ip", f"vemail:{client_ip}", ip=client_ip, commit=False)
+            record_rate_hit("otp_send_acct", f"vemail:{email}", ip=client_ip, commit=True)
             if not email:
                 flash("Please enter your registered email address to resend the verification OTP.", "warning")
                 return render_template("auth/verify_email.html", email="")
@@ -351,9 +393,16 @@ def verify_email():
                     session["pending_verify_email"] = user.email
                     flash(f"A new 6-digit verification OTP has been sent to {user.email}.", "info")
         else:
+            lim_ip, rem_ip = is_rate_limited("otp_verify_ip", f"vemail:{client_ip}", limit=10, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("otp_verify_acct", f"vemail:{email}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                flash(f"Too many OTP verification attempts. Please wait {format_wait_time(max(rem_ip, rem_ac))}.", "danger")
+                return render_template("auth/verify_email.html", email=email), 429
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_email_otp(email, "email_verify", code)
             if not ok:
+                record_rate_hit("otp_verify_ip", f"vemail:{client_ip}", ip=client_ip, commit=False)
+                record_rate_hit("otp_verify_acct", f"vemail:{email}", ip=client_ip, commit=True)
                 flash(msg, "danger")
             else:
                 user = User.query.filter(func.lower(User.email) == email).first()
@@ -371,10 +420,11 @@ def verify_email():
 
 @auth_bp.route("/check-availability", methods=["POST"])
 def check_availability():
-    rk = f"chkavail:{request.remote_addr}"
-    if _is_rate_limited(rk, limit=20, window_minutes=15):
-        return jsonify({"error": "Too many requests. Please wait a moment."}), 429
-    _record_failure(rk)
+    client_ip = get_client_ip()
+    lim, rem = is_rate_limited("chkavail", f"ip:{client_ip}", limit=20, window_minutes=15)
+    if lim:
+        return jsonify({"error": f"Too many requests. Please wait {format_wait_time(rem)}."}), 429
+    record_rate_hit("chkavail", f"ip:{client_ip}", ip=client_ip, commit=True)
     data = request.get_json(silent=True) or request.form
     username = (data.get("username") or "").strip()
     email = (data.get("email") or "").strip().lower()
@@ -432,8 +482,15 @@ def elevate():
             else:
                 flash(f"New security OTP sent to {masked_contact}.", "info")
         else:
+            client_ip = get_client_ip()
+            lim_ac, rem_ac = is_rate_limited("otp_verify_acct", f"elevate:{current_user.id}", limit=5, window_minutes=15)
+            if lim_ac:
+                flash(f"Too many OTP verification attempts. Please wait {format_wait_time(rem_ac)}.", "danger")
+                return render_template("auth/elevate.html", masked_contact=f"{current_user.phone or ''} / {current_user.email}", otp_preview=otp_preview), 429
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_privilege_otp(current_user, code)
+            if not ok:
+                record_rate_hit("otp_verify_acct", f"elevate:{current_user.id}", ip=client_ip, commit=True)
             if ok:
                 session["privileged_verified"] = True
                 session["privileged_at"] = datetime.utcnow().isoformat()
@@ -533,10 +590,15 @@ def forgot_password():
                 field_error = "Please enter your registered email, username, roll number, or mobile number."
                 return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 400
 
-            rk = f"pwreset:{request.remote_addr}:{identifier.lower()}"
-            if _is_rate_limited(rk, limit=6, window_minutes=15):
-                field_error = "Too many password reset attempts. Please wait 15 minutes before trying again."
+            client_ip = get_client_ip()
+            lim_ip, rem_ip = is_rate_limited("fp_req_ip", f"ip:{client_ip}", limit=8, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("fp_req_acct", f"id:{identifier.lower()}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                field_error = f"Too many password reset attempts. Please wait {format_wait_time(max(rem_ip, rem_ac))} before trying again."
                 return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 429
+            record_rate_hit("fp_req_ip", f"ip:{client_ip}", ip=client_ip, commit=False)
+            record_rate_hit("fp_req_acct", f"id:{identifier.lower()}", ip=client_ip, commit=True)
+            rk = f"pwreset:{client_ip}:{identifier.lower()}"
 
             user = _resolve_user_by_identifier(identifier)
             if not user:
@@ -609,9 +671,12 @@ def forgot_password():
             return redirect(url_for("auth.forgot_password"))
 
         elif action == "verify_otp":
-            vrk = f"fpverify:{request.remote_addr}:{target}"
-            if _is_rate_limited(vrk, limit=6, window_minutes=15):
-                field_error = "Too many OTP verification attempts. Please wait 15 minutes."
+            client_ip = get_client_ip()
+            vrk = f"fpverify:{client_ip}:{target}"
+            lim_ip, rem_ip = is_rate_limited("otp_verify_ip", f"fp:{client_ip}", limit=10, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("otp_verify_acct", f"fp:{target}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                field_error = f"Too many OTP verification attempts. Please wait {format_wait_time(max(rem_ip, rem_ac))}."
                 return render_template("auth/forgot_password.html", step="verify", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 429
             if uid == -1:
                 _record_failure(vrk)
@@ -630,6 +695,8 @@ def forgot_password():
 
             ok, msg = verify_otp(target, "password_reset", code, fallback_email=user.email or "")
             if not ok:
+                record_rate_hit("otp_verify_ip", f"fp:{client_ip}", ip=client_ip, commit=False)
+                record_rate_hit("otp_verify_acct", f"fp:{target}", ip=client_ip, commit=True)
                 field_error = msg
                 return render_template("auth/forgot_password.html", step="verify", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 400
 
@@ -653,11 +720,11 @@ def forgot_password():
                 return render_template("auth/forgot_password.html", step="reset", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 400
 
             user.set_password(new_password)
-            db.session.commit()
-            _clear_failures(f"unified:{request.remote_addr}:{(user.email or '').lower()}")
+            clear_login_failures(user, identifier=user.email or "", ip=get_client_ip(), commit=False)
             if user.username:
-                _clear_failures(f"unified:{request.remote_addr}:{user.username.lower()}")
-            log_audit("PASSWORD_RESET", "User", user.id, f"{user.email} reset password via OTP", school_id=user.school_id)
+                clear_login_failures(user, identifier=user.username, ip=get_client_ip(), commit=False)
+            log_audit("PASSWORD_RESET", "User", user.id, f"{user.email} reset password via OTP", school_id=user.school_id, commit=False)
+            db.session.commit()
             login_hint = user.email or user.username or ""
             _clear_pw_reset_session()
             flash("Password updated successfully! Sign in with your new password.", "success")

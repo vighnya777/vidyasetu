@@ -117,7 +117,7 @@
               <div class="flex items-center gap-2.5">
                 <a href="{{ url_for('users.detail', user_id=u.id) }}" class="shrink-0">
                   {% if u.photo_url %}
-                    <img src="{{ u.photo_url }}" alt="{{ u.full_name }}" class="vs-avatar-list" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;">
+                    <img src="{{ u.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-list" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-list" style="display:none;width:38px;height:38px;border-radius:9999px;">{{ u.initials }}</span>
                   {% else %}
                     <span class="vs-avatar-list" style="width:38px;height:38px;border-radius:9999px;">{{ u.initials }}</span>
                   {% endif %}
@@ -170,12 +170,27 @@
                   {{ ui_icon('check_circle', 11) }} Active
                 </span>
               {% endif %}
+              {% if u.is_currently_locked() %}
+                <div class="mt-1">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[10px] font-bold whitespace-nowrap">
+                    {{ ui_icon('lock', 10) }} Login Locked · {{ u.lock_remaining_label }}
+                  </span>
+                </div>
+              {% endif %}
             </td>
             <td class="py-3 pr-3 whitespace-nowrap text-[11px] text-gray-500">
               {{ u.last_login_at.strftime('%d %b, %I:%M %p') if u.last_login_at else 'Never' }}
             </td>
             <td class="py-3 text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1.5">
+                {% if u.is_currently_locked() %}
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="unlock_account">
+                    <input type="hidden" name="user_id" value="{{ u.id }}">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-bold hover:bg-amber-600">Unlock</button>
+                  </form>
+                {% endif %}
                 <a href="{{ url_for('users.detail', user_id=u.id) }}" class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">View Details</a>
                 {% if u.id != current_user.id and (u.role_slug != 'super_admin' or current_user.role_slug == 'super_admin') %}
                   <button type="button"

@@ -392,12 +392,15 @@ def pay_fees():
     if request.method == "POST":
         action = request.form.get("action")
         if action == "send_otp":
-            from app.routes.public.auth.views import _is_rate_limited, _record_failure
-            prk = f"payfees:{request.remote_addr}"
-            if _is_rate_limited(prk, limit=6, window_minutes=15):
-                flash("Too many fee lookup requests. Please wait 15 minutes before trying again.", "danger")
+            from app.services.security.rate_limit_service import format_wait_time, get_client_ip, is_rate_limited, record_rate_hit
+            client_ip = get_client_ip()
+            lim_ip, rem_ip = is_rate_limited("payfees_send_ip", f"ip:{client_ip}", limit=8, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("payfees_send_acct", f"{roll_no.lower()}:{email}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                flash(f"Too many fee lookup requests. Please wait {format_wait_time(max(rem_ip, rem_ac))} before trying again.", "danger")
                 return render_template("public/fee_pay.html", step=step, roll_no=roll_no, email=email, student=student, invoices=invoices), 429
-            _record_failure(prk)
+            record_rate_hit("payfees_send_ip", f"ip:{client_ip}", ip=client_ip, commit=False)
+            record_rate_hit("payfees_send_acct", f"{roll_no.lower()}:{email}", ip=client_ip, commit=True)
             if not roll_no or not email or "@" not in email:
                 flash("Please enter both your Roll Number and a valid email address.", "danger")
             else:
@@ -433,9 +436,18 @@ def pay_fees():
                     step = "verify"
                     flash("If the Roll Number and email match our records, a 6-digit verification OTP has been sent.", "info")
         elif action == "verify_otp":
+            from app.services.security.rate_limit_service import format_wait_time, get_client_ip, is_rate_limited, record_rate_hit
+            client_ip = get_client_ip()
+            lim_ip, rem_ip = is_rate_limited("payfees_ver_ip", f"ip:{client_ip}", limit=10, window_minutes=15)
+            lim_ac, rem_ac = is_rate_limited("payfees_ver_acct", f"{roll_no.lower()}:{email}", limit=5, window_minutes=15)
+            if lim_ip or lim_ac:
+                flash(f"Too many OTP verification attempts. Please wait {format_wait_time(max(rem_ip, rem_ac))}.", "danger")
+                return render_template("public/fee_pay.html", step="verify", roll_no=roll_no, email=email, student=student, invoices=invoices), 429
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_email_otp(email, "fee_payment", code)
             if not ok:
+                record_rate_hit("payfees_ver_ip", f"ip:{client_ip}", ip=client_ip, commit=False)
+                record_rate_hit("payfees_ver_acct", f"{roll_no.lower()}:{email}", ip=client_ip, commit=True)
                 flash(msg, "danger")
                 step = "verify"
             else:

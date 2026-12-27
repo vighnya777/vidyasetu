@@ -30,6 +30,7 @@ from app.services.identity.profile_service import (
     validate_contact_form,
     validate_personal_form,
 )
+from app.services.security.rate_limit_service import unlock_user_account
 from app.services.system.audit_service import log_audit
 
 users_bp = Blueprint("users", __name__, url_prefix="/admin/users")
@@ -324,6 +325,13 @@ def index():
                 log_audit("USER_UNBANNED", "User", target.id, f"Unbanned {target.email}", school_id=sid)
                 flash(f"{target.full_name} has been unbanned and can sign in again.", "success")
 
+        elif action == "unlock_account":
+            if not target:
+                flash("User not found.", "danger")
+            else:
+                unlock_user_account(target, current_user)
+                flash(f"Unlocked login lockout for {target.full_name}. They can sign in again immediately.", "success")
+
         elif action == "toggle_active":
             if not ok:
                 flash(err_msg, "danger")
@@ -487,6 +495,11 @@ def detail(user_id):
         if action == "remove_photo":
             ok, msg = remove_profile_photo(target, current_user)
             flash(msg, "success" if ok else "danger")
+            return redirect(url_for("users.detail", user_id=target.id))
+
+        if action == "unlock_account":
+            unlock_user_account(target, current_user)
+            flash(f"Unlocked login lockout for {target.full_name}. They can sign in again immediately.", "success")
             return redirect(url_for("users.detail", user_id=target.id))
 
         # Full two-way admin profile update (including locked fields)

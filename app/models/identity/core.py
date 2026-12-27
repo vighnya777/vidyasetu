@@ -96,6 +96,8 @@ class User(UserMixin, TimestampMixin, db.Model):
     ban_reason = db.Column(db.String(255), default="")
     banned_at = db.Column(db.DateTime, nullable=True)
     banned_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    failed_login_count = db.Column(db.Integer, default=0, nullable=False)
+    locked_until = db.Column(db.DateTime, nullable=True)
 
     role = db.relationship("Role", lazy="joined")
     school = db.relationship("School", lazy="joined")
@@ -124,6 +126,21 @@ class User(UserMixin, TimestampMixin, db.Model):
             return ""
         return f"/static/uploads/profiles/{fn}"
 
+
+    def is_currently_locked(self) -> bool:
+        if not self.locked_until:
+            return False
+        return self.locked_until > datetime.utcnow()
+
+    @property
+    def lock_remaining_label(self) -> str:
+        if not self.is_currently_locked():
+            return ""
+        secs = max(1, int((self.locked_until - datetime.utcnow()).total_seconds()))
+        mins, rem = divmod(secs, 60)
+        if mins > 0:
+            return f"{mins}m {rem}s left"
+        return f"{rem}s left"
 
     def is_currently_banned(self) -> bool:
         if not self.is_banned:
@@ -212,3 +229,16 @@ class ProfileAuditLog(db.Model):
 
     user = db.relationship("User", foreign_keys=[user_id])
     changed_by = db.relationship("User", foreign_keys=[changed_by_user_id])
+
+
+class AuthRateLimit(db.Model):
+    __tablename__ = "auth_rate_limits"
+    id = db.Column(db.Integer, primary_key=True)
+    scope = db.Column(db.String(40), nullable=False, index=True)
+    key = db.Column(db.String(255), nullable=False, index=True)
+    ip_address = db.Column(db.String(64), default="")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (
+        db.Index("ix_auth_rate_limits_scope_key_created", "scope", "key", "created_at"),
+    )

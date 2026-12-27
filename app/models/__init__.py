@@ -9,6 +9,7 @@ from app.models.identity.core import (
     AuditLog,
     OtpCode,
     ProfileAuditLog,
+    AuthRateLimit,
 )
 from app.models.academic.academics import (
     AcademicYear,

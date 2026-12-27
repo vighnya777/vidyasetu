@@ -59,6 +59,8 @@ def _apply_safe_migrations():
         ("users", "profile_updated_at", dt_type),
         ("users", "profile_updated_by_id", "INTEGER"),
         ("users", "session_version", "INTEGER NOT NULL DEFAULT 1"),
+        ("users", "failed_login_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("users", "locked_until", dt_type),
         ("students", "gr_number", "VARCHAR(40) DEFAULT ''"),
         ("students", "city", "VARCHAR(100) DEFAULT ''"),
         ("students", "pincode", "VARCHAR(12) DEFAULT ''"),
@@ -141,6 +143,25 @@ def _apply_safe_migrations():
             db.session.commit()
         except Exception:
             db.session.rollback()
+
+
+    # Safe performance indexes for profile, login, OTP, and rate-limit lookups
+    index_ddls = [
+        ("auth_rate_limits", "CREATE INDEX IF NOT EXISTS idx_auth_rl_scope_key_dt ON auth_rate_limits (scope, key, created_at)"),
+        ("students", "CREATE INDEX IF NOT EXISTS idx_students_user_id ON students (user_id)"),
+        ("students", "CREATE INDEX IF NOT EXISTS idx_students_school_roll ON students (school_id, roll_number)"),
+        ("parents", "CREATE INDEX IF NOT EXISTS idx_parents_user_id ON parents (user_id)"),
+        ("staff", "CREATE INDEX IF NOT EXISTS idx_staff_user_id ON staff (user_id)"),
+        ("profile_audit_log", "CREATE INDEX IF NOT EXISTS idx_profile_audit_user_dt ON profile_audit_log (user_id, created_at)"),
+        ("otp_codes", "CREATE INDEX IF NOT EXISTS idx_otp_phone_purpose_used ON otp_codes (phone, purpose, used, created_at)"),
+    ]
+    for tbl_name, idx_sql in index_ddls:
+        if tbl_name in existing_tables:
+            try:
+                db.session.execute(db.text(idx_sql))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
 
     if "events" in existing_tables:
         try:
