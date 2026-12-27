@@ -117,6 +117,7 @@
           {{ nav_item('operations.reports', 'Reports Hub', 'reports') }}
         {% endif %}
         {% if can('settings') %}
+          {{ nav_item('users.index', 'User Management', 'ptm') }}
           {{ nav_item('settings.index', 'Settings', 'settings') }}
         {% endif %}
         {% if current_user.role_slug == 'super_admin' %}
@@ -168,6 +169,7 @@
       {% if toggles.enable_finance and can('finance') %}<a href="{{ url_for('finance.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Fees</a>{% endif %}
       {% if toggles.enable_exams and can('exams') %}<a href="{{ url_for('exams.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Exams</a>{% endif %}
       {% if can('communication') %}<a href="{{ url_for('communication.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Notices</a>{% endif %}
+      {% if can('settings') %}<a href="{{ url_for('users.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Users</a>{% endif %}
       {% if can('settings') %}<a href="{{ url_for('settings.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Settings</a>{% endif %}
     </div>
 
