@@ -1,21 +1,43 @@
 {% extends 'base_portal.html' %}
 {% from 'macros/icons.html' import ui_icon %}
-{% block title %}Exam Result &amp; Live Answer Key — {{ quiz.title }}{% endblock %}
-{% block portal_subtitle %}Live Exam Result &amp; Answer Review{% endblock %}
+{% block title %}Exam Result — {{ quiz.title }}{% endblock %}
+{% block portal_subtitle %}Exam Result &amp; Submission Summary{% endblock %}
 {% block content %}
 {% set trust = attempt.trust_score if attempt.trust_score is not none else 100 %}
+{% set is_pub = quiz.results_published %}
 <div class="max-w-4xl mx-auto space-y-6">
+  {% if active_grant %}
+  <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-3">
+    <div class="text-xs text-emerald-950">
+      <div class="font-extrabold text-sm text-[#0D3B26]">Extra Attempt Granted by Administration</div>
+      <div class="mt-0.5">
+        You have been granted an extra attempt for this exam (Counting Rule: <strong>{{ 'Best Score' if active_grant.counting_rule == 'best' else 'Latest Score' }}</strong>).
+        {% if active_grant.reason %} Reason: {{ active_grant.reason }}{% endif %}
+      </div>
+    </div>
+    <a href="{{ url_for('portals.take_quiz', quiz_id=quiz.id) }}" class="vs-btn-primary px-4 py-2 text-xs font-bold whitespace-nowrap">
+      Start Extra Attempt →
+    </a>
+  </div>
+  {% endif %}
+
   <!-- Result Summary Hero Card -->
   <div class="vs-card p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 vs-fade-up">
     <div class="space-y-1.5">
       <div class="flex flex-wrap items-center gap-2">
-        {% if attempt.passed %}
-          <span class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-extrabold">
-            {{ ui_icon('check_circle', 13) }} PASSED
-          </span>
+        {% if is_pub %}
+          {% if attempt.passed %}
+            <span class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-extrabold">
+              {{ ui_icon('check_circle', 13) }} PUBLISHED · PASSED
+            </span>
+          {% else %}
+            <span class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-red-100 text-red-800 text-xs font-extrabold">
+              {{ ui_icon('x_circle', 13) }} PUBLISHED · NEEDS IMPROVEMENT
+            </span>
+          {% endif %}
         {% else %}
-          <span class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-red-100 text-red-800 text-xs font-extrabold">
-            {{ ui_icon('x_circle', 13) }} NEEDS IMPROVEMENT
+          <span class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+            {{ ui_icon('clock', 13) }} {{ attempt.status|upper }} — AWAITING PUBLICATION
           </span>
         {% endif %}
         {% if attempt.flagged_for_cheating %}
@@ -33,16 +55,23 @@
       </div>
       <h2 class="text-2xl font-extrabold text-[#0D3B26]">{{ quiz.title }}</h2>
       <p class="text-xs text-gray-600">
-        {{ student.full_name }} (Roll {{ student.roll_number }}) • {{ quiz.subject.name if quiz.subject else '' }}
+        {{ student.full_name }} (Roll {{ student.roll_number }}) • {{ quiz.subject.name if quiz.subject else '' }} • Attempt #{{ attempt.attempt_number or 1 }}
         {% if attempt.auto_submitted %} • <strong class="text-amber-800">Auto-Submitted ({{ attempt.auto_submit_reason or 'Limit reached' }})</strong>{% endif %}
       </p>
     </div>
 
     <div class="flex items-center gap-4">
+      {% if is_pub %}
       <div class="text-right">
         <div class="text-3xl font-extrabold text-[#0D3B26]">{{ '%g'|format(attempt.score) }} / {{ '%g'|format(attempt.max_score) }}</div>
         <div class="text-xs font-bold text-emerald-700">{{ attempt.percentage }}% Score (Pass: {{ '%g'|format(quiz.passing_percentage or 40) }}%)</div>
       </div>
+      {% else %}
+      <div class="text-right">
+        <div class="text-sm font-extrabold text-amber-800">Submitted</div>
+        <div class="text-xs text-gray-500">Score unlocks once published</div>
+      </div>
+      {% endif %}
       <a href="{{ url_for('portals.student_dashboard') }}" class="vs-btn-primary px-4 py-2.5 text-xs font-bold inline-flex items-center gap-1.5">
         {{ ui_icon('arrow_left', 14) }}
         <span>Student Portal</span>
@@ -51,6 +80,7 @@
   </div>
 
   <!-- Stats Strip -->
+  {% if is_pub %}
   <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
     <div class="vs-card p-4">
       <div class="text-gray-500 font-semibold">Correct Answers</div>
@@ -71,12 +101,21 @@
       </div>
     </div>
   </div>
+  {% else %}
+  <div class="vs-card p-6 text-center space-y-2">
+    <div class="text-base font-extrabold text-[#0D3B26]">Your Exam Has Been Recorded Safely</div>
+    <p class="text-xs text-gray-600 max-w-lg mx-auto">
+      Submitted on <strong>{{ attempt.submitted_at.strftime('%d %b %Y, %I:%M %p') if attempt.submitted_at else 'just now' }}</strong>.
+      Your score, percentage, and (if enabled) answer key will automatically appear here, in your Results &amp; Reports tab, and on the Results page as soon as your teacher or administrator publishes the results.
+    </p>
+  </div>
+  {% endif %}
 
-  <!-- Live Answer Key & Question-by-Question Review -->
-  {% if quiz.show_answers_after_submit %}
+  <!-- Live Answer Key & Question-by-Question Review (ONLY when published AND enabled by admin) -->
+  {% if show_key %}
   <div class="space-y-4">
     <div class="flex items-center justify-between">
-      <h3 class="text-lg font-extrabold text-[#0D3B26]">Live Answer Key &amp; Detailed Review</h3>
+      <h3 class="text-lg font-extrabold text-[#0D3B26]">Published Answer Key &amp; Detailed Review</h3>
       <span class="text-xs text-gray-500">Correct answers set by your teacher are highlighted in green</span>
     </div>
 
@@ -126,9 +165,9 @@
       </div>
     {% endfor %}
   </div>
-  {% else %}
+  {% elif is_pub %}
     <div class="vs-card p-6 text-center text-xs text-gray-600">
-      Answer key review is hidden by the teacher for this exam. Your score has been recorded.
+      Answer key review is disabled by the teacher for this exam. Your published score is shown above.
     </div>
   {% endif %}
 </div>

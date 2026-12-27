@@ -12,7 +12,7 @@
       </span>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26] tracking-tight">Your Exam Results Appear Automatically in Your Login</h1>
       <p class="text-sm text-gray-600 mt-3 leading-relaxed">
-        No Roll Number or Mobile Number lookup is needed. As soon as {{ school.name }} publishes exam results from the Admin Panel, your marksheet and official Report Card PDF unlock automatically inside your Student or Parent account.
+        No Roll Number or Mobile Number lookup is needed. As soon as {{ school.name }} publishes exam results from the Admin Panel, your marksheet, online MCQ scores, and official Report Card PDF unlock automatically inside your Student or Parent account.
       </p>
       <div class="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
         <a href="{{ url_for('auth.login', next=url_for('public.results')) }}" class="w-full sm:w-auto vs-btn-primary px-7 py-3.5 text-sm font-bold rounded-xl shadow-sm">
@@ -31,14 +31,14 @@
       </div>
       <h1 class="text-2xl font-extrabold text-[#0D3B26]">Exams &amp; Result Publishing</h1>
       <p class="text-sm text-gray-600 mt-2">
-        You are signed in as staff ({{ current_user.full_name }}). Publish exam results from the Admin Panel to deliver report cards automatically to every student's and parent's login.
+        You are signed in as staff ({{ current_user.full_name }}). Publish exam or MCQ results from the Admin Panel to deliver them automatically to every student's and parent's login.
       </p>
       <div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
         <a href="{{ url_for('exams.index') }}" class="w-full sm:w-auto vs-btn-primary px-6 py-3 text-sm font-bold rounded-xl">
           Open Exams &amp; Publish Results →
         </a>
-        <a href="{{ url_for('dashboard.index') }}" class="w-full sm:w-auto px-6 py-3 text-sm font-semibold rounded-xl border border-gray-300 bg-white text-gray-700 hover:bg-gray-50">
-          Admin Dashboard
+        <a href="{{ url_for('smart.quizzes') }}" class="w-full sm:w-auto px-6 py-3 text-sm font-semibold rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] hover:bg-emerald-100">
+          Online MCQ Exams
         </a>
       </div>
     </div>
@@ -67,6 +67,8 @@
       <div class="space-y-8">
         {% for bundle in student_bundles %}
           {% set st = bundle.student %}
+          {% set qres = bundle.quiz_results or [] %}
+          {% set total_pub = (bundle.cards|length) + (qres|length) %}
           <section class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
               <div>
@@ -74,11 +76,42 @@
                 <p class="text-xs text-gray-500">{{ st.class_section }} • Roll No: {{ st.roll_number }}</p>
               </div>
               <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                {{ bundle.cards|length }} Published Result{{ '' if bundle.cards|length == 1 else 's' }}
+                {{ total_pub }} Published Result{{ '' if total_pub == 1 else 's' }}
               </span>
             </div>
 
-            {% if bundle.cards %}
+            {% if total_pub > 0 %}
+              {% for qr in qres %}
+                {% set q = qr.quiz %}
+                {% set att = qr.attempt %}
+                <div class="vs-card p-5 sm:p-6 space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <div>
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Online MCQ Exam • Published</span>
+                      <div class="font-extrabold text-[#0D3B26] text-base">{{ q.title }}</div>
+                      <div class="text-xs text-gray-600 mt-0.5">
+                        {{ q.subject.name if q.subject else 'Subject' }}
+                        • Submitted {{ att.submitted_at.strftime('%d %b %Y, %I:%M %p') if att.submitted_at else 'Recently' }}
+                        • Attempt #{{ att.attempt_number or 1 }}
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <span class="px-3 py-1 rounded-full text-xs font-bold {{ 'bg-emerald-600 text-white' if att.passed else 'bg-red-600 text-white' }}">
+                        {{ 'PASS' if att.passed else 'FAIL' }} • {{ '%g'|format(att.score) }}/{{ '%g'|format(att.max_score) }} ({{ att.percentage }}%)
+                      </span>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+                    <span>Correct: <strong class="text-emerald-700">{{ att.correct_count }}</strong> · Wrong: <strong class="text-red-600">{{ att.wrong_count }}</strong> · Unanswered: <strong>{{ att.unanswered_count }}</strong></span>
+                    {% if current_user.role_slug == 'student' %}
+                      <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="vs-btn-primary px-4 py-2 text-xs font-bold rounded-xl">
+                        View Full Exam Result →
+                      </a>
+                    {% endif %}
+                  </div>
+                </div>
+              {% endfor %}
+
               {% for item in bundle.cards %}
                 {% set rc = item.card %}
                 <div class="vs-card p-5 sm:p-6 space-y-4">

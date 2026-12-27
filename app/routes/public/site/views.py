@@ -205,7 +205,7 @@ def admission_apply():
         "parent_email": current_user.email or "",
         "previous_school": "",
         "address": "",
-        "consent": True,
+        "consent": False,
     }
 
     if request.method == "POST":
@@ -392,27 +392,32 @@ def pay_fees():
     if request.method == "POST":
         action = request.form.get("action")
         if action == "send_otp":
-            st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
-            if not st:
-                flash("No student found with that Roll Number.", "danger")
-            elif not email or "@" not in email:
-                flash("Please enter a valid registered email address.", "danger")
+            from app.routes.public.auth.views import _is_rate_limited, _record_failure
+            prk = f"payfees:{request.remote_addr}"
+            if _is_rate_limited(prk, limit=6, window_minutes=15):
+                flash("Too many fee lookup requests. Please wait 15 minutes before trying again.", "danger")
+                return render_template("public/fee_pay.html", step=step, roll_no=roll_no, email=email, student=student, invoices=invoices), 429
+            _record_failure(prk)
+            if not roll_no or not email or "@" not in email:
+                flash("Please enter both your Roll Number and a valid email address.", "danger")
             else:
-                parent = st.primary_parent
-                known_emails = set()
-                for cand in (
-                    getattr(parent, "email", "") if parent else "",
-                    getattr(st, "email", ""),
-                    st.user.email if getattr(st, "user", None) else "",
-                    parent.user.email if (parent and getattr(parent, "user", None)) else "",
-                ):
-                    c_clean = (cand or "").strip().lower()
-                    if c_clean and "@" in c_clean and not c_clean.endswith(".local"):
-                        known_emails.add(c_clean)
-
-                if known_emails and email not in known_emails:
-                    flash("Roll Number and registered Parent/Student Email do not match.", "danger")
-                else:
+                st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
+                matched = False
+                if st:
+                    parent = st.primary_parent
+                    known_emails = set()
+                    for cand in (
+                        getattr(parent, "email", "") if parent else "",
+                        getattr(st, "email", ""),
+                        st.user.email if getattr(st, "user", None) else "",
+                        parent.user.email if (parent and getattr(parent, "user", None)) else "",
+                    ):
+                        c_clean = (cand or "").strip().lower()
+                        if c_clean and "@" in c_clean and not c_clean.endswith(".local"):
+                            known_emails.add(c_clean)
+                    if not known_emails or email in known_emails:
+                        matched = True
+                if matched:
                     otp, err = request_email_otp(
                         school.id,
                         email,
@@ -423,7 +428,10 @@ def pay_fees():
                         flash(err, "danger")
                     else:
                         step = "verify"
-                        flash(f"A 6-digit verification OTP has been sent to {email}.", "info")
+                        flash("If the Roll Number and email match our records, a 6-digit verification OTP has been sent.", "info")
+                else:
+                    step = "verify"
+                    flash("If the Roll Number and email match our records, a 6-digit verification OTP has been sent.", "info")
         elif action == "verify_otp":
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_email_otp(email, "fee_payment", code)
@@ -665,6 +673,9 @@ def results():
         if parent:
             students = list(parent.students)
 
+    from app.models import OnlineQuiz
+    from app.services.smart.quiz_service import get_effective_attempt
+
     student_bundles = []
     for st in students:
         published_cards = [
@@ -682,7 +693,28 @@ def results():
                 student_id=st.id,
             ).all()
             cards_with_marks.append({"card": rc, "marks": card_marks})
-        student_bundles.append({"student": st, "cards": cards_with_marks})
+
+        published_quizzes = (
+            OnlineQuiz.query.filter_by(
+                school_id=school.id,
+                class_id=st.class_id,
+                is_published=True,
+                results_published=True,
+            )
+            .order_by(OnlineQuiz.created_at.desc())
+            .all()
+        )
+        quiz_results = []
+        for q in published_quizzes:
+            eff = get_effective_attempt(school.id, q.id, st.id)
+            if eff:
+                quiz_results.append({"quiz": q, "attempt": eff})
+
+        student_bundles.append({
+            "student": st,
+            "cards": cards_with_marks,
+            "quiz_results": quiz_results,
+        })
 
     return render_template(
         "public/results.html",

@@ -57,9 +57,9 @@
       <div class="text-xs text-gray-500 mt-0.5">{{ 'Scheduled by teachers' if quizzes else 'No exams scheduled' }}</div>
     </div>
     <div class="vs-card p-5 cursor-pointer hover:border-emerald-300 transition" data-st-jump="results">
-      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Report Cards</div>
-      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ report_cards|length }}</div>
-      <div class="text-xs text-gray-500 mt-0.5">Published exam results</div>
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Published Results</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ (report_cards|length) + (published_quiz_results|length if published_quiz_results is defined else 0) }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">Report cards &amp; MCQ exams</div>
     </div>
   </div>
 
@@ -100,13 +100,21 @@
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
       {% for q in quizzes[:4] %}
         {% set att = attempts.get(q.id) %}
+        {% set ip_att = in_progress_attempts.get(q.id) if in_progress_attempts is defined else None %}
+        {% set grant = quiz_grants.get(q.id) if quiz_grants is defined else None %}
         {% set st_badge = q.schedule_status %}
-        <div class="p-4 rounded-2xl bg-[#F7F6F2] border border-gray-200 flex flex-col justify-between gap-3">
+        <div class="p-4 rounded-2xl bg-[#F7F6F2] border {{ 'border-emerald-400 bg-emerald-50/40' if grant else 'border-gray-200' }} flex flex-col justify-between gap-3">
           <div class="space-y-1">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-bold text-emerald-800">{{ q.subject.name if q.subject else 'Subject' }}</span>
-              {% if att %}
-                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold">Completed · {{ att.percentage }}%</span>
+              {% if grant %}
+                <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">Extra Attempt Granted</span>
+              {% elif ip_att %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[10px] font-bold"><span class="vs-live-dot"></span> In Progress</span>
+              {% elif att and q.results_published %}
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold">Published · {{ att.percentage }}%</span>
+              {% elif att %}
+                <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">Submitted — Awaiting Publication</span>
               {% elif st_badge == 'Live' %}
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold"><span class="vs-live-dot"></span> Live Now</span>
               {% elif st_badge == 'Upcoming' %}
@@ -117,9 +125,20 @@
             </div>
             <div class="font-extrabold text-sm text-[#0D3B26]">{{ q.title }}</div>
             <div class="text-[11px] text-gray-600">{{ q.questions|length }} Questions · {{ '%g'|format(q.total_marks) }} Marks · {{ q.duration_minutes }} Mins</div>
+            {% if grant %}
+              <div class="text-[11px] text-emerald-900 bg-emerald-100/70 rounded-lg px-2.5 py-1.5 mt-1">
+                Admin granted you an extra attempt ({{ 'Best Score' if grant.counting_rule == 'best' else 'Latest Score' }} counts).{% if grant.reason %} Note: {{ grant.reason }}{% endif %}
+              </div>
+            {% endif %}
           </div>
-          {% if att %}
-            <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-50">View Score &amp; Live Answers →</a>
+          {% if grant %}
+            <a href="{{ url_for('portals.take_quiz', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center vs-btn-primary px-4 py-2 text-xs font-bold">Start Extra Attempt →</a>
+          {% elif ip_att %}
+            <a href="{{ url_for('portals.take_quiz', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center vs-btn-primary px-4 py-2 text-xs font-bold">Resume In-Progress Exam →</a>
+          {% elif att and q.results_published %}
+            <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-50">View Published Result →</a>
+          {% elif att %}
+            <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-50">View Submission Status →</a>
           {% elif st_badge == 'Live' %}
             <a href="{{ url_for('portals.take_quiz', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center vs-btn-primary px-4 py-2 text-xs font-bold">Start Secure Proctored Exam →</a>
           {% elif st_badge == 'Upcoming' %}
@@ -174,13 +193,21 @@
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       {% for q in quizzes %}
         {% set att = attempts.get(q.id) %}
+        {% set ip_att = in_progress_attempts.get(q.id) if in_progress_attempts is defined else None %}
+        {% set grant = quiz_grants.get(q.id) if quiz_grants is defined else None %}
         {% set st_badge = q.schedule_status %}
-        <div class="p-5 rounded-2xl bg-[#F7F6F2] border border-gray-200 flex flex-col justify-between gap-3">
+        <div class="p-5 rounded-2xl bg-[#F7F6F2] border {{ 'border-emerald-400 bg-emerald-50/40' if grant else 'border-gray-200' }} flex flex-col justify-between gap-3">
           <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-bold text-emerald-800">{{ q.subject.name if q.subject else 'Subject' }}</span>
-              {% if att %}
-                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">Completed · {{ att.percentage }}%</span>
+              {% if grant %}
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">Extra Attempt Granted</span>
+              {% elif ip_att %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-bold"><span class="vs-live-dot"></span> In Progress</span>
+              {% elif att and q.results_published %}
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">Published · {{ att.percentage }}%</span>
+              {% elif att %}
+                <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">Submitted — Awaiting Publication</span>
               {% elif st_badge == 'Live' %}
                 <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold"><span class="vs-live-dot"></span> Live Now</span>
               {% elif st_badge == 'Upcoming' %}
@@ -192,9 +219,20 @@
             <div class="font-extrabold text-base text-[#0D3B26]">{{ q.title }}</div>
             {% if q.description %}<p class="text-xs text-gray-600">{{ q.description }}</p>{% endif %}
             <div class="text-xs text-gray-600">{{ q.questions|length }} Questions · {{ '%g'|format(q.total_marks) }} Marks · {{ q.duration_minutes }} Mins{% if q.strict_proctoring %} · <strong>Proctored</strong>{% endif %}</div>
+            {% if grant %}
+              <div class="text-xs text-emerald-900 bg-emerald-100/70 rounded-lg px-3 py-2">
+                Admin granted you an extra attempt ({{ 'Best Score' if grant.counting_rule == 'best' else 'Latest Score' }} counts).{% if grant.reason %} Note: {{ grant.reason }}{% endif %}
+              </div>
+            {% endif %}
           </div>
-          {% if att %}
-            <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-50">View Score &amp; Live Answers →</a>
+          {% if grant %}
+            <a href="{{ url_for('portals.take_quiz', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center vs-btn-primary px-4 py-2.5 text-xs font-bold">Start Extra Attempt →</a>
+          {% elif ip_att %}
+            <a href="{{ url_for('portals.take_quiz', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center vs-btn-primary px-4 py-2.5 text-xs font-bold">Resume In-Progress Exam →</a>
+          {% elif att and q.results_published %}
+            <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-50">View Published Result →</a>
+          {% elif att %}
+            <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-50">View Submission Status →</a>
           {% elif st_badge == 'Live' %}
             <a href="{{ url_for('portals.take_quiz', quiz_id=q.id) }}" class="w-full inline-flex items-center justify-center vs-btn-primary px-4 py-2.5 text-xs font-bold">Start Secure Proctored Exam →</a>
           {% elif st_badge == 'Upcoming' %}
@@ -263,6 +301,36 @@
 
 <!-- TAB 5: PUBLISHED RESULTS -->
 <div data-st-panel="results" class="hidden space-y-4">
+  {% set pub_qres = published_quiz_results if published_quiz_results is defined else [] %}
+  {% for qr in pub_qres %}
+    {% set q = qr.quiz %}
+    {% set att = qr.attempt %}
+    <div class="vs-card p-5 sm:p-6 space-y-3">
+      <div class="flex flex-wrap justify-between items-center gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+        <div>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Online MCQ Exam • Published</span>
+          <div class="font-extrabold text-base text-[#0D3B26]">{{ q.title }}</div>
+          <div class="text-xs text-emerald-800 mt-0.5">
+            {{ q.subject.name if q.subject else 'Subject' }}
+            • Submitted {{ att.submitted_at.strftime('%d %b %Y, %I:%M %p') if att.submitted_at else 'Recently' }}
+            • Attempt #{{ att.attempt_number or 1 }}
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="px-3 py-1 rounded-full text-xs font-bold {{ 'bg-emerald-600 text-white' if att.passed else 'bg-red-600 text-white' }}">
+            {{ 'PASS' if att.passed else 'FAIL' }} • {{ '%g'|format(att.score) }}/{{ '%g'|format(att.max_score) }} ({{ att.percentage }}%)
+          </span>
+          <a href="{{ url_for('portals.quiz_result', quiz_id=q.id) }}" class="vs-btn-primary px-4 py-2 text-xs font-bold rounded-xl">View Result →</a>
+        </div>
+      </div>
+      <div class="text-xs text-gray-600 flex flex-wrap gap-4">
+        <span>Correct: <strong class="text-emerald-700">{{ att.correct_count }}</strong></span>
+        <span>Wrong: <strong class="text-red-600">{{ att.wrong_count }}</strong></span>
+        <span>Unanswered: <strong>{{ att.unanswered_count }}</strong></span>
+        <span>Trust Score: <strong>{{ att.trust_score if att.trust_score is not none else 100 }}%</strong></span>
+      </div>
+    </div>
+  {% endfor %}
   {% for rc in report_cards %}
     {% set rmarks = report_marks.get(rc.id, []) if report_marks is defined else [] %}
     <div class="vs-card p-5 sm:p-6 space-y-4">
@@ -311,12 +379,13 @@
         </div>
       {% endif %}
     </div>
-  {% else %}
+  {% endfor %}
+  {% if not report_cards and not pub_qres %}
     <div class="vs-card p-6 text-center space-y-1.5">
       <div class="text-sm font-bold text-[#0D3B26]">No Published Results Yet</div>
-      <p class="text-xs text-gray-500">As soon as the Admin Panel publishes your exam results, your full marksheet and Report Card PDF will appear here automatically.</p>
+      <p class="text-xs text-gray-500">As soon as the Admin Panel publishes your exam results, your full marksheet, MCQ scores, and Report Card PDF will appear here automatically.</p>
     </div>
-  {% endfor %}
+  {% endif %}
 </div>
 
 <!-- TAB 6: CLASS TIMETABLE -->
