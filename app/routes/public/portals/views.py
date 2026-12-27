@@ -491,6 +491,8 @@ def quiz_start_session(quiz_id):
             ends_at=now + timedelta(seconds=duration_sec),
             attempt_number=next_num,
             counting_rule=counting_rule,
+            client_ip=req_ip,
+            user_agent=req_ua,
             trust_score=100,
         )
         db.session.add(attempt)

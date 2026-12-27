@@ -280,6 +280,14 @@ def quizzes():
         return redirect(url_for("smart.quizzes"))
 
     quiz_list = OnlineQuiz.query.filter_by(school_id=sid).order_by(OnlineQuiz.created_at.desc()).all()
+    counts_rows = (
+        db.session.query(QuizAttempt.quiz_id, db.func.count(QuizAttempt.id))
+        .filter(QuizAttempt.school_id == sid)
+        .group_by(QuizAttempt.quiz_id)
+        .all()
+    )
+    attempt_counts = {int(qid): int(cnt) for qid, cnt in counts_rows}
+    total_attempts_count = sum(attempt_counts.get(q.id, 0) for q in quiz_list)
     attempts = QuizAttempt.query.filter_by(school_id=sid).order_by(QuizAttempt.updated_at.desc()).limit(50).all()
     classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
     subjects = Subject.query.filter_by(school_id=sid).all()
@@ -289,6 +297,8 @@ def quizzes():
     return render_template(
         "admin/smart/quizzes.html",
         quizzes=quiz_list,
+        attempt_counts=attempt_counts,
+        total_attempts_count=total_attempts_count,
         attempts=attempts,
         classes=classes,
         subjects=subjects,

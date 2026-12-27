@@ -27,6 +27,54 @@ COUNTED_VIOLATION_TYPES = {
 }
 
 
+def parse_user_agent_device(ua: str) -> str:
+    """Parse a User-Agent string into a concise, human-readable Browser on OS/Device label."""
+    s = (ua or "").strip()
+    if not s:
+        return ""
+    low = s.lower()
+
+    # Detect browser
+    if "edg/" in low or "edga/" in low or "edgios/" in low or "edge/" in low:
+        browser = "Edge"
+    elif "opr/" in low or "opera" in low:
+        browser = "Opera"
+    elif "samsungbrowser/" in low:
+        browser = "Samsung Internet"
+    elif "firefox/" in low or "fxios/" in low:
+        browser = "Firefox"
+    elif "chrome/" in low or "crios/" in low:
+        browser = "Chrome"
+    elif "safari/" in low:
+        browser = "Safari"
+    else:
+        browser = "Browser"
+
+    # Detect OS / Device
+    if "iphone" in low:
+        os_name = "iPhone"
+    elif "ipad" in low:
+        os_name = "iPad"
+    elif "android" in low:
+        os_name = "Android"
+    elif "windows" in low:
+        os_name = "Windows"
+    elif "macintosh" in low or "mac os x" in low:
+        os_name = "macOS"
+    elif "cros" in low:
+        os_name = "ChromeOS"
+    elif "linux" in low:
+        os_name = "Linux"
+    else:
+        os_name = ""
+
+    if os_name:
+        return f"{browser} on {os_name}"
+    if browser != "Browser":
+        return browser
+    return s[:60]
+
+
 def effective_max_warnings(quiz: OnlineQuiz) -> int:
     mw = int(getattr(quiz, "max_warnings", 5) or 5)
     return 5 if mw <= 0 else mw

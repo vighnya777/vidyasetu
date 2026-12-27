@@ -53,6 +53,12 @@ class OnlineQuiz(TimestampMixin, db.Model):
         cascade="all, delete-orphan",
         order_by="QuizQuestion.id.asc()",
     )
+    attempts = db.relationship(
+        "QuizAttempt",
+        viewonly=True,
+        primaryjoin="OnlineQuiz.id==QuizAttempt.quiz_id",
+        foreign_keys="[QuizAttempt.quiz_id]",
+    )
 
     @property
     def total_marks(self) -> float:
@@ -141,6 +147,11 @@ class QuizAttempt(TimestampMixin, db.Model):
     superseded_by_id = db.Column(db.Integer, nullable=True)
     quiz = db.relationship("OnlineQuiz")
     student = db.relationship("Student")
+
+    @property
+    def device_info(self) -> str:
+        from app.services.smart.quiz_service import parse_user_agent_device
+        return parse_user_agent_device(self.user_agent or "")
 
     @property
     def answers_map(self) -> dict:

@@ -54,7 +54,7 @@
       <div class="flex justify-between py-1 border-b gap-2"><span class="text-gray-500">Roll / Adm No</span><span class="font-semibold text-right">{{ student.roll_number if student else '-' }} / {{ student.admission_no if student else '-' }}</span></div>
       <div class="flex justify-between py-1 border-b gap-2"><span class="text-gray-500">Class &amp; Section</span><span class="font-semibold text-right">{{ student.class_section if student else '-' }}</span></div>
       <div class="flex justify-between py-1 border-b gap-2"><span class="text-gray-500">Client IP</span><span class="font-mono text-[11px] text-right">{{ attempt.client_ip or '—' }}</span></div>
-      <div class="flex justify-between py-1 gap-2"><span class="text-gray-500">Device</span><span class="vs-truncate-sm text-right" title="{{ attempt.device_info or '' }}">{{ attempt.device_info or '—' }}</span></div>
+      <div class="flex justify-between py-1 gap-2"><span class="text-gray-500">Device</span><span class="vs-truncate-sm text-right font-medium text-[#0D3B26]" title="{{ attempt.user_agent or 'Not recorded' }}">{{ attempt.device_info or 'Not recorded' }}</span></div>
     </div>
 
     <div class="vs-card p-5 space-y-2">

@@ -27,7 +27,7 @@
     </div>
     <div class="vs-card p-4 sm:p-5">
       <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Attempts</div>
-      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ attempts|length }}</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ total_attempts_count }}</div>
       <div class="text-xs text-gray-500 mt-0.5">Auto-graded with live answer keys</div>
     </div>
     <div class="vs-card p-4 sm:p-5">
@@ -175,7 +175,7 @@
               {% for q in quizzes %}
                 {% set st = q.schedule_status %}
                 {% set qcnt = q.questions|length %}
-                {% set acnt = q.attempts|length %}
+                {% set acnt = attempt_counts.get(q.id, 0) %}
                 <tr>
                   <td data-label="Exam" class="py-3 pr-3 vs-cell-primary">
                     <div class="font-bold text-[#0D3B26] vs-truncate" title="{{ q.title }}">{{ q.title }}</div>
