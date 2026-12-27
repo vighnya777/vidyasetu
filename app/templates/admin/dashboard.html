@@ -1,64 +1,92 @@
 {% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
 {% block title %}Admin Dashboard{% endblock %}
-{% block page_title %}Good morning, {{ current_user.full_name }}{% endblock %}
+{% block page_title %}{{ ist_greeting }}, {{ current_user.full_name }}{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <span class="vs-bc-cur">Admin</span>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">Dashboard</span>
+</nav>
+{% endblock %}
 {% block content %}
 <div class="space-y-6">
-  <form method="GET" class="flex gap-2 max-w-xl">
-    <input name="q" value="{{ q }}" placeholder="Search students, roll numbers, admissions, or receipts..." class="flex-1 px-4 py-2.5 text-sm bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
-    <button class="vs-btn-primary px-5 py-2.5 text-sm">Search</button>
+  <form method="GET" class="flex flex-wrap sm:flex-nowrap gap-2 max-w-2xl">
+    <input name="q" value="{{ q }}" placeholder="Search students, MCQ quizzes, invoices, admissions, or receipts..." class="flex-1 min-w-0 px-4 py-2.5 text-sm bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
+    <button type="submit" class="vs-btn-primary px-5 py-2.5 text-sm shrink-0">Search</button>
+    {% if q %}
+      <a href="{{ url_for('dashboard.index') }}" class="px-4 py-2.5 text-sm rounded-xl border border-gray-200 bg-white text-gray-700 font-semibold hover:bg-gray-50 inline-flex items-center justify-center vs-tap-target">Clear</a>
+    {% endif %}
   </form>
 
   {% if search_results %}
-    <div class="vs-card p-5 text-sm space-y-2">
-      <div class="font-bold text-[#0D3B26]">Search Results for "{{ q }}"</div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+    <div class="vs-card p-5 text-sm space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="font-bold text-[#0D3B26]">Global Search Results for &ldquo;{{ q }}&rdquo;</div>
+        <span class="text-xs text-gray-500">
+          {{ (search_results.students|length) + (search_results.quizzes|length) + (search_results.invoices|length) + (search_results.admissions|length) + (search_results.receipts|length) }} match(es)
+        </span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
         <div>
-          <div class="font-semibold text-gray-500 mb-1">Students</div>
+          <div class="font-bold text-gray-500 uppercase tracking-wider text-[11px] mb-1.5">Students ({{ search_results.students|length }})</div>
           {% for s in search_results.students %}
-            <a href="{{ url_for('students.profile', student_id=s.id) }}" class="block py-1 text-emerald-700 font-semibold">{{ s.roll_number }} — {{ s.full_name }}</a>
+            <a href="{{ url_for('students.profile', student_id=s.id) }}" class="block py-1 text-emerald-700 font-semibold hover:underline truncate" title="{{ s.roll_number }} — {{ s.full_name }}">{{ s.roll_number }} — {{ s.full_name }}</a>
           {% else %}<span class="text-gray-400">None</span>{% endfor %}
         </div>
         <div>
-          <div class="font-semibold text-gray-500 mb-1">Admissions</div>
+          <div class="font-bold text-gray-500 uppercase tracking-wider text-[11px] mb-1.5">MCQ Quizzes ({{ search_results.quizzes|length }})</div>
+          {% for qz in search_results.quizzes %}
+            <a href="{{ url_for('smart.quiz_attempts', quiz_id=qz.id) }}" class="block py-1 text-emerald-700 font-semibold hover:underline truncate" title="{{ qz.title }}">{{ qz.title }}</a>
+          {% else %}<span class="text-gray-400">None</span>{% endfor %}
+        </div>
+        <div>
+          <div class="font-bold text-gray-500 uppercase tracking-wider text-[11px] mb-1.5">Invoices ({{ search_results.invoices|length }})</div>
+          {% for inv in search_results.invoices %}
+            <a href="{{ url_for('finance.index') }}" class="block py-1 text-emerald-700 font-semibold hover:underline truncate" title="{{ inv.invoice_no }} — {{ inv.student.full_name if inv.student else '' }}">{{ inv.invoice_no }} — ₹{{ "%.0f"|format(inv.balance_due) }} ({{ inv.status }})</a>
+          {% else %}<span class="text-gray-400">None</span>{% endfor %}
+        </div>
+        <div>
+          <div class="font-bold text-gray-500 uppercase tracking-wider text-[11px] mb-1.5">Admissions ({{ search_results.admissions|length }})</div>
           {% for a in search_results.admissions %}
-            <div class="py-1">{{ a.application_no }} — {{ a.student_name }} ({{ a.status }})</div>
+            <a href="{{ url_for('admissions.index') }}" class="block py-1 text-gray-700 hover:text-emerald-700 truncate">{{ a.application_no }} — {{ a.student_name }} ({{ a.status }})</a>
           {% else %}<span class="text-gray-400">None</span>{% endfor %}
         </div>
         <div>
-          <div class="font-semibold text-gray-500 mb-1">Receipts</div>
+          <div class="font-bold text-gray-500 uppercase tracking-wider text-[11px] mb-1.5">Receipts ({{ search_results.receipts|length }})</div>
           {% for r in search_results.receipts %}
-            <a href="{{ url_for('public.download_receipt_pdf', receipt_no=r.receipt_no) }}" class="block py-1 text-emerald-700">{{ r.receipt_no }} — ₹{{ "%.0f"|format(r.amount) }}</a>
+            <a href="{{ url_for('public.download_receipt_pdf', receipt_no=r.receipt_no) }}" class="block py-1 text-emerald-700 font-semibold hover:underline truncate">{{ r.receipt_no }} — ₹{{ "%.0f"|format(r.amount) }}</a>
           {% else %}<span class="text-gray-400">None</span>{% endfor %}
         </div>
       </div>
     </div>
   {% endif %}
 
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-    <div class="vs-card p-5">
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+    <div class="vs-card p-4 sm:p-5">
       <div class="text-xs font-semibold text-gray-500">New Admissions</div>
-      <div class="text-3xl font-extrabold text-[#0D3B26] mt-2">{{ new_admissions }}</div>
+      <div class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26] mt-1.5">{{ new_admissions }}</div>
       <div class="text-xs text-emerald-700 mt-1">{{ pending_enquiries }} pending enquiries</div>
     </div>
-    <div class="vs-card p-5">
+    <div class="vs-card p-4 sm:p-5">
       <div class="text-xs font-semibold text-gray-500">Today's Attendance</div>
-      <div class="text-3xl font-extrabold text-[#0D3B26] mt-2">{{ attendance_pct }}%</div>
+      <div class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26] mt-1.5">{{ attendance_pct }}%</div>
       <div class="text-xs text-gray-500 mt-1">{{ present_today }} / {{ att_total }} marked present</div>
     </div>
-    <div class="vs-card p-5">
+    <div class="vs-card p-4 sm:p-5">
       <div class="text-xs font-semibold text-gray-500">Fees Collected</div>
-      <div class="text-3xl font-extrabold text-[#0D3B26] mt-2">₹{{ "{:,.0f}".format(fees_collected) }}</div>
+      <div class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26] mt-1.5">₹{{ "{:,.0f}".format(fees_collected) }}</div>
       <div class="text-xs text-emerald-700 mt-1">{{ total_students }} active students</div>
     </div>
-    <div class="vs-card p-5">
+    <div class="vs-card p-4 sm:p-5">
       <div class="text-xs font-semibold text-gray-500">Fees Due</div>
-      <div class="text-3xl font-extrabold text-red-700 mt-2">₹{{ "{:,.0f}".format(fees_due) }}</div>
-      <div class="text-xs text-gray-500 mt-1">{{ pending_invoices_count }} pending invoices • {{ total_staff }} staff</div>
+      <div class="text-2xl sm:text-3xl font-extrabold text-red-700 mt-1.5">₹{{ "{:,.0f}".format(fees_due) }}</div>
+      <div class="text-xs text-gray-500 mt-1">{{ pending_invoices_count }} pending invoices &bull; {{ total_staff }} staff</div>
     </div>
   </div>
 
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-    <div class="lg:col-span-5 vs-card p-6">
+    <div class="lg:col-span-5 vs-card p-5 sm:p-6">
       <h2 class="font-bold text-[#0D3B26] mb-4">Class-wise Attendance Today</h2>
       <div class="space-y-3">
         {% for c in class_chart %}
@@ -71,52 +99,65 @@
               <div class="h-full bg-emerald-500 rounded-full" style="width: {{ c.pct }}%"></div>
             </div>
           </div>
+        {% else %}
+          <p class="text-xs text-gray-400">No attendance marked yet today.</p>
         {% endfor %}
       </div>
       {% if birthdays_today %}
         <div class="mt-6 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs">
-          <div class="font-bold text-amber-900">🎂 Today's Birthdays ({{ birthdays_today|length }})</div>
+          <div class="font-bold text-amber-900 inline-flex items-center gap-1.5">{{ ui_icon('events', 14) }} Today's Birthdays ({{ birthdays_today|length }})</div>
           <div class="text-amber-800 mt-1">{% for b in birthdays_today %}{{ b.full_name }} ({{ b.class_section }}){% if not loop.last %}, {% endif %}{% endfor %}</div>
         </div>
       {% endif %}
     </div>
 
-    <div class="lg:col-span-7 vs-card p-6">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="font-bold text-[#0D3B26]">Recent Admissions</h2>
-        <a href="{{ url_for('admissions.index') }}" class="text-xs font-semibold text-emerald-700">View All →</a>
+    <div class="lg:col-span-7 vs-card p-5 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="font-bold text-[#0D3B26]">Recent Admissions</h2>
+          <p class="text-[11px] text-gray-500">Showing {{ recent_admissions|length }} of {{ new_admissions }} total applications</p>
+        </div>
+        <a href="{{ url_for('admissions.index') }}" class="text-xs font-semibold text-emerald-700 hover:underline">View All &rarr;</a>
       </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left">
+      <div class="table-wrap">
+        <table class="w-full text-xs text-left vs-card-table vs-sticky-first">
           <thead>
-            <tr class="text-xs text-gray-500 border-b">
-              <th class="pb-2">Student Name</th><th class="pb-2">Class</th><th class="pb-2">Parent WhatsApp</th><th class="pb-2">Status</th><th class="pb-2 text-right">Action</th>
+            <tr>
+              <th class="pr-3">Student Name</th>
+              <th class="pr-3">Class</th>
+              <th class="pr-3">Parent WhatsApp</th>
+              <th class="pr-3">Status</th>
+              <th class="text-right">Action</th>
             </tr>
           </thead>
-          <tbody class="divide-y text-xs">
+          <tbody>
             {% for a in recent_admissions %}
               <tr>
-                <td class="py-3 font-semibold text-[#0D3B26]">{{ a.student_name }}</td>
-                <td class="py-3">{{ a.class_applying }}</td>
-                <td class="py-3">{{ a.parent_whatsapp }}</td>
-                <td class="py-3">
-                  <span class="px-2.5 py-0.5 rounded-full font-semibold {% if a.status == 'Approved' %}bg-emerald-100 text-emerald-800{% elif a.status == 'Pending' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}">
+                <td data-label="Student" class="py-3 pr-3 font-semibold text-[#0D3B26] vs-cell-primary">
+                  <span class="vs-truncate" title="{{ a.student_name }}">{{ a.student_name }}</span>
+                </td>
+                <td data-label="Class" class="py-3 pr-3">{{ a.class_applying }}</td>
+                <td data-label="WhatsApp" class="py-3 pr-3">{{ a.parent_whatsapp }}</td>
+                <td data-label="Status" class="py-3 pr-3">
+                  <span class="px-2.5 py-0.5 rounded-full font-semibold whitespace-nowrap {% if a.status == 'Approved' %}bg-emerald-100 text-emerald-800{% elif a.status == 'Pending' %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-800{% endif %}">
                     {{ a.status }}
                   </span>
                 </td>
-                <td class="py-3 text-right">
-                  {% if a.status == 'Pending' %}
-                    <form method="POST" action="{{ url_for('admissions.approve', adm_id=a.id) }}" class="inline">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <button class="vs-btn-primary px-3 py-1.5 text-xs">Approve</button>
-                    </form>
-                  {% else %}
-                    <a href="{{ url_for('admissions.index') }}" class="px-3 py-1.5 text-xs border rounded-lg font-medium text-gray-700">View</a>
-                  {% endif %}
+                <td data-label="Action" class="py-3 text-right vs-cell-actions">
+                  <div class="vs-action-row">
+                    {% if a.status == 'Pending' %}
+                      <form method="POST" action="{{ url_for('admissions.approve', adm_id=a.id) }}" class="inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="vs-btn-primary px-3 py-1.5 text-xs">Approve</button>
+                      </form>
+                    {% else %}
+                      <a href="{{ url_for('admissions.index') }}" class="px-3 py-1.5 text-xs border border-gray-300 rounded-lg font-semibold text-gray-700 hover:bg-gray-50 vs-tap-target">View</a>
+                    {% endif %}
+                  </div>
                 </td>
               </tr>
             {% else %}
-              <tr><td colspan="5" class="py-6 text-center text-gray-400">No admission applications yet.</td></tr>
+              <tr><td colspan="5" class="py-6 text-center text-gray-400 vs-cell-empty">No admission applications yet.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -124,14 +165,14 @@
     </div>
   </div>
 
-  <div class="vs-card p-4 px-6 flex flex-wrap items-center justify-between gap-4 text-xs">
-    <div class="flex flex-wrap items-center gap-5">
-      <span class="font-bold text-[#0D3B26]">⚡ Automation today</span>
-      <span class="text-emerald-700">✓ {{ fee_reminders_today }} fee reminders sent</span>
-      <span class="text-emerald-700">✓ {{ absence_alerts_today }} absence alerts sent</span>
-      <span class="text-emerald-700">✓ {{ notices_today }} notices delivered</span>
+  <div class="vs-card p-4 px-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div class="flex flex-wrap items-center gap-4">
+      <span class="font-bold text-[#0D3B26] inline-flex items-center gap-1.5">{{ ui_icon('check_circle', 14) }} Automation today</span>
+      <span class="text-emerald-700 font-medium">{{ fee_reminders_today }} fee reminders sent</span>
+      <span class="text-emerald-700 font-medium">{{ absence_alerts_today }} absence alerts sent</span>
+      <span class="text-emerald-700 font-medium">{{ notices_today }} notices delivered</span>
     </div>
-    <span class="text-gray-400">System status: Active</span>
+    <span class="text-gray-500">System status: Active (IST)</span>
   </div>
 </div>
 {% endblock %}

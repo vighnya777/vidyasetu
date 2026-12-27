@@ -2,6 +2,13 @@
 {% from 'macros/icons.html' import ui_icon %}
 {% block title %}User Management &amp; Bans{% endblock %}
 {% block page_title %}User Management{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">User Management</span>
+</nav>
+{% endblock %}
 {% block content %}
 <style>
   .vs-um-modal {
@@ -53,7 +60,7 @@
     </div>
   </div>
 
-  <!-- Search / Filter + Create User -->
+  <!-- Search / Filter + Export + Create User -->
   <div class="vs-card p-4 sm:p-5 flex flex-wrap items-end justify-between gap-3">
     <form method="GET" class="flex flex-wrap items-end gap-2.5 flex-1 min-w-0">
       <div class="min-w-[180px] flex-1">
@@ -83,197 +90,213 @@
       </div>
       <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Filter</button>
       {% if q_text or role_filter != 'all' or status_filter != 'all' %}
-        <a href="{{ url_for('users.index') }}" class="px-3 py-2 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Clear</a>
+        <a href="{{ url_for('users.index') }}" class="px-3 py-2 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50 inline-flex items-center vs-tap-target">Clear</a>
       {% endif %}
     </form>
 
-    <button type="button" id="openCreateUserBtn" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900 whitespace-nowrap">
-      + Add New User
-    </button>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{{ url_for('users.index', q=q_text, role=role_filter, status=status_filter, export='csv') }}" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100 inline-flex items-center vs-tap-target">
+        Export CSV &darr;
+      </a>
+      <button type="button" id="openCreateUserBtn" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900 whitespace-nowrap">
+        + Add New User
+      </button>
+    </div>
   </div>
 
   <!-- Users Table -->
-  <div class="vs-card p-5 overflow-x-auto">
+  <div class="vs-card p-5">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <h2 class="font-bold text-sm text-[#0D3B26]">Accounts Directory ({{ users|length }})</h2>
-      <span class="text-[11px] text-gray-500">Convert normal users to Students, Ban / Time Ban / Custom Time Ban, Role &amp; Password control</span>
+      <div>
+        <h2 class="font-bold text-sm text-[#0D3B26]">Accounts Directory</h2>
+        <p class="text-[11px] text-gray-500">Showing {{ users|length }} of {{ total_users }} user(s) &middot; Change roles from User Details</p>
+      </div>
     </div>
-    <table class="w-full text-xs text-left">
-      <thead>
-        <tr class="text-gray-500 border-b">
-          <th class="pb-2 pr-3">User</th>
-          <th class="pb-2 pr-3">Role / Enrollment</th>
-          <th class="pb-2 pr-3">Status / Ban Info</th>
-          <th class="pb-2 pr-3">Last Login</th>
-          <th class="pb-2 text-right">Actions</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y">
-        {% for u in users %}
-          {% set banned = u.is_currently_banned() %}
-          {% set st_obj = student_map.get(u.id) %}
+
+    <div class="table-wrap">
+      <table class="w-full text-xs text-left vs-card-table vs-sticky-first">
+        <thead>
           <tr>
-            <td class="py-3 pr-3 min-w-[200px]">
-              <div class="flex items-center gap-2.5">
-                <a href="{{ url_for('users.detail', user_id=u.id) }}" class="shrink-0">
-                  {% if u.photo_url %}
-                    <img src="{{ u.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-list" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-list" style="display:none;width:38px;height:38px;border-radius:9999px;">{{ u.initials }}</span>
-                  {% else %}
-                    <span class="vs-avatar-list" style="width:38px;height:38px;border-radius:9999px;">{{ u.initials }}</span>
-                  {% endif %}
-                </a>
-                <div class="min-w-0">
-                  <a href="{{ url_for('users.detail', user_id=u.id) }}" class="font-bold text-[#0D3B26] hover:text-emerald-700 hover:underline block truncate">{{ u.full_name }}</a>
-              <div class="text-[11px] text-gray-600">{{ u.email }}</div>
-              <div class="text-[11px] text-gray-400">
-                @{{ u.username or 'user' }}{% if u.phone %} · {{ u.phone }}{% endif %}
-                {% if not u.email_verified %}
-                  <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Unverified</span>
-                {% endif %}
-              </div>
-                </div>
-              </div>
-            </td>
-            <td class="py-3 pr-3 whitespace-nowrap">
-              <form method="POST" class="inline-flex items-center gap-1">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="action" value="change_role">
-                <input type="hidden" name="user_id" value="{{ u.id }}">
-                <select name="role_id" onchange="this.form.submit()" {% if u.id == current_user.id or (u.role_slug == 'super_admin' and current_user.role_slug != 'super_admin') %}disabled{% endif %} class="px-2 py-1 border rounded-lg bg-white text-[11px] font-semibold">
-                  {% for r in roles %}
-                    <option value="{{ r.id }}" {{ 'selected' if r.id == u.role_id }}>{{ r.name }}</option>
-                  {% endfor %}
-                </select>
-              </form>
-              {% if st_obj %}
-                <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                  {{ ui_icon('students', 10) }}
-                  {{ st_obj.school_class.name if st_obj.school_class else 'Class' }}-{{ st_obj.section.name if st_obj.section else 'A' }} · Roll {{ st_obj.roll_number }}
-                </div>
-              {% endif %}
-            </td>
-            <td class="py-3 pr-3 min-w-[170px]">
-              {% if banned and u.ban_type == 'permanent' %}
-                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold whitespace-nowrap">
-                  {{ ui_icon('lock', 11) }} Permanent Ban
-                </span>
-                {% if u.ban_reason %}<div class="text-[10px] text-red-700 mt-1">{{ u.ban_reason }}</div>{% endif %}
-              {% elif banned and u.ban_type == 'temp' %}
-                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold whitespace-nowrap">
-                  {{ ui_icon('clock', 11) }} Time Ban · {{ u.ban_remaining_label }}
-                </span>
-                {% if u.ban_reason %}<div class="text-[10px] text-amber-800 mt-1">{{ u.ban_reason }}</div>{% endif %}
-              {% elif not u.is_active %}
-                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 font-bold whitespace-nowrap">Inactive</span>
-              {% else %}
-                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold whitespace-nowrap">
-                  {{ ui_icon('check_circle', 11) }} Active
-                </span>
-              {% endif %}
-              {% if u.is_currently_locked() %}
-                <div class="mt-1">
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[10px] font-bold whitespace-nowrap">
-                    {{ ui_icon('lock', 10) }} Login Locked · {{ u.lock_remaining_label }}
-                  </span>
-                </div>
-              {% endif %}
-            </td>
-            <td class="py-3 pr-3 whitespace-nowrap text-[11px] text-gray-500">
-              {{ u.last_login_at.strftime('%d %b, %I:%M %p') if u.last_login_at else 'Never' }}
-            </td>
-            <td class="py-3 text-right whitespace-nowrap">
-              <div class="inline-flex items-center gap-1.5">
-                {% if u.is_currently_locked() %}
-                  <form method="POST" class="inline">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="action" value="unlock_account">
-                    <input type="hidden" name="user_id" value="{{ u.id }}">
-                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-bold hover:bg-amber-600">Unlock</button>
-                  </form>
-                {% endif %}
-                <a href="{{ url_for('users.detail', user_id=u.id) }}" class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">View Details</a>
-                {% if u.id != current_user.id and (u.role_slug != 'super_admin' or current_user.role_slug == 'super_admin') %}
-                  <button type="button"
-                    data-open-student="{{ u.id }}"
-                    data-user-name="{{ u.full_name|e }}"
-                    data-class-id="{{ st_obj.class_id if st_obj else '' }}"
-                    data-section-id="{{ st_obj.section_id if st_obj else '' }}"
-                    data-roll-no="{{ st_obj.roll_number if st_obj else '' }}"
-                    data-adm-no="{{ st_obj.admission_no if st_obj else '' }}"
-                    data-gender="{{ st_obj.gender if st_obj else 'Male' }}"
-                    class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100 inline-flex items-center gap-1">
-                    {{ ui_icon('students', 11) }}
-                    <span>{{ 'Edit Student' if st_obj else 'Make Student' }}</span>
-                  </button>
-                  {% if banned %}
-                    <form method="POST" class="inline">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <input type="hidden" name="action" value="unban_user">
-                      <input type="hidden" name="user_id" value="{{ u.id }}">
-                      <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700">Unban</button>
-                    </form>
-                  {% else %}
-                    <button type="button" data-open-ban="{{ u.id }}" data-user-name="{{ u.full_name|e }}" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-bold hover:bg-red-100">
-                      Ban / Time Ban
-                    </button>
-                  {% endif %}
-                  <button type="button" data-open-pwd="{{ u.id }}" data-user-name="{{ u.full_name|e }}" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 font-semibold hover:bg-gray-200">
-                    Reset Pwd
-                  </button>
-                  {% if not u.email_verified %}
-                    <form method="POST" class="inline">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <input type="hidden" name="action" value="verify_email">
-                      <input type="hidden" name="user_id" value="{{ u.id }}">
-                      <button type="submit" class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-semibold hover:bg-amber-100">Verify</button>
-                    </form>
-                  {% endif %}
-                  <form method="POST" class="inline">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="action" value="toggle_active">
-                    <input type="hidden" name="user_id" value="{{ u.id }}">
-                    <button type="submit" class="px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">
-                      {{ 'Deactivate' if u.is_active else 'Activate' }}
-                    </button>
-                  </form>
-                {% else %}
-                  <span class="text-[11px] text-gray-400">Current Admin</span>
-                {% endif %}
-              </div>
-            </td>
+            <th class="pr-3">User</th>
+            <th class="pr-3">Role / Enrollment</th>
+            <th class="pr-3">Status</th>
+            <th class="pr-3 hide-mobile">Last Login (IST)</th>
+            <th class="text-right">Actions</th>
           </tr>
-        {% else %}
-          <tr><td colspan="5" class="py-8 text-center text-gray-400">No users match your current search or filter.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {% for u in users %}
+            {% set banned = u.is_currently_banned() %}
+            {% set st_obj = student_map.get(u.id) %}
+            <tr>
+              <td data-label="User" class="py-3 pr-3 vs-cell-primary">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <a href="{{ url_for('users.detail', user_id=u.id) }}" class="shrink-0">
+                    {% if u.photo_url %}
+                      <img src="{{ u.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-list" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-list" style="display:none;width:38px;height:38px;border-radius:9999px;">{{ u.initials }}</span>
+                    {% else %}
+                      <span class="vs-avatar-list" style="width:38px;height:38px;border-radius:9999px;">{{ u.initials }}</span>
+                    {% endif %}
+                  </a>
+                  <div class="min-w-0">
+                    <a href="{{ url_for('users.detail', user_id=u.id) }}" class="font-bold text-[#0D3B26] hover:text-emerald-700 hover:underline block vs-truncate" title="{{ u.full_name }}">{{ u.full_name }}</a>
+                    <div class="text-[11px] text-gray-600 vs-truncate" title="{{ u.email }}">{{ u.email }}</div>
+                    <div class="text-[11px] text-gray-400">
+                      @{{ u.username or 'user' }}{% if u.phone %} &middot; {{ u.phone }}{% endif %}
+                      {% if not u.email_verified %}
+                        <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Unverified</span>
+                      {% endif %}
+                    </div>
+                  </div>
+                </div>
+              </td>
+              <td data-label="Role" class="py-3 pr-3 whitespace-nowrap">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0D3B26] border border-emerald-200 text-[11px] font-bold">
+                  {{ u.role.name if u.role else 'User' }}
+                </span>
+                {% if st_obj %}
+                  <div class="mt-1">
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F7F6F2] text-emerald-900 border border-gray-200 text-[10px] font-bold">
+                      {{ ui_icon('students', 10) }}
+                      {{ st_obj.school_class.name if st_obj.school_class else 'Class' }}-{{ st_obj.section.name if st_obj.section else 'A' }} &middot; Roll {{ st_obj.roll_number }}
+                    </span>
+                  </div>
+                {% endif %}
+              </td>
+              <td data-label="Status" class="py-3 pr-3">
+                {% if banned and u.ban_type == 'permanent' %}
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold whitespace-nowrap">
+                    {{ ui_icon('lock', 11) }} Permanent Ban
+                  </span>
+                  {% if u.ban_reason %}<div class="text-[10px] text-red-700 mt-1">{{ u.ban_reason }}</div>{% endif %}
+                {% elif banned and u.ban_type == 'temp' %}
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold whitespace-nowrap">
+                    {{ ui_icon('clock', 11) }} Time Ban &middot; {{ u.ban_remaining_label }}
+                  </span>
+                  {% if u.ban_reason %}<div class="text-[10px] text-amber-800 mt-1">{{ u.ban_reason }}</div>{% endif %}
+                {% elif not u.is_active %}
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 font-bold whitespace-nowrap">Inactive</span>
+                {% else %}
+                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold whitespace-nowrap">
+                    {{ ui_icon('check_circle', 11) }} Active
+                  </span>
+                {% endif %}
+                {% if u.is_currently_locked() %}
+                  <div class="mt-1">
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-[10px] font-bold whitespace-nowrap">
+                      {{ ui_icon('lock', 10) }} Login Locked &middot; {{ u.lock_remaining_label }}
+                    </span>
+                  </div>
+                {% endif %}
+              </td>
+              <td data-label="Last Login" class="py-3 pr-3 whitespace-nowrap text-[11px] text-gray-500 hide-mobile">
+                {{ u.last_login_at|ist_short if u.last_login_at else 'Never' }}
+              </td>
+              <td data-label="Actions" class="py-3 text-right whitespace-nowrap vs-cell-actions">
+                <div class="vs-action-row">
+                  {% if u.is_currently_locked() %}
+                    <form method="POST" class="inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="action" value="unlock_account">
+                      <input type="hidden" name="user_id" value="{{ u.id }}">
+                      <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-white font-bold hover:bg-amber-600">Unlock</button>
+                    </form>
+                  {% endif %}
+                  <a href="{{ url_for('users.detail', user_id=u.id) }}" class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">View Details</a>
+                  {% if u.id != current_user.id and (u.role_slug != 'super_admin' or current_user.role_slug == 'super_admin') %}
+                    <button type="button"
+                      data-open-student="{{ u.id }}"
+                      data-user-name="{{ u.full_name|e }}"
+                      data-class-id="{{ st_obj.class_id if st_obj else '' }}"
+                      data-section-id="{{ st_obj.section_id if st_obj else '' }}"
+                      data-roll-no="{{ st_obj.roll_number if st_obj else '' }}"
+                      data-adm-no="{{ st_obj.admission_no if st_obj else '' }}"
+                      data-gender="{{ st_obj.gender if st_obj else 'Male' }}"
+                      class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100 inline-flex items-center gap-1">
+                      {{ ui_icon('students', 11) }}
+                      <span>{{ 'Edit Student' if st_obj else 'Make Student' }}</span>
+                    </button>
+                    <div class="vs-overflow-wrap">
+                      <button type="button" class="vs-overflow-trigger" aria-label="More actions for {{ u.full_name }}" aria-haspopup="true" aria-expanded="false">&vellip;</button>
+                      <div class="vs-overflow-menu" role="menu">
+                        <a href="{{ url_for('users.detail', user_id=u.id, tab='edit') }}" class="vs-overflow-item" role="menuitem">Edit Profile &amp; Role</a>
+                        <button type="button" role="menuitem" data-open-pwd="{{ u.id }}" data-user-name="{{ u.full_name|e }}" class="vs-overflow-item is-warn">
+                          Reset Password
+                        </button>
+                        {% if not u.email_verified %}
+                          <form method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="verify_email">
+                            <input type="hidden" name="user_id" value="{{ u.id }}">
+                            <button type="submit" role="menuitem" class="vs-overflow-item">Verify Email</button>
+                          </form>
+                        {% endif %}
+                        {% if banned %}
+                          <form method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="unban_user">
+                            <input type="hidden" name="user_id" value="{{ u.id }}">
+                            <button type="submit" role="menuitem" class="vs-overflow-item">Unban User</button>
+                          </form>
+                        {% else %}
+                          <button type="button" role="menuitem" data-open-ban="{{ u.id }}" data-user-name="{{ u.full_name|e }}" class="vs-overflow-item is-danger">
+                            Ban / Time Ban
+                          </button>
+                        {% endif %}
+                        <form method="POST">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                          <input type="hidden" name="action" value="toggle_active">
+                          <input type="hidden" name="user_id" value="{{ u.id }}">
+                          <button type="submit" role="menuitem" onclick="return confirm('{{ 'Deactivate' if u.is_active else 'Activate' }} {{ u.full_name|e }}?');" class="vs-overflow-item {{ 'is-danger' if u.is_active else '' }}">
+                            {{ 'Deactivate Account' if u.is_active else 'Activate Account' }}
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  {% else %}
+                    <span class="text-[11px] text-gray-400">Current Admin</span>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="py-8 text-center text-gray-400 vs-cell-empty">No users match your current search or filter.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 
   <!-- Recent User Audit Logs -->
-  <div class="vs-card p-5 overflow-x-auto">
-    <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Recent User Management Activity</h3>
-    <table class="w-full text-xs text-left">
-      <thead>
-        <tr class="text-gray-500 border-b">
-          <th class="pb-2 pr-3">Action</th>
-          <th class="pb-2 pr-3">Details</th>
-          <th class="pb-2 pr-3">By</th>
-          <th class="pb-2 text-right">Time</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y">
-        {% for log in recent_audit %}
+  <div class="vs-card p-5">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Recent User Management Activity</h3>
+      <span class="text-[11px] text-gray-500">Showing {{ recent_audit|length }} recent event(s)</span>
+    </div>
+    <div class="table-wrap">
+      <table class="w-full text-xs text-left vs-card-table vs-timeline-table">
+        <thead>
           <tr>
-            <td class="py-2 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">{{ log.action }}</td>
-            <td class="py-2 pr-3 text-gray-700">{{ log.details }}</td>
-            <td class="py-2 pr-3 text-gray-500 whitespace-nowrap">{{ log.user_name }}</td>
-            <td class="py-2 text-right text-gray-400 whitespace-nowrap">{{ log.created_at.strftime('%d %b, %I:%M %p') }}</td>
+            <th class="pr-3">Action</th>
+            <th class="pr-3">Details</th>
+            <th class="pr-3">By</th>
+            <th class="text-right">Time (IST)</th>
           </tr>
-        {% else %}
-          <tr><td colspan="4" class="py-5 text-center text-gray-400">No user management logs yet.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {% for log in recent_audit %}
+            <tr>
+              <td data-label="Action" class="py-2.5 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">{{ log.action }}</td>
+              <td data-label="Details" class="py-2.5 pr-3 text-gray-700">{{ log.details }}</td>
+              <td data-label="By" class="py-2.5 pr-3 text-gray-500 whitespace-nowrap">{{ log.user_name }}</td>
+              <td data-label="Time (IST)" class="py-2.5 text-right text-gray-400 whitespace-nowrap">{{ log.created_at|ist_short }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="py-5 text-center text-gray-400 vs-cell-empty">No user management logs yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
@@ -285,7 +308,7 @@
         <h3 class="text-base font-extrabold text-[#0D3B26]">Enroll / Convert User to Student</h3>
         <p class="text-xs text-gray-500">Account: <strong id="stTargetName" class="text-emerald-800">User</strong></p>
       </div>
-      <button type="button" data-close-um="convertStudentModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+      <button type="button" data-close-um="convertStudentModal" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
     </div>
 
     <form method="POST" class="space-y-3">
@@ -348,7 +371,7 @@
         <h3 class="text-base font-extrabold text-[#0D3B26]">Ban / Suspend User</h3>
         <p class="text-xs text-gray-500">Target: <strong id="banTargetName" class="text-red-700">User</strong></p>
       </div>
-      <button type="button" data-close-um="banUserModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+      <button type="button" data-close-um="banUserModal" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
     </div>
 
     <form method="POST" class="space-y-3">
@@ -406,7 +429,7 @@
         <h3 class="text-base font-extrabold text-[#0D3B26]">Reset User Password</h3>
         <p class="text-xs text-gray-500">Account: <strong id="pwdTargetName">User</strong></p>
       </div>
-      <button type="button" data-close-um="resetPwdModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+      <button type="button" data-close-um="resetPwdModal" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
     </div>
     <form method="POST" class="space-y-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -429,7 +452,7 @@
   <div class="vs-um-modal-card space-y-4">
     <div class="flex items-start justify-between gap-2">
       <h3 class="text-base font-extrabold text-[#0D3B26]">Create New User</h3>
-      <button type="button" data-close-um="createUserModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+      <button type="button" data-close-um="createUserModal" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
     </div>
     <form method="POST" class="space-y-2.5">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -479,6 +502,7 @@
 <script>
 (function () {
   function openM(id) {
+    document.querySelectorAll('.vs-overflow-menu.is-open').forEach(function(m){ m.classList.remove('is-open'); });
     const el = document.getElementById(id);
     if (!el) return;
     if (el.parentElement !== document.body) document.body.appendChild(el);

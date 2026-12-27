@@ -1,109 +1,250 @@
 {% extends 'base_admin.html' %}
-{% block title %}Fees & Finance{% endblock %}
-{% block page_title %}Fees, Invoices, Expenses & Payroll{% endblock %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}Fees &amp; Finance{% endblock %}
+{% block page_title %}Fees &amp; Finance{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">Fees &amp; Finance</span>
+</nav>
+{% endblock %}
 {% block content %}
-<div class="space-y-6">
+<div class="space-y-6 text-xs">
   <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div class="vs-card p-5"><div class="text-xs text-gray-500">Total Collected</div><div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ "{:,.0f}".format(total_collected) }}</div></div>
-    <div class="vs-card p-5"><div class="text-xs text-gray-500">Total Dues</div><div class="text-2xl font-extrabold text-red-700 mt-1">₹{{ "{:,.0f}".format(total_due) }}</div></div>
-    <div class="vs-card p-5"><div class="text-xs text-gray-500">Total Expenses</div><div class="text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ "{:,.0f}".format(total_expenses) }}</div></div>
+    <div class="vs-card p-5">
+      <div class="text-xs font-semibold text-gray-500">Total Collected</div>
+      <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ "{:,.0f}".format(total_collected) }}</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-xs font-semibold text-gray-500">Total Dues</div>
+      <div class="text-2xl font-extrabold text-red-700 mt-1">₹{{ "{:,.0f}".format(total_due) }}</div>
+    </div>
+    <div class="vs-card p-5">
+      <div class="text-xs font-semibold text-gray-500">Total Expenses</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ "{:,.0f}".format(total_expenses) }}</div>
+    </div>
   </div>
 
-  <div class="flex flex-wrap gap-2 text-xs">
-    <form method="POST" action="{{ url_for('finance.trigger_reminders') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="px-4 py-2 rounded-xl bg-amber-500 text-white font-semibold">⚡ Send Due Fee WhatsApp Reminders</button></form>
-    <form method="POST" action="{{ url_for('finance.generate_payroll') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="vs-btn-primary px-4 py-2">Generate Monthly Payroll</button></form>
-    <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="px-3.5 py-2 border rounded-xl font-semibold bg-white">Export Excel</a>
-    <a href="{{ url_for('finance.export_fees', fmt='pdf') }}" class="px-3.5 py-2 border rounded-xl font-semibold bg-white">Export PDF</a>
+  <div class="flex flex-wrap gap-2">
+    <form method="POST" action="{{ url_for('finance.trigger_reminders') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 text-white font-bold hover:bg-amber-600">Send Due Fee Reminders</button>
+    </form>
+    <form method="POST" action="{{ url_for('finance.generate_payroll') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Generate Monthly Payroll</button>
+    </form>
+    <a href="{{ url_for('finance.index', export='csv') }}" class="px-3.5 py-2 border border-emerald-300 bg-emerald-50 text-[#0D3B26] rounded-xl font-bold hover:bg-emerald-100 inline-flex items-center vs-tap-target">Export CSV</a>
+    <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export Excel</a>
+    <a href="{{ url_for('finance.export_fees', fmt='pdf') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export PDF</a>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <div class="vs-card p-6 space-y-5 text-xs">
-      <div>
-        <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Create Fee Invoice</h3>
-        <form method="POST" action="{{ url_for('finance.create_invoice') }}" class="space-y-2">
+  <!-- Tabbed Finance Workspace (Invoices First) -->
+  <div class="vs-card p-4 sm:p-6" data-vs-tab-group="finance">
+    <div class="vs-tabs" role="tablist">
+      <button type="button" role="tab" class="vs-tab-btn is-active" data-vs-tab="invoices" aria-selected="true">
+        Invoices ({{ invoices|length }})
+      </button>
+      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="generate" aria-selected="false">
+        Generate Invoice
+      </button>
+      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="expenses" aria-selected="false">
+        Record Payment &amp; Expense ({{ expenses|length }})
+      </button>
+    </div>
+
+    <!-- Tab 1: Invoices (Default) -->
+    <div class="vs-tab-panel is-active space-y-5" data-vs-panel="invoices">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-sm text-[#0D3B26]">Student Invoices &amp; Counter Collection</h2>
+          <p class="text-[11px] text-gray-500">Showing {{ [invoices|length, 50]|min }} of {{ invoices|length }} invoice(s)</p>
+        </div>
+        <a href="{{ url_for('finance.index', export='csv') }}" class="text-xs font-bold text-emerald-700 hover:underline">Download Invoices CSV &darr;</a>
+      </div>
+
+      <div class="table-wrap">
+        <table class="w-full text-xs text-left vs-card-table vs-sticky-first">
+          <thead>
+            <tr>
+              <th class="pr-3">Invoice</th>
+              <th class="pr-3">Student</th>
+              <th class="pr-3">Fee Label</th>
+              <th class="pr-3 hide-mobile">Due Date</th>
+              <th class="pr-3">Balance Due</th>
+              <th class="pr-3">Status</th>
+              <th class="text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for inv in invoices[:50] %}
+              <tr>
+                <td data-label="Invoice" class="py-3 pr-3 font-mono font-bold text-[#0D3B26] whitespace-nowrap">{{ inv.invoice_no }}</td>
+                <td data-label="Student" class="py-3 pr-3 font-semibold text-[#0D3B26]">
+                  <span class="vs-truncate" title="{{ inv.student.full_name if inv.student else '' }}">{{ inv.student.full_name if inv.student else '-' }}</span>
+                </td>
+                <td data-label="Fee" class="py-3 pr-3">
+                  <span class="vs-truncate" title="{{ inv.fee_label }}">{{ inv.fee_label }}</span>
+                </td>
+                <td data-label="Due Date" class="py-3 pr-3 whitespace-nowrap text-gray-500 hide-mobile">
+                  {{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '—' }}
+                </td>
+                <td data-label="Balance Due" class="py-3 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">₹{{ "%.0f"|format(inv.balance_due) }}</td>
+                <td data-label="Status" class="py-3 pr-3">
+                  <span class="px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap {% if inv.status == 'Paid' %}bg-emerald-100 text-emerald-800{% elif inv.status == 'Partial' %}bg-blue-100 text-blue-800{% else %}bg-amber-100 text-amber-800{% endif %}">
+                    {{ inv.status }}
+                  </span>
+                </td>
+                <td data-label="Action" class="py-3 text-right vs-cell-actions">
+                  <div class="vs-action-row">
+                    {% if inv.balance_due > 0 %}
+                      <form method="POST" action="{{ url_for('finance.collect_offline', inv_id=inv.id) }}" class="inline-flex items-center gap-1.5 flex-wrap">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <select name="mode" aria-label="Payment mode" class="border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs">
+                          <option>Cash</option>
+                          <option>UPI</option>
+                          <option>Cheque</option>
+                        </select>
+                        <button type="submit" class="vs-btn-primary px-3 py-1.5 font-bold">Collect</button>
+                      </form>
+                    {% else %}
+                      <span class="text-emerald-700 font-bold">Paid</span>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="7" class="py-6 text-center text-gray-400 vs-cell-empty">No fee invoices created yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 2: Generate Invoice -->
+    <div class="vs-tab-panel space-y-4" data-vs-panel="generate">
+      <div class="max-w-xl">
+        <h2 class="font-bold text-sm text-[#0D3B26] mb-1">Create Fee Invoice</h2>
+        <p class="text-[11px] text-gray-500 mb-4">Generate a new tuition, transport, or activity fee invoice for an active student.</p>
+        <form method="POST" action="{{ url_for('finance.create_invoice') }}" class="space-y-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div>
-            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Student</label>
-            <select name="student_id" required class="w-full px-3 py-2 border rounded-xl bg-white"><option value="">Select Student</option>{% for s in students %}<option value="{{ s.id }}">{{ s.roll_number }} — {{ s.full_name }} ({{ s.class_section }})</option>{% endfor %}</select>
+            <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Student *</label>
+            <select name="student_id" required class="w-full px-3 py-2.5 border rounded-xl bg-white">
+              <option value="">Select Student</option>
+              {% for s in students %}
+                <option value="{{ s.id }}">{{ s.roll_number }} — {{ s.full_name }} ({{ s.class_section }})</option>
+              {% endfor %}
+            </select>
           </div>
-          <input name="fee_label" required placeholder="Fee Label (e.g., January Fees)" class="w-full px-3 py-2 border rounded-xl">
-          <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Fee Label *</label>
+            <input name="fee_label" required placeholder="e.g. January Tuition Fee" class="w-full px-3 py-2.5 border rounded-xl">
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Amount (INR)</label>
-              <input type="number" name="total_amount" min="1" required placeholder="Amount" class="w-full px-3 py-2 border rounded-xl">
+              <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Amount (INR) *</label>
+              <input type="number" name="total_amount" min="1" required placeholder="Amount" class="w-full px-3 py-2.5 border rounded-xl">
             </div>
             <div>
-              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Due Date</label>
-              <input type="date" name="due_date" required class="w-full px-3 py-2 border rounded-xl">
+              <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Due Date *</label>
+              <input type="date" name="due_date" required class="w-full px-3 py-2.5 border rounded-xl">
             </div>
           </div>
-          <button class="w-full vs-btn-primary py-2">Create Invoice</button>
-        </form>
-      </div>
-      <div class="border-t pt-4">
-        <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Record Expense</h3>
-        <form method="POST" action="{{ url_for('finance.add_expense') }}" class="space-y-2">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input name="title" required placeholder="Expense Title" class="w-full px-3 py-2 border rounded-xl">
-          <div class="grid grid-cols-2 gap-2">
-            <input type="number" name="amount" required placeholder="Amount" class="px-3 py-2 border rounded-xl">
-            <input name="vendor_name" placeholder="Vendor" class="px-3 py-2 border rounded-xl">
+          <div class="pt-1">
+            <button type="submit" class="vs-btn-primary px-6 py-2.5 font-bold w-full sm:w-auto">Create Invoice</button>
           </div>
-          <button class="w-full vs-btn-primary py-2">Save Expense</button>
         </form>
       </div>
     </div>
 
-    <div class="lg:col-span-2 vs-card p-6 overflow-x-auto">
-      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Student Invoices & Counter Collection</h3>
-      <table class="w-full text-xs text-left">
-        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Invoice</th><th class="pb-2">Student</th><th class="pb-2">Fee</th><th class="pb-2">Due</th><th class="pb-2">Status</th><th class="pb-2 text-right">Action</th></tr></thead>
-        <tbody class="divide-y">
-          {% for inv in invoices[:25] %}
-            <tr>
-              <td class="py-2 font-mono">{{ inv.invoice_no }}</td>
-              <td class="py-2 font-semibold text-[#0D3B26]">{{ inv.student.full_name }}</td>
-              <td class="py-2">{{ inv.fee_label }}</td>
-              <td class="py-2 font-bold">₹{{ "%.0f"|format(inv.balance_due) }}</td>
-              <td class="py-2"><span class="px-2 py-0.5 rounded-full font-semibold {% if inv.status == 'Paid' %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">{{ inv.status }}</span></td>
-              <td class="py-2 text-right">
-                {% if inv.balance_due > 0 %}
-                  <form method="POST" action="{{ url_for('finance.collect_offline', inv_id=inv.id) }}" class="inline-flex gap-1">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <select name="mode" class="border rounded px-1.5 py-1 bg-white"><option>Cash</option><option>UPI</option><option>Cheque</option></select>
-                    <button class="vs-btn-primary px-2.5 py-1">Collect</button>
-                  </form>
+    <!-- Tab 3: Record Payment & Expense -->
+    <div class="vs-tab-panel space-y-6" data-vs-panel="expenses">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div>
+          <h2 class="font-bold text-sm text-[#0D3B26] mb-1">Record School Expense</h2>
+          <p class="text-[11px] text-gray-500 mb-4">Log vendor payments, maintenance, supplies, or utility expenses.</p>
+          <form method="POST" action="{{ url_for('finance.add_expense') }}" class="space-y-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+              <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Expense Title *</label>
+              <input name="title" required placeholder="e.g. Electricity Bill / Lab Supplies" class="w-full px-3 py-2.5 border rounded-xl">
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Amount (INR) *</label>
+                <input type="number" name="amount" min="1" required placeholder="Amount" class="w-full px-3 py-2.5 border rounded-xl">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Vendor</label>
+                <input name="vendor_name" placeholder="Vendor Name" class="w-full px-3 py-2.5 border rounded-xl">
+              </div>
+            </div>
+            <button type="submit" class="vs-btn-primary px-6 py-2.5 font-bold w-full sm:w-auto">Save Expense</button>
+          </form>
+        </div>
+
+        <div>
+          <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Expenses ({{ expenses|length }})</h3>
+          <div class="table-wrap">
+            <table class="w-full text-xs text-left vs-card-table">
+              <thead>
+                <tr>
+                  <th class="pr-3">Title</th>
+                  <th class="pr-3">Vendor</th>
+                  <th class="pr-3">Date</th>
+                  <th class="text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for ex in expenses[:15] %}
+                  <tr>
+                    <td data-label="Title" class="py-2.5 pr-3 font-semibold text-[#0D3B26]">{{ ex.title }}</td>
+                    <td data-label="Vendor" class="py-2.5 pr-3 text-gray-600">{{ ex.vendor_name or '—' }}</td>
+                    <td data-label="Date" class="py-2.5 pr-3 text-gray-500 whitespace-nowrap">{{ ex.expense_date.strftime('%d %b %Y') if ex.expense_date else '—' }}</td>
+                    <td data-label="Amount" class="py-2.5 text-right font-bold text-red-700 whitespace-nowrap">₹{{ "%.0f"|format(ex.amount) }}</td>
+                  </tr>
                 {% else %}
-                  <span class="text-emerald-700">Paid</span>
-                {% endif %}
-              </td>
-            </tr>
-          {% else %}
-            <tr><td colspan="6" class="py-6 text-center text-gray-400">No fee invoices created yet.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+                  <tr><td colspan="4" class="py-5 text-center text-gray-400 vs-cell-empty">No expenses recorded yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
-    <div class="vs-card p-6">
-      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Fee Receipts</h3>
+  <!-- Receipts & Payroll Summary -->
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="vs-card p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-sm text-[#0D3B26]">Recent Fee Receipts</h3>
+        <span class="text-[11px] text-gray-500">Showing {{ [receipts|length, 10]|min }} of {{ receipts|length }}</span>
+      </div>
       {% for r in receipts[:10] %}
-        <div class="py-2 border-b flex justify-between">
-          <span><strong>{{ r.receipt_no }}</strong> — {{ r.student.full_name }} (₹{{ "%.0f"|format(r.amount) }})</span>
-          <a href="{{ url_for('finance.receipt_pdf', receipt_id=r.id) }}" class="text-emerald-700 font-semibold">PDF ↓</a>
+        <div class="py-2.5 border-b last:border-b-0 flex flex-wrap items-center justify-between gap-2">
+          <span class="min-w-0"><strong>{{ r.receipt_no }}</strong> — {{ r.student.full_name if r.student else '' }} (₹{{ "%.0f"|format(r.amount) }})</span>
+          <a href="{{ url_for('finance.receipt_pdf', receipt_id=r.id) }}" class="text-emerald-700 font-bold hover:underline shrink-0">PDF &darr;</a>
         </div>
-      {% else %}<p class="text-gray-400">No fee receipts recorded yet.</p>{% endfor %}
+      {% else %}
+        <p class="text-gray-400">No fee receipts recorded yet.</p>
+      {% endfor %}
     </div>
-    <div class="vs-card p-6">
-      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Staff Payroll & Payslips</h3>
+    <div class="vs-card p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-sm text-[#0D3B26]">Staff Payroll &amp; Payslips</h3>
+        <span class="text-[11px] text-gray-500">Showing {{ [payrolls|length, 10]|min }} of {{ payrolls|length }}</span>
+      </div>
       {% for p in payrolls[:10] %}
-        <div class="py-2 border-b flex justify-between">
-          <span><strong>{{ p.staff.full_name }}</strong> ({{ p.month_label }}) — Net ₹{{ "{:,.0f}".format(p.net_salary) }}</span>
-          <a href="{{ url_for('finance.payslip_pdf', payroll_id=p.id) }}" class="text-emerald-700 font-semibold">Payslip PDF ↓</a>
+        <div class="py-2.5 border-b last:border-b-0 flex flex-wrap items-center justify-between gap-2">
+          <span class="min-w-0"><strong>{{ p.staff.full_name if p.staff else '' }}</strong> ({{ p.month_label }}) — Net ₹{{ "{:,.0f}".format(p.net_salary) }}</span>
+          <a href="{{ url_for('finance.payslip_pdf', payroll_id=p.id) }}" class="text-emerald-700 font-bold hover:underline shrink-0">Payslip PDF &darr;</a>
         </div>
-      {% else %}<p class="text-gray-400">Click "Generate Monthly Payroll" above to generate payslips.</p>{% endfor %}
+      {% else %}
+        <p class="text-gray-400">Click &ldquo;Generate Monthly Payroll&rdquo; above to generate payslips.</p>
+      {% endfor %}
     </div>
   </div>
 </div>
