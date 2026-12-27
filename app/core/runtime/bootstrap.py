@@ -38,6 +38,11 @@ def _apply_safe_migrations():
 
     migrations = [
         ("users", "email_verified", bool_true),
+        ("users", "is_banned", "BOOLEAN NOT NULL DEFAULT FALSE" if is_pg else "BOOLEAN NOT NULL DEFAULT 0"),
+        ("users", "banned_until", dt_type),
+        ("users", "ban_reason", "VARCHAR(255) DEFAULT ''"),
+        ("users", "banned_at", dt_type),
+        ("users", "banned_by_id", "INTEGER"),
         ("online_quizzes", "description", "TEXT DEFAULT ''"),
         ("online_quizzes", "scheduled_start", dt_type),
         ("online_quizzes", "scheduled_end", dt_type),
