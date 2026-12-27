@@ -546,7 +546,7 @@ main {
   max-height: 36px !important;
   border-radius: 9999px !important;
   object-fit: cover !important;
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   justify-content: center !important;
   flex-shrink: 0 !important;
@@ -567,7 +567,7 @@ main {
   max-height: 48px !important;
   border-radius: 9999px !important;
   object-fit: cover !important;
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   justify-content: center !important;
   flex-shrink: 0 !important;
@@ -587,7 +587,7 @@ main {
   max-height: 38px !important;
   border-radius: 9999px !important;
   object-fit: cover !important;
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   justify-content: center !important;
   flex-shrink: 0 !important;
@@ -607,7 +607,7 @@ main {
   max-height: 104px !important;
   border-radius: 9999px !important;
   object-fit: cover !important;
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   justify-content: center !important;
   flex-shrink: 0 !important;
@@ -629,6 +629,21 @@ main {
 @keyframes vsToastProgress {
   from { transform: scaleX(1); }
   to   { transform: scaleX(0); }
+}
+
+
+/* Ensure hidden avatar fallbacks and broken images stay strictly hidden (zero double circles) */
+.vs-avatar-topbar.hidden,
+.vs-avatar-sidebar.hidden,
+.vs-avatar-list.hidden,
+.vs-avatar-hero.hidden,
+.vs-pf-avatar.hidden,
+[hidden].vs-avatar-topbar,
+[hidden].vs-avatar-sidebar,
+[hidden].vs-avatar-list,
+[hidden].vs-avatar-hero,
+[hidden].vs-pf-avatar {
+  display: none !important;
 }
 
 /* Prevent alt text or font metrics from ever overlapping circular avatar images */

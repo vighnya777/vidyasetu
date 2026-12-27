@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Admin Panel{% endblock %} — VidyaSetu</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=40) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=42) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -216,7 +216,7 @@
 
         <a href="{{ url_for('profile.index') }}" class="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold text-[#0D3B26] border border-emerald-200 bg-emerald-50/70 rounded-xl hover:bg-emerald-100 whitespace-nowrap shrink-0">
           {% if current_user.photo_url %}
-            <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-topbar" style="width:32px;height:32px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-topbar" style="display:none;width:32px;height:32px;border-radius:9999px;background:#0D3B26;">{{ current_user.initials }}</span>
+            <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-topbar" style="width:32px;height:32px;border-radius:9999px;object-fit:cover;" onerror="this.classList.add('hidden');this.style.display='none';if(this.nextElementSibling){this.nextElementSibling.classList.remove('hidden');this.nextElementSibling.style.display='inline-flex';}"><span class="vs-avatar-topbar hidden" style="display:none;width:32px;height:32px;border-radius:9999px;background:#0D3B26;">{{ current_user.initials }}</span>
           {% else %}
             <span class="vs-avatar-topbar" style="width:32px;height:32px;border-radius:9999px;background:#0D3B26;">{{ current_user.initials }}</span>
           {% endif %}

@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Portal{% endblock %} — {{ school.name if school else 'VidyaSetu' }}</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=38) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=42) }}">
 </head>
 <body class="min-h-screen bg-[#F7F6F2] flex flex-col">
   <header class="bg-[#0D3B26] text-white sticky top-0 z-20">
@@ -23,7 +23,7 @@
       <div class="flex items-center gap-2 sm:gap-3 text-xs">
         <a href="{{ url_for('profile.index') }}" class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 font-semibold">
           {% if current_user.photo_url %}
-            <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-topbar" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-topbar" style="display:none;width:36px;height:36px;border-radius:9999px;">{{ current_user.initials }}</span>
+            <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-topbar" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" onerror="this.classList.add('hidden');this.style.display='none';if(this.nextElementSibling){this.nextElementSibling.classList.remove('hidden');this.nextElementSibling.style.display='inline-flex';}"><span class="vs-avatar-topbar hidden" style="display:none;width:36px;height:36px;border-radius:9999px;">{{ current_user.initials }}</span>
           {% else %}
             <span class="vs-avatar-topbar" style="width:36px;height:36px;border-radius:9999px;">{{ current_user.initials }}</span>
           {% endif %}
