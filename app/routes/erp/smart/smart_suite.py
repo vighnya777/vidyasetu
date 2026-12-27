@@ -1,6 +1,9 @@
+import csv
+import io
+import json
 import os
-from datetime import date, datetime
-from flask import Blueprint, current_app, flash, g, redirect, render_template, request, send_file, url_for
+from datetime import date, datetime, timedelta
+from flask import Blueprint, Response, current_app, flash, g, redirect, render_template, request, send_file, url_for
 from flask_login import current_user
 from werkzeug.utils import secure_filename
 from app.core.security.decorators import current_school_id, roles_required
@@ -18,10 +21,13 @@ from app.models import (
     OnlineQuiz,
     PtmBooking,
     PtmSlot,
+    QuizAdminAuditLog,
     QuizAttempt,
+    QuizAttemptGrant,
     QuizQuestion,
     Route,
     SchoolClass,
+    Section,
     Student,
     StudyMaterial,
     Subject,
@@ -31,6 +37,14 @@ from app.models import (
 from app.services.system.audit_service import log_audit
 from app.services.messaging.channels import send_whatsapp
 from app.services.documents.pdf_service import generate_activity_receipt_pdf, generate_certificate_pdf
+from app.services.smart.quiz_service import (
+    auto_submit_if_expired,
+    ensure_attempt_orders,
+    get_active_grant,
+    log_quiz_admin_action,
+    score_and_finalize_attempt,
+    server_remaining_seconds,
+)
 
 smart_bp = Blueprint("smart", __name__, url_prefix="/admin/smart")
 
@@ -374,6 +388,399 @@ def edit_quiz(quiz_id):
         subjects=subjects,
         exams=exams,
         attempts=attempts,
+    )
+
+
+def _apply_student_quiz_action(sid, quiz, student, action, reason, counting_rule="best", extra_minutes=15, attempt_id=None):
+    """Execute a single admin action on a student's quiz attempt and log to QuizAdminAuditLog."""
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        return False, "A reason (at least 3 characters) is required for this action."
+    if counting_rule not in ("best", "latest"):
+        counting_rule = "best"
+
+    in_prog = (
+        QuizAttempt.query.filter_by(
+            school_id=sid, quiz_id=quiz.id, student_id=student.id, status="In Progress"
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    target_att = None
+    if attempt_id:
+        target_att = QuizAttempt.query.filter_by(
+            id=attempt_id, school_id=sid, quiz_id=quiz.id, student_id=student.id
+        ).first()
+    if not target_att:
+        target_att = in_prog or (
+            QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id, student_id=student.id)
+            .order_by(QuizAttempt.id.desc())
+            .first()
+        )
+
+    if action == "grant_extra":
+        if in_prog:
+            return False, f"{student.full_name} currently has an In Progress attempt. Terminate or Reset it first."
+        # Deactivate any older unconsumed grant for this student/quiz
+        QuizAttemptGrant.query.filter_by(
+            school_id=sid, quiz_id=quiz.id, student_id=student.id, is_consumed=False
+        ).update({"is_consumed": True})
+        grant = QuizAttemptGrant(
+            school_id=sid,
+            quiz_id=quiz.id,
+            student_id=student.id,
+            granted_by_id=current_user.id,
+            action_type="grant_extra",
+            counting_rule=counting_rule,
+            reason=reason,
+            is_consumed=False,
+        )
+        db.session.add(grant)
+        log_quiz_admin_action(
+            sid,
+            quiz.id,
+            current_user.id,
+            "grant_extra",
+            reason,
+            student_id=student.id,
+            attempt_id=target_att.id if target_att else None,
+            details=json.dumps({"counting_rule": counting_rule}),
+        )
+        return True, f"Granted extra attempt to {student.full_name} ({counting_rule} score counts)."
+
+    if action == "reset_attempt":
+        prior = QuizAttempt.query.filter_by(
+            school_id=sid, quiz_id=quiz.id, student_id=student.id
+        ).all()
+        for p in prior:
+            if p.status != "Archived":
+                p.status = "Archived"
+        QuizAttemptGrant.query.filter_by(
+            school_id=sid, quiz_id=quiz.id, student_id=student.id, is_consumed=False
+        ).update({"is_consumed": True})
+        grant = QuizAttemptGrant(
+            school_id=sid,
+            quiz_id=quiz.id,
+            student_id=student.id,
+            granted_by_id=current_user.id,
+            action_type="reset",
+            counting_rule="latest",
+            reason=reason,
+            is_consumed=False,
+        )
+        db.session.add(grant)
+        log_quiz_admin_action(
+            sid,
+            quiz.id,
+            current_user.id,
+            "reset_attempt",
+            reason,
+            student_id=student.id,
+            attempt_id=target_att.id if target_att else None,
+            details=json.dumps({"archived_count": len(prior)}),
+        )
+        return True, f"Reset attempt for {student.full_name} (archived {len(prior)} prior attempt(s))."
+
+    if action == "extend_time":
+        if not in_prog:
+            return False, f"{student.full_name} does not have an active In Progress attempt to extend."
+        mins = max(1, min(180, int(extra_minutes or 15)))
+        now = datetime.utcnow()
+        base_end = in_prog.ends_at if (in_prog.ends_at and in_prog.ends_at > now) else now
+        in_prog.ends_at = base_end + timedelta(minutes=mins)
+        log_quiz_admin_action(
+            sid,
+            quiz.id,
+            current_user.id,
+            "extend_time",
+            reason,
+            student_id=student.id,
+            attempt_id=in_prog.id,
+            details=json.dumps({"extra_minutes": mins, "new_ends_at": in_prog.ends_at.isoformat()}),
+        )
+        return True, f"Extended time for {student.full_name} by {mins} minute(s)."
+
+    if action == "terminate_attempt":
+        if not in_prog:
+            return False, f"{student.full_name} does not have an active In Progress attempt to terminate."
+        score_and_finalize_attempt(
+            quiz,
+            in_prog,
+            auto_submitted=True,
+            auto_reason=f"Terminated by admin ({reason[:120]})",
+        )
+        log_quiz_admin_action(
+            sid,
+            quiz.id,
+            current_user.id,
+            "terminate_attempt",
+            reason,
+            student_id=student.id,
+            attempt_id=in_prog.id,
+            details=json.dumps({"final_score": in_prog.score}),
+        )
+        return True, f"Terminated and auto-submitted attempt for {student.full_name}."
+
+    return False, "Unknown action."
+
+
+@smart_bp.route("/quizzes/<int:quiz_id>/attempts", methods=["GET", "POST"])
+@roles_required("school_admin", "vice_principal", "teacher")
+def quiz_attempts(quiz_id):
+    sid = current_school_id()
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first_or_404()
+
+    # Auto-finalize any expired In Progress attempts on view
+    for ip in QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id, status="In Progress").all():
+        auto_submit_if_expired(quiz, ip)
+
+    if request.method == "POST":
+        action = (request.form.get("action") or "").strip()
+
+        if action == "toggle_results_published":
+            quiz.results_published = not bool(quiz.results_published)
+            log_quiz_admin_action(
+                sid,
+                quiz.id,
+                current_user.id,
+                "publish_results" if quiz.results_published else "unpublish_results",
+                request.form.get("reason", "").strip() or (
+                    "Published exam results to students" if quiz.results_published else "Unpublished exam results"
+                ),
+            )
+            db.session.commit()
+            state = "published to students" if quiz.results_published else "hidden (unpublished)"
+            flash(f"Results for '{quiz.title}' are now {state}.", "success")
+            return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+
+        if action == "toggle_show_answers":
+            quiz.show_answers_after_submit = not bool(quiz.show_answers_after_submit)
+            log_quiz_admin_action(
+                sid,
+                quiz.id,
+                current_user.id,
+                "toggle_answer_key",
+                f"Set show_answers_after_submit={quiz.show_answers_after_submit}",
+            )
+            db.session.commit()
+            flash(
+                f"Answer key visibility after result is now {'ENABLED' if quiz.show_answers_after_submit else 'DISABLED'}.",
+                "success",
+            )
+            return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+
+        if action in ("grant_extra", "reset_attempt", "extend_time", "terminate_attempt"):
+            st_id = request.form.get("student_id", type=int)
+            att_id = request.form.get("attempt_id", type=int)
+            reason = (request.form.get("reason") or "").strip()
+            counting_rule = (request.form.get("counting_rule") or "best").strip().lower()
+            extra_mins = request.form.get("extra_minutes", 15, type=int)
+            st = Student.query.filter_by(id=st_id, school_id=sid).first()
+            if not st:
+                flash("Student not found.", "danger")
+                return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+            ok, msg = _apply_student_quiz_action(
+                sid, quiz, st, action, reason,
+                counting_rule=counting_rule, extra_minutes=extra_mins, attempt_id=att_id,
+            )
+            if ok:
+                db.session.commit()
+                flash(msg, "success")
+            else:
+                db.session.rollback()
+                flash(msg, "danger")
+            return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+
+        if action in ("bulk_grant_extra", "bulk_reset"):
+            reason = (request.form.get("reason") or "").strip()
+            if len(reason) < 3:
+                flash("Please provide a reason (min 3 characters) for bulk actions.", "danger")
+                return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+            counting_rule = (request.form.get("counting_rule") or "best").strip().lower()
+            section_id = request.form.get("section_id", type=int)
+            selected_ids = request.form.getlist("student_ids", type=int)
+            target_students = []
+            if section_id:
+                target_students = Student.query.filter_by(
+                    school_id=sid, class_id=quiz.class_id, section_id=section_id, status="Active"
+                ).all()
+            elif selected_ids:
+                target_students = Student.query.filter(
+                    Student.school_id == sid, Student.id.in_(selected_ids)
+                ).all()
+            if not target_students:
+                flash("Select at least one student or a class-section for bulk action.", "warning")
+                return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+            single_action = "grant_extra" if action == "bulk_grant_extra" else "reset_attempt"
+            ok_cnt = 0
+            skip_cnt = 0
+            for st in target_students:
+                ok, _ = _apply_student_quiz_action(
+                    sid, quiz, st, single_action, reason, counting_rule=counting_rule
+                )
+                if ok:
+                    ok_cnt += 1
+                else:
+                    skip_cnt += 1
+            db.session.commit()
+            flash(
+                f"Bulk {single_action.replace('_', ' ')} applied to {ok_cnt} student(s)"
+                + (f" ({skip_cnt} skipped)." if skip_cnt else "."),
+                "success",
+            )
+            return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+
+        return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
+
+    attempts = (
+        QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id)
+        .order_by(QuizAttempt.updated_at.desc(), QuizAttempt.id.desc())
+        .all()
+    )
+    enrolled_students = (
+        Student.query.filter_by(school_id=sid, class_id=quiz.class_id, status="Active")
+        .order_by(Student.roll_number.asc())
+        .all()
+    )
+    sections = Section.query.filter_by(school_id=sid, class_id=quiz.class_id).order_by(Section.name.asc()).all()
+    active_grants = {
+        g_row.student_id: g_row
+        for g_row in QuizAttemptGrant.query.filter_by(school_id=sid, quiz_id=quiz.id, is_consumed=False).all()
+    }
+    audit_logs = (
+        QuizAdminAuditLog.query.filter_by(school_id=sid, quiz_id=quiz.id)
+        .order_by(QuizAdminAuditLog.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return render_template(
+        "admin/smart/quiz_attempts.html",
+        quiz=quiz,
+        attempts=attempts,
+        enrolled_students=enrolled_students,
+        sections=sections,
+        active_grants=active_grants,
+        audit_logs=audit_logs,
+        server_remaining_seconds=server_remaining_seconds,
+    )
+
+
+@smart_bp.route("/quizzes/<int:quiz_id>/attempts/<int:attempt_id>", methods=["GET", "POST"])
+@roles_required("school_admin", "vice_principal", "teacher")
+def quiz_attempt_detail(quiz_id, attempt_id):
+    sid = current_school_id()
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first_or_404()
+    attempt = QuizAttempt.query.filter_by(id=attempt_id, school_id=sid, quiz_id=quiz.id).first_or_404()
+    student = attempt.student
+
+    if attempt.status == "In Progress":
+        auto_submit_if_expired(quiz, attempt)
+
+    if request.method == "POST":
+        action = (request.form.get("action") or "").strip()
+        reason = (request.form.get("reason") or "").strip()
+        counting_rule = (request.form.get("counting_rule") or "best").strip().lower()
+        extra_mins = request.form.get("extra_minutes", 15, type=int)
+        ok, msg = _apply_student_quiz_action(
+            sid, quiz, student, action, reason,
+            counting_rule=counting_rule, extra_minutes=extra_mins, attempt_id=attempt.id,
+        )
+        if ok:
+            db.session.commit()
+            flash(msg, "success")
+        else:
+            db.session.rollback()
+            flash(msg, "danger")
+        return redirect(url_for("smart.quiz_attempt_detail", quiz_id=quiz.id, attempt_id=attempt.id))
+
+    answers_map = attempt.answers_map
+    try:
+        per_q_secs = json.loads(attempt.per_question_seconds_json or "{}")
+    except Exception:
+        per_q_secs = {}
+    q_order, _ = ensure_attempt_orders(quiz, attempt)
+    q_by_id = {q.id: q for q in quiz.questions}
+    neg = float(quiz.negative_marking or 0.0)
+
+    question_rows = []
+    neg_deducted = 0.0
+    for idx, qid in enumerate(q_order, start=1):
+        q = q_by_id.get(qid)
+        if not q:
+            continue
+        chosen = (answers_map.get(str(q.id)) or "").strip().upper()
+        if not chosen:
+            status = "Unanswered"
+            marks_awarded = 0.0
+        elif chosen == q.correct_option:
+            status = "Correct"
+            marks_awarded = float(q.marks or 1.0)
+        else:
+            status = "Wrong"
+            marks_awarded = -neg if neg > 0 else 0.0
+            neg_deducted += neg
+        question_rows.append({
+            "index": idx,
+            "question": q,
+            "chosen": chosen,
+            "status": status,
+            "marks_awarded": round(marks_awarded, 2),
+            "seconds_spent": int(per_q_secs.get(str(q.id), 0) or 0),
+        })
+
+    if request.args.get("export") == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Exam", quiz.title, "Student", student.full_name if student else "", "Roll", student.roll_number if student else ""])
+        w.writerow(["Attempt #", attempt.attempt_number or 1, "Status", attempt.status, "Score", f"{attempt.score}/{attempt.max_score}", "Percentage", f"{attempt.percentage}%", "Trust Score", f"{attempt.trust_score}%", "Warnings", attempt.violation_count or 0])
+        w.writerow([])
+        w.writerow(["Q#", "Question", "Student Answer", "Correct Answer", "Status", "Marks Awarded", "Time (sec)"])
+        for row in question_rows:
+            w.writerow([
+                row["index"],
+                row["question"].question_text,
+                row["chosen"] or "Unanswered",
+                row["question"].correct_option,
+                row["status"],
+                row["marks_awarded"],
+                row["seconds_spent"],
+            ])
+        filename = f"test_details_quiz{quiz.id}_attempt{attempt.id}.csv"
+        return Response(
+            buf.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": f"attachment; filename={filename}"},
+        )
+
+    proctor_logs = attempt.violation_logs
+    other_attempts = (
+        QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id, student_id=attempt.student_id)
+        .order_by(QuizAttempt.id.desc())
+        .all()
+    )
+    active_grant = get_active_grant(sid, quiz.id, attempt.student_id)
+    audit_logs = (
+        QuizAdminAuditLog.query.filter_by(school_id=sid, quiz_id=quiz.id, student_id=attempt.student_id)
+        .order_by(QuizAdminAuditLog.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    remaining_sec = server_remaining_seconds(quiz, attempt) if attempt.status == "In Progress" else 0
+
+    return render_template(
+        "admin/smart/quiz_attempt_detail.html",
+        quiz=quiz,
+        attempt=attempt,
+        student=student,
+        question_rows=question_rows,
+        neg_deducted=round(neg_deducted, 2),
+        proctor_logs=proctor_logs,
+        other_attempts=other_attempts,
+        active_grant=active_grant,
+        audit_logs=audit_logs,
+        remaining_sec=remaining_sec,
+        saved_count=len(answers_map),
+        total_questions=len(question_rows),
     )
 
 

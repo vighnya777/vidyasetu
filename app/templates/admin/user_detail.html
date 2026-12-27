@@ -306,18 +306,28 @@
     </div>
 
     <div class="vs-card p-5 space-y-2">
-      <h4 class="font-bold text-sm text-[#0D3B26]">Exam Results</h4>
+      <h4 class="font-bold text-sm text-[#0D3B26]">Exam Attempts &amp; Results</h4>
       {% if quiz_attempts or report_cards %}
-        {% for qa in quiz_attempts[:5] %}
-          <div class="flex justify-between py-1 border-b">
-            <span class="truncate pr-2">{{ qa.quiz.title if qa.quiz else 'MCQ Exam' }}</span>
-            <span class="font-bold text-[#0D3B26] whitespace-nowrap">{{ qa.score }}/{{ qa.total_marks }}</span>
+        {% for qa in quiz_attempts[:8] %}
+          <div class="py-1.5 border-b flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-[#0D3B26] truncate">{{ qa.quiz.title if qa.quiz else 'MCQ Exam' }}</div>
+              <div class="text-[10px] text-gray-500">
+                Attempt #{{ qa.attempt_number or 1 }} · {{ qa.status }} · Trust {{ qa.trust_score if qa.trust_score is not none else 100 }}% · {{ qa.violation_count or 0 }} warn
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-bold text-[#0D3B26] whitespace-nowrap">{{ '%g'|format(qa.score) }}/{{ '%g'|format(qa.max_score) }}</span>
+              {% if qa.quiz_id %}
+                <a href="{{ url_for('smart.quiz_attempt_detail', quiz_id=qa.quiz_id, attempt_id=qa.id) }}" class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-bold hover:bg-emerald-100 whitespace-nowrap">Test Details →</a>
+              {% endif %}
+            </div>
           </div>
         {% endfor %}
         {% for rc in report_cards[:3] %}
-          <div class="flex justify-between py-1 border-b">
+          <div class="flex justify-between py-1.5 border-b">
             <span class="truncate pr-2">{{ rc.exam.name if rc.exam else 'Report Card' }}</span>
-            <span class="font-bold text-emerald-700 whitespace-nowrap">{{ rc.percentage }}% ({{ rc.grade }})</span>
+            <span class="font-bold text-emerald-700 whitespace-nowrap">{{ rc.percentage }}% ({{ rc.overall_grade }})</span>
           </div>
         {% endfor %}
       {% else %}

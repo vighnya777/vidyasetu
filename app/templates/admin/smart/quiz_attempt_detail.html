@@ -1,0 +1,219 @@
+{% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}Test Details — {{ student.full_name if student else 'Attempt' }} · {{ quiz.title }}{% endblock %}
+{% block page_title %}Admin Test Details{% endblock %}
+{% block content %}
+{% set trust = attempt.trust_score if attempt.trust_score is not none else 100 %}
+<div class="space-y-6 text-xs">
+  <!-- Top Bar & Export/Print -->
+  <div class="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="flex flex-wrap items-center gap-2 mb-1">
+        <a href="{{ url_for('smart.quiz_attempts', quiz_id=quiz.id) }}" class="text-emerald-700 font-bold hover:underline">← Back to Exam Attempts</a>
+        {% if student and student.user_id %}
+          <span class="text-gray-300">|</span>
+          <a href="{{ url_for('users.detail', user_id=student.user_id) }}" class="text-emerald-700 font-bold hover:underline">Open Admin User Details →</a>
+        {% endif %}
+      </div>
+      <h2 class="text-xl font-extrabold text-[#0D3B26]">{{ quiz.title }} — Attempt #{{ attempt.attempt_number or 1 }}</h2>
+      <p class="text-xs text-gray-500 mt-0.5">
+        {{ student.full_name if student else 'Student' }} · Roll {{ student.roll_number if student else '-' }} · {{ student.class_section if student else '' }}
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 print:hidden">
+      <a href="{{ url_for('smart.quiz_attempt_detail', quiz_id=quiz.id, attempt_id=attempt.id, export='csv') }}" class="px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100">
+        Export CSV ↓
+      </a>
+      <button type="button" onclick="window.print()" class="vs-btn-primary px-4 py-2 font-bold">
+        Print Report
+      </button>
+    </div>
+  </div>
+
+  <!-- 3 Summary Cards: Student, Attempt, Save/Sync Health -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <!-- 1. Student Summary -->
+    <div class="vs-card p-5 space-y-2">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-sm text-[#0D3B26]">Student Summary</h3>
+        {% if student and student.user_id %}
+          <a href="{{ url_for('users.detail', user_id=student.user_id) }}" class="text-emerald-700 font-bold hover:underline">User Profile →</a>
+        {% endif %}
+      </div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Full Name</span><span class="font-bold text-[#0D3B26]">{{ student.full_name if student else '-' }}</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Roll / Adm No</span><span class="font-semibold">{{ student.roll_number if student else '-' }} / {{ student.admission_no if student else '-' }}</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Class &amp; Section</span><span class="font-semibold">{{ student.class_section if student else '-' }}</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Client IP</span><span class="font-mono text-[11px]">{{ attempt.client_ip or '—' }}</span></div>
+      <div class="flex justify-between py-1"><span class="text-gray-500">Device</span><span class="truncate max-w-[180px]" title="{{ attempt.device_info or '' }}">{{ attempt.device_info or '—' }}</span></div>
+    </div>
+
+    <!-- 2. Attempt Summary -->
+    <div class="vs-card p-5 space-y-2">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-sm text-[#0D3B26]">Attempt Summary</h3>
+        <span class="px-2.5 py-0.5 rounded-full font-bold {{ 'bg-blue-100 text-blue-900' if attempt.status == 'In Progress' else ('bg-emerald-100 text-emerald-900' if attempt.status in ('Submitted', 'Auto-Submitted') else 'bg-gray-200 text-gray-700') }}">{{ attempt.status }}</span>
+      </div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Score &amp; Percentage</span><span class="font-extrabold text-[#0D3B26]">{{ '%g'|format(attempt.score) }} / {{ '%g'|format(attempt.max_score) }} ({{ attempt.percentage }}%)</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Correct / Wrong / Skipped</span><span><strong class="text-emerald-700">{{ attempt.correct_count }}</strong> / <strong class="text-red-600">{{ attempt.wrong_count }}</strong> / <strong>{{ attempt.unanswered_count }}</strong></span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Negative Marks Deducted</span><span class="font-semibold text-red-700">-{{ '%g'|format(neg_deducted) }}</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Time Taken / Counting Rule</span><span>{{ (attempt.time_taken_seconds // 60) }}m {{ (attempt.time_taken_seconds % 60) }}s · <strong>{{ attempt.counting_rule or 'best' }}</strong></span></div>
+      <div class="flex justify-between py-1"><span class="text-gray-500">Started / Submitted</span><span class="text-[11px]">{{ attempt.started_at.strftime('%d %b %I:%M %p') if attempt.started_at else '-' }} → {{ attempt.submitted_at.strftime('%I:%M %p') if attempt.submitted_at else 'Live' }}</span></div>
+    </div>
+
+    <!-- 3. Save / Sync Health & Proctoring -->
+    <div class="vs-card p-5 space-y-2">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-sm text-[#0D3B26]">Save / Sync Health</h3>
+        <span class="px-2.5 py-0.5 rounded-full font-bold {{ 'bg-emerald-50 text-emerald-800' if trust >= 85 else ('bg-amber-100 text-amber-900' if trust >= 60 else 'bg-red-100 text-red-800') }}">Trust {{ trust }}%</span>
+      </div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Saved Answers vs Total</span><span class="font-bold text-[#0D3B26]">{{ saved_count }} / {{ total_questions }}</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Failed Save Requests</span><span class="font-bold {{ 'text-red-600' if (attempt.save_failures_count or 0) > 0 else 'text-emerald-700' }}">{{ attempt.save_failures_count or 0 }}</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Refresh / Resume Events</span><span class="font-semibold">{{ attempt.refresh_events_count or 0 }}</span></div>
+      <div class="flex justify-between py-1 border-b"><span class="text-gray-500">Counted Warnings</span><span class="font-bold {{ 'text-red-600' if (attempt.violation_count or 0) > 0 else 'text-emerald-700' }}">{{ attempt.violation_count or 0 }} / {{ quiz.max_warnings or 5 }}</span></div>
+      <div class="flex justify-between py-1"><span class="text-gray-500">Last Saved At</span><span class="text-[11px]">{{ attempt.last_saved_at.strftime('%d %b %Y, %I:%M:%S %p') if attempt.last_saved_at else '—' }}</span></div>
+    </div>
+  </div>
+
+  <!-- Admin Actions Panel -->
+  <div class="vs-card p-5 space-y-3 print:hidden">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Admin Actions for {{ student.full_name if student else 'Student' }}</h3>
+      {% if active_grant %}
+        <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">Active Extra Attempt Grant ({{ active_grant.counting_rule }})</span>
+      {% endif %}
+    </div>
+    <form method="POST" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Action *</label>
+        <select name="action" class="w-full px-3 py-2 border rounded-xl bg-white">
+          {% if attempt.status == 'In Progress' %}
+            <option value="extend_time">Extend Time</option>
+            <option value="terminate_attempt">Terminate &amp; Auto-Submit</option>
+            <option value="reset_attempt">Reset Attempt (Archive)</option>
+          {% else %}
+            <option value="grant_extra">Grant Extra Attempt</option>
+            <option value="reset_attempt">Reset Attempt (Archive)</option>
+          {% endif %}
+        </select>
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Score Rule / Extra Mins</label>
+        <div class="flex gap-1.5">
+          <select name="counting_rule" class="w-full px-2 py-2 border rounded-xl bg-white">
+            <option value="best">Best Score</option>
+            <option value="latest">Latest Score</option>
+          </select>
+          {% if attempt.status == 'In Progress' %}
+            <input type="number" name="extra_minutes" value="15" min="1" max="180" class="w-20 px-2 py-2 border rounded-xl" title="Extra minutes">
+          {% endif %}
+        </div>
+      </div>
+      <div class="md:col-span-2">
+        <label class="block font-semibold text-[#0D3B26] mb-1">Required Reason *</label>
+        <input type="text" name="reason" required minlength="3" placeholder="Enter reason for audit log..." class="w-full px-3 py-2 border rounded-xl bg-white">
+      </div>
+      <div>
+        <button type="submit" onclick="return confirm('Confirm this admin exam action?');" class="w-full vs-btn-primary py-2.5 font-bold">Apply Action</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Question-Wise Breakdown Table -->
+  <div class="vs-card p-6 overflow-x-auto space-y-3">
+    <h3 class="font-bold text-sm text-[#0D3B26]">Question-Wise Response Breakdown ({{ question_rows|length }} Questions)</h3>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Q#</th>
+          <th class="pb-2 pr-3">Question &amp; Options</th>
+          <th class="pb-2 pr-3">Student Answer</th>
+          <th class="pb-2 pr-3">Correct Answer</th>
+          <th class="pb-2 pr-3">Marks</th>
+          <th class="pb-2 text-right">Time</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for row in question_rows %}
+          {% set q = row.question %}
+          <tr>
+            <td class="py-3 pr-3 font-bold text-[#0D3B26] align-top">Q{{ row.index }}</td>
+            <td class="py-3 pr-3 align-top">
+              <div class="font-semibold text-[#0D3B26]">{{ q.question_text|format_math }}</div>
+              <div class="text-[11px] text-gray-500 mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5">
+                <span><strong>A.</strong> {{ q.option_a|format_math }}</span>
+                <span><strong>B.</strong> {{ q.option_b|format_math }}</span>
+                <span><strong>C.</strong> {{ q.option_c|format_math }}</span>
+                <span><strong>D.</strong> {{ q.option_d|format_math }}</span>
+              </div>
+            </td>
+            <td class="py-3 pr-3 align-top whitespace-nowrap">
+              {% if row.status == 'Correct' %}
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">{{ row.chosen }} (Correct)</span>
+              {% elif row.status == 'Wrong' %}
+                <span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">{{ row.chosen }} (Wrong)</span>
+              {% else %}
+                <span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 font-semibold">Unanswered</span>
+              {% endif %}
+            </td>
+            <td class="py-3 pr-3 align-top font-bold text-emerald-800 whitespace-nowrap">{{ q.correct_option }}</td>
+            <td class="py-3 pr-3 align-top font-bold whitespace-nowrap {{ 'text-emerald-700' if row.marks_awarded > 0 else ('text-red-600' if row.marks_awarded < 0 else 'text-gray-500') }}">
+              {{ '+' if row.marks_awarded > 0 else '' }}{{ '%g'|format(row.marks_awarded) }}
+            </td>
+            <td class="py-3 text-right align-top text-gray-500 whitespace-nowrap">{{ row.seconds_spent }}s</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Violation & Proctoring Timeline -->
+  <div class="vs-card p-6 overflow-x-auto space-y-3">
+    <h3 class="font-bold text-sm text-[#0D3B26]">Proctoring &amp; Violation Timeline ({{ proctor_logs|length }} Events)</h3>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Timestamp</th>
+          <th class="pb-2 pr-3">Event Type</th>
+          <th class="pb-2 pr-3">Detail</th>
+          <th class="pb-2 pr-3">Warning #</th>
+          <th class="pb-2 text-right">Trust After</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for ev in proctor_logs %}
+          <tr>
+            <td class="py-2 pr-3 whitespace-nowrap text-gray-500">{{ ev.get('at', '-') }}</td>
+            <td class="py-2 pr-3 font-bold text-[#0D3B26]">{{ ev.get('type', '-') }}</td>
+            <td class="py-2 pr-3 text-gray-700">{{ ev.get('detail', '') }}</td>
+            <td class="py-2 pr-3">
+              {% if ev.get('warning_no') %}
+                <span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">Warning #{{ ev.get('warning_no') }}</span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">Info</span>
+              {% endif %}
+            </td>
+            <td class="py-2 text-right font-bold text-[#0D3B26]">{{ ev.get('trust_after') if ev.get('trust_after') is not none else '—' }}%</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="py-5 text-center text-gray-400">Clean exam session — zero proctoring alerts recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Other Attempts by Same Student -->
+  {% if other_attempts|length > 1 %}
+  <div class="vs-card p-5 space-y-2">
+    <h3 class="font-bold text-sm text-[#0D3B26]">All Attempts by {{ student.full_name if student else 'Student' }} for This Exam</h3>
+    <div class="flex flex-wrap gap-2">
+      {% for oa in other_attempts %}
+        <a href="{{ url_for('smart.quiz_attempt_detail', quiz_id=quiz.id, attempt_id=oa.id) }}" class="px-3 py-1.5 rounded-xl border text-xs font-bold {{ 'bg-[#0D3B26] text-white border-[#0D3B26]' if oa.id == attempt.id else 'bg-[#F7F6F2] text-[#0D3B26] border-gray-200 hover:bg-emerald-50' }}">
+          Attempt #{{ oa.attempt_number or 1 }} · {{ oa.status }} · {{ '%g'|format(oa.score) }}/{{ '%g'|format(oa.max_score) }}
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

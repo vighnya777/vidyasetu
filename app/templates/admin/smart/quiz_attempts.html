@@ -1,0 +1,320 @@
+{% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}Attempts &amp; Extra Attempts — {{ quiz.title }}{% endblock %}
+{% block page_title %}Exam Attempts &amp; Extra Attempt Control{% endblock %}
+{% block content %}
+<div class="space-y-6 text-xs">
+  <!-- Header & Publish Controls -->
+  <div class="vs-card p-6 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="flex flex-wrap items-center gap-2 mb-1">
+        <a href="{{ url_for('smart.quizzes') }}" class="text-emerald-700 font-bold hover:underline">← All MCQ Exams</a>
+        <span class="text-gray-300">|</span>
+        <a href="{{ url_for('smart.edit_quiz', quiz_id=quiz.id) }}" class="text-emerald-700 font-bold hover:underline">Edit Questions</a>
+      </div>
+      <h2 class="text-xl font-extrabold text-[#0D3B26]">{{ quiz.title }}</h2>
+      <p class="text-xs text-gray-500 mt-0.5">
+        {{ quiz.school_class.name if quiz.school_class else '' }} · {{ quiz.subject.name if quiz.subject else '' }} · {{ quiz.questions|length }} Questions · {{ '%g'|format(quiz.total_marks) }} Marks · {{ quiz.duration_minutes }} Mins
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="POST" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="toggle_results_published">
+        <button type="submit" class="px-4 py-2 rounded-xl font-bold {{ 'bg-amber-100 text-amber-900 border border-amber-300' if quiz.results_published else 'vs-btn-primary' }}">
+          {{ 'Unpublish Results' if quiz.results_published else 'Publish Results to Students' }}
+        </button>
+      </form>
+      <form method="POST" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="toggle_show_answers">
+        <button type="submit" class="px-3.5 py-2 rounded-xl border font-bold {{ 'bg-emerald-50 border-emerald-300 text-emerald-900' if quiz.show_answers_after_submit else 'bg-white border-gray-300 text-gray-700' }}">
+          Answer Key: {{ 'Shown After Result' if quiz.show_answers_after_submit else 'Hidden' }}
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Status Strip -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Results Status</div>
+      <div class="text-lg font-extrabold mt-1 {{ 'text-emerald-700' if quiz.results_published else 'text-amber-700' }}">
+        {{ 'Published' if quiz.results_published else 'Unpublished' }}
+      </div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Attempts</div>
+      <div class="text-lg font-extrabold text-[#0D3B26] mt-1">{{ attempts|length }}</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Active Grants</div>
+      <div class="text-lg font-extrabold text-emerald-700 mt-1">{{ active_grants|length }}</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Enrolled Students</div>
+      <div class="text-lg font-extrabold text-[#0D3B26] mt-1">{{ enrolled_students|length }}</div>
+    </div>
+  </div>
+
+  <!-- Student Attempts Table -->
+  <div class="vs-card p-6 overflow-x-auto space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-bold text-sm text-[#0D3B26]">All Student Attempts ({{ attempts|length }})</h3>
+      <span class="text-[11px] text-gray-500">Click any student's Test Details to inspect question-by-question answers, violations &amp; sync health</span>
+    </div>
+
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Student</th>
+          <th class="pb-2 pr-3">Attempt &amp; Status</th>
+          <th class="pb-2 pr-3">Score</th>
+          <th class="pb-2 pr-3">Warnings &amp; Trust</th>
+          <th class="pb-2 pr-3">Timestamps &amp; Device</th>
+          <th class="pb-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for a in attempts %}
+          {% set st = a.student %}
+          {% set trust = a.trust_score if a.trust_score is not none else 100 %}
+          {% set grant = active_grants.get(a.student_id) %}
+          <tr>
+            <td class="py-3 pr-3">
+              <div class="font-bold text-[#0D3B26]">
+                {% if st and st.user_id %}
+                  <a href="{{ url_for('users.detail', user_id=st.user_id) }}" class="hover:underline">{{ st.full_name }}</a>
+                {% else %}
+                  {{ st.full_name if st else 'Unknown' }}
+                {% endif %}
+              </div>
+              <div class="text-[11px] text-gray-500">
+                {{ st.class_section if st else '' }} · Roll {{ st.roll_number if st else '-' }}
+              </div>
+              {% if grant %}
+                <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold">
+                  Extra Attempt Ready ({{ grant.counting_rule }})
+                </span>
+              {% endif %}
+            </td>
+            <td class="py-3 pr-3">
+              <div class="font-bold text-[#0D3B26]">Attempt #{{ a.attempt_number or 1 }}</div>
+              {% if a.status == 'In Progress' %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[10px] font-bold">In Progress ({{ (server_remaining_seconds(quiz, a) // 60) }}m left)</span>
+              {% elif a.status in ('Submitted', 'Auto-Submitted') %}
+                <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold">{{ a.status }}</span>
+              {% else %}
+                <span class="inline-block px-2 py-0.5 rounded-full bg-gray-200 text-gray-700 text-[10px] font-bold">{{ a.status }}</span>
+              {% endif %}
+            </td>
+            <td class="py-3 pr-3">
+              {% if a.status == 'In Progress' %}
+                <span class="text-gray-400">Live ({{ a.answers_map|length }}/{{ quiz.questions|length }} saved)</span>
+              {% else %}
+                <div class="font-bold text-[#0D3B26]">{{ '%g'|format(a.score) }} / {{ '%g'|format(a.max_score) }}</div>
+                <div class="text-[11px] text-gray-500">{{ a.percentage }}% · {{ a.counting_rule or 'best' }}</div>
+              {% endif %}
+            </td>
+            <td class="py-3 pr-3">
+              <div class="flex flex-wrap items-center gap-1">
+                <span class="px-2 py-0.5 rounded-full font-bold {{ 'bg-red-100 text-red-800' if (a.violation_count or 0) > 0 else 'bg-emerald-50 text-emerald-800' }}">
+                  {{ a.violation_count or 0 }} Warning{{ '' if (a.violation_count or 0) == 1 else 's' }}
+                </span>
+                <span class="px-2 py-0.5 rounded-full font-bold {{ 'bg-emerald-50 text-emerald-800' if trust >= 85 else ('bg-amber-100 text-amber-900' if trust >= 60 else 'bg-red-100 text-red-800') }}">
+                  Trust {{ trust }}%
+                </span>
+              </div>
+              <div class="text-[10px] text-gray-500 mt-0.5">
+                Save errs: {{ a.save_failures_count or 0 }} · Refreshes: {{ a.refresh_events_count or 0 }}
+              </div>
+            </td>
+            <td class="py-3 pr-3 text-[11px] text-gray-600">
+              <div>Start: {{ a.started_at.strftime('%d %b, %I:%M %p') if a.started_at else '-' }}</div>
+              <div>Sub: {{ a.submitted_at.strftime('%d %b, %I:%M %p') if a.submitted_at else '—' }}</div>
+              <div class="text-[10px] text-gray-400 truncate max-w-[180px]" title="{{ a.device_info or '' }}">{{ a.client_ip or '' }} {{ (a.device_info or '')[:28] }}</div>
+            </td>
+            <td class="py-3 text-right whitespace-nowrap">
+              <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                <a href="{{ url_for('smart.quiz_attempt_detail', quiz_id=quiz.id, attempt_id=a.id) }}" class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">
+                  Test Details →
+                </a>
+                {% if a.status == 'In Progress' %}
+                  <button type="button" onclick="openActionModal('extend_time', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 font-bold hover:bg-blue-100">
+                    Extend Time
+                  </button>
+                  <button type="button" onclick="openActionModal('terminate_attempt', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold hover:bg-red-100">
+                    Terminate
+                  </button>
+                {% else %}
+                  <button type="button" onclick="openActionModal('grant_extra', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-bold hover:bg-emerald-100">
+                    Grant Extra Attempt
+                  </button>
+                  <button type="button" onclick="openActionModal('reset_attempt', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 font-bold hover:bg-amber-100">
+                    Reset
+                  </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="py-6 text-center text-gray-400">No student attempts recorded for this exam yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Bulk Grant / Reset Panel -->
+  <div class="vs-card p-6 space-y-4">
+    <div>
+      <h3 class="font-bold text-sm text-[#0D3B26]">Bulk Extra Attempt / Reset (Selected Students or Whole Section)</h3>
+      <p class="text-[11px] text-gray-500">Every bulk action requires a reason and is recorded in the audit log below.</p>
+    </div>
+    <form method="POST" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Action *</label>
+          <select name="action" class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="bulk_grant_extra">Bulk Grant Extra Attempt</option>
+            <option value="bulk_reset">Bulk Reset Attempts (Archive Old)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Score Counting Rule</label>
+          <select name="counting_rule" class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="best">Best Score Counts</option>
+            <option value="latest">Latest Score Counts</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Whole Section (Optional)</label>
+          <select name="section_id" class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">-- Use checked students below --</option>
+            {% for sec in sections %}
+              <option value="{{ sec.id }}">Section {{ sec.name }} (All Active Students)</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Required Reason *</label>
+          <input type="text" name="reason" required minlength="3" placeholder="e.g. Network outage during lab slot" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+      </div>
+
+      <div class="max-h-44 overflow-y-auto p-3 rounded-xl bg-[#F7F6F2] border border-gray-200 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+        {% for st in enrolled_students %}
+          <label class="flex items-center gap-2 text-xs cursor-pointer">
+            <input type="checkbox" name="student_ids" value="{{ st.id }}" class="rounded text-emerald-600">
+            <span class="truncate"><strong>{{ st.roll_number }}</strong> — {{ st.full_name }} ({{ st.section.name if st.section else '' }})</span>
+          </label>
+        {% else %}
+          <span class="text-gray-400">No enrolled students in this class.</span>
+        {% endfor %}
+      </div>
+
+      <div class="flex justify-end">
+        <button type="submit" onclick="return confirm('Apply this bulk exam action to the selected students/section?');" class="vs-btn-primary px-5 py-2.5 font-bold">
+          Apply Bulk Action
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Audit Log -->
+  <div class="vs-card p-6 overflow-x-auto space-y-3">
+    <h3 class="font-bold text-sm text-[#0D3B26]">Admin Exam Action Audit Log ({{ audit_logs|length }})</h3>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Date &amp; Time</th>
+          <th class="pb-2 pr-3">Admin</th>
+          <th class="pb-2 pr-3">Action</th>
+          <th class="pb-2 pr-3">Student</th>
+          <th class="pb-2">Reason</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for lg in audit_logs %}
+          <tr>
+            <td class="py-2 pr-3 whitespace-nowrap text-gray-500">{{ lg.created_at.strftime('%d %b %Y, %I:%M %p') }}</td>
+            <td class="py-2 pr-3 font-semibold text-[#0D3B26]">{{ lg.admin_user.full_name if lg.admin_user else 'Admin' }}</td>
+            <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-900 font-bold">{{ lg.action }}</span></td>
+            <td class="py-2 pr-3">{{ lg.student.full_name if lg.student else 'All / Exam' }}</td>
+            <td class="py-2 text-gray-700">{{ lg.reason }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="py-5 text-center text-gray-400">No admin exam actions logged yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Confirmation + Reason Modal for Per-Student Actions -->
+<div id="actionModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+    <h3 id="actionModalTitle" class="text-base font-extrabold text-[#0D3B26]">Confirm Action</h3>
+    <p id="actionModalDesc" class="text-xs text-gray-600"></p>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" id="modalActionInput">
+      <input type="hidden" name="student_id" id="modalStudentInput">
+      <input type="hidden" name="attempt_id" id="modalAttemptInput">
+
+      <div id="modalCountingWrap" class="hidden">
+        <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Which Score Counts?</label>
+        <select name="counting_rule" class="w-full px-3 py-2 border rounded-xl bg-white text-xs">
+          <option value="best">Best Score (Higher of old and new)</option>
+          <option value="latest">Latest Score (New attempt replaces old)</option>
+        </select>
+      </div>
+
+      <div id="modalExtendWrap" class="hidden">
+        <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Extra Minutes to Add (1–180)</label>
+        <input type="number" name="extra_minutes" value="15" min="1" max="180" class="w-full px-3 py-2 border rounded-xl text-xs">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Reason (Required for Audit Log) *</label>
+        <input type="text" name="reason" id="modalReasonInput" required minlength="3" placeholder="Explain why this action is being taken..." class="w-full px-3 py-2 border rounded-xl text-xs">
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeActionModal()" class="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-5 py-2 text-xs font-bold">Confirm &amp; Apply</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function openActionModal(action, studentId, attemptId, studentName) {
+  document.getElementById("modalActionInput").value = action;
+  document.getElementById("modalStudentInput").value = studentId;
+  document.getElementById("modalAttemptInput").value = attemptId || "";
+  document.getElementById("modalReasonInput").value = "";
+  const titles = {
+    grant_extra: "Grant Extra Attempt — " + studentName,
+    reset_attempt: "Reset Attempt — " + studentName,
+    extend_time: "Extend Exam Timer — " + studentName,
+    terminate_attempt: "Terminate Live Attempt — " + studentName,
+  };
+  const descs = {
+    grant_extra: "Allows the student to take an extra attempt while keeping their previous attempt archived/superseded for audit.",
+    reset_attempt: "Archives all prior attempts for this student and unlocks a fresh attempt.",
+    extend_time: "Extends the server-side exam deadline (ends_at) for this student's active attempt.",
+    terminate_attempt: "Immediately ends and grades this student's In Progress attempt using their saved answers.",
+  };
+  document.getElementById("actionModalTitle").textContent = titles[action] || "Confirm Action";
+  document.getElementById("actionModalDesc").textContent = descs[action] || "";
+  document.getElementById("modalCountingWrap").classList.toggle("hidden", action !== "grant_extra");
+  document.getElementById("modalExtendWrap").classList.toggle("hidden", action !== "extend_time");
+  document.getElementById("actionModal").classList.remove("hidden");
+}
+function closeActionModal() {
+  document.getElementById("actionModal").classList.add("hidden");
+}
+</script>
+{% endblock %}
