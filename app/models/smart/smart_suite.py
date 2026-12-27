@@ -40,6 +40,7 @@ class OnlineQuiz(TimestampMixin, db.Model):
     allow_view_all_questions = db.Column(db.Boolean, default=True)
     show_answers_after_submit = db.Column(db.Boolean, default=True)
     is_published = db.Column(db.Boolean, default=False)
+    results_published = db.Column(db.Boolean, default=False)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
 
     school_class = db.relationship("SchoolClass")
@@ -127,6 +128,17 @@ class QuizAttempt(TimestampMixin, db.Model):
     trust_score = db.Column(db.Integer, default=100)
     webcam_enabled = db.Column(db.Boolean, default=False)
     fast_answer_flagged = db.Column(db.Boolean, default=False)
+    ends_at = db.Column(db.DateTime, nullable=True)
+    attempt_number = db.Column(db.Integer, default=1)
+    counting_rule = db.Column(db.String(20), default="best")
+    marked_review_json = db.Column(db.Text, default="[]")
+    question_order_json = db.Column(db.Text, default="[]")
+    option_order_json = db.Column(db.Text, default="{}")
+    save_failures_count = db.Column(db.Integer, default=0)
+    refresh_events_count = db.Column(db.Integer, default=0)
+    last_saved_at = db.Column(db.DateTime, nullable=True)
+    per_question_seconds_json = db.Column(db.Text, default="{}")
+    superseded_by_id = db.Column(db.Integer, nullable=True)
     quiz = db.relationship("OnlineQuiz")
     student = db.relationship("Student")
 
@@ -144,6 +156,38 @@ class QuizAttempt(TimestampMixin, db.Model):
         except Exception:
             return []
 
+    @property
+    def marked_review_list(self) -> list:
+        try:
+            v = json.loads(self.marked_review_json or "[]")
+            return [int(x) for x in v] if isinstance(v, list) else []
+        except Exception:
+            return []
+
+    @property
+    def question_order_list(self) -> list:
+        try:
+            v = json.loads(self.question_order_json or "[]")
+            return [int(x) for x in v] if isinstance(v, list) else []
+        except Exception:
+            return []
+
+    @property
+    def option_order_map(self) -> dict:
+        try:
+            v = json.loads(self.option_order_json or "{}")
+            return v if isinstance(v, dict) else {}
+        except Exception:
+            return {}
+
+    @property
+    def per_question_seconds_map(self) -> dict:
+        try:
+            v = json.loads(self.per_question_seconds_json or "{}")
+            return v if isinstance(v, dict) else {}
+        except Exception:
+            return {}
+
     def recalculate_trust_score(self) -> int:
         score = 100
         score -= int(self.tab_switches or 0) * 15
@@ -159,8 +203,6 @@ class QuizAttempt(TimestampMixin, db.Model):
             - int(self.devtools_attempts or 0),
         )
         score -= extra_events * 10
-        if self.fast_answer_flagged:
-            score -= 15
         self.trust_score = max(0, min(100, score))
         return self.trust_score
 
@@ -240,3 +282,38 @@ class ActivityFee(TimestampMixin, db.Model):
     receipt_no = db.Column(db.String(40), default="")
     paid_at = db.Column(db.DateTime, nullable=True)
     student = db.relationship("Student")
+
+
+class QuizAttemptGrant(TimestampMixin, db.Model):
+    __tablename__ = "quiz_attempt_grants"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    quiz_id = db.Column(db.Integer, db.ForeignKey("online_quizzes.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    granted_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    action_type = db.Column(db.String(30), default="grant_extra", nullable=False)
+    counting_rule = db.Column(db.String(20), default="best", nullable=False)
+    reason = db.Column(db.String(300), default="", nullable=False)
+    is_consumed = db.Column(db.Boolean, default=False, nullable=False)
+    consumed_attempt_id = db.Column(db.Integer, nullable=True)
+
+    quiz = db.relationship("OnlineQuiz")
+    student = db.relationship("Student")
+    granted_by = db.relationship("User", foreign_keys=[granted_by_id])
+
+
+class QuizAdminAuditLog(TimestampMixin, db.Model):
+    __tablename__ = "quiz_admin_audit_logs"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    quiz_id = db.Column(db.Integer, db.ForeignKey("online_quizzes.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=True, index=True)
+    attempt_id = db.Column(db.Integer, db.ForeignKey("quiz_attempts.id"), nullable=True)
+    admin_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    action = db.Column(db.String(40), nullable=False)
+    reason = db.Column(db.String(300), default="", nullable=False)
+    details = db.Column(db.Text, default="")
+
+    quiz = db.relationship("OnlineQuiz")
+    student = db.relationship("Student")
+    admin_user = db.relationship("User", foreign_keys=[admin_user_id])

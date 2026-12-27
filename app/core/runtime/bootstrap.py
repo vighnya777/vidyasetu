@@ -104,6 +104,18 @@ def _apply_safe_migrations():
         ("quiz_attempts", "trust_score", "INTEGER DEFAULT 100"),
         ("quiz_attempts", "webcam_enabled", bool_false_null),
         ("quiz_attempts", "fast_answer_flagged", bool_false_null),
+        ("online_quizzes", "results_published", bool_false_null),
+        ("quiz_attempts", "ends_at", dt_type),
+        ("quiz_attempts", "attempt_number", "INTEGER DEFAULT 1"),
+        ("quiz_attempts", "counting_rule", "VARCHAR(20) DEFAULT 'best'"),
+        ("quiz_attempts", "marked_review_json", "TEXT DEFAULT '[]'"),
+        ("quiz_attempts", "question_order_json", "TEXT DEFAULT '[]'"),
+        ("quiz_attempts", "option_order_json", "TEXT DEFAULT '{}'"),
+        ("quiz_attempts", "save_failures_count", "INTEGER DEFAULT 0"),
+        ("quiz_attempts", "refresh_events_count", "INTEGER DEFAULT 0"),
+        ("quiz_attempts", "last_saved_at", dt_type),
+        ("quiz_attempts", "per_question_seconds_json", "TEXT DEFAULT '{}'"),
+        ("quiz_attempts", "superseded_by_id", "INTEGER"),
     ]
 
     inspector = sa_inspect(db.engine)

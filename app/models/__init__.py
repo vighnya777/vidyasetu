@@ -82,6 +82,8 @@ from app.models.smart.smart_suite import (
     OnlineQuiz,
     QuizQuestion,
     QuizAttempt,
+    QuizAttemptGrant,
+    QuizAdminAuditLog,
     StudyMaterial,
     HomeworkSubmission,
     CertificateRequest,
