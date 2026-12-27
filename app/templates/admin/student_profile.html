@@ -1,6 +1,15 @@
 {% extends 'base_admin.html' %}
 {% block title %}{{ student.full_name }}{% endblock %}
 {% block page_title %}Student Profile — {{ student.full_name }}{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('students.index') }}">Students</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">{{ student.full_name }}</span>
+</nav>
+{% endblock %}
 {% block content %}
 <div class="space-y-6">
   <div class="vs-card p-6 flex flex-wrap items-center justify-between gap-4">

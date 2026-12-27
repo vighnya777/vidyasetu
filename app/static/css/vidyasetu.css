@@ -744,6 +744,11 @@ html, body {
   gap: 6px;
   flex-wrap: nowrap;
 }
+.vs-action-row > a,
+.vs-action-row > button,
+.vs-action-row > form > button {
+  white-space: nowrap;
+}
 .vs-overflow-wrap {
   position: relative;
   display: inline-flex;

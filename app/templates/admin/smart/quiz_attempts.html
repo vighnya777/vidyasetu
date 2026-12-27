@@ -192,11 +192,11 @@
               </td>
               <td data-label="Actions" class="py-3 text-right whitespace-nowrap vs-cell-actions">
                 <div class="vs-action-row">
-                  <a href="{{ url_for('smart.quiz_attempt_detail', quiz_id=quiz.id, attempt_id=a.id) }}" class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">
+                  <a href="{{ url_for('smart.quiz_attempt_detail', quiz_id=quiz.id, attempt_id=a.id) }}" class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900 whitespace-nowrap">
                     Test Details
                   </a>
                   {% if a.status == 'In Progress' %}
-                    <button type="button" onclick="openActionModal('extend_time', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-bold hover:bg-blue-100">
+                    <button type="button" onclick="openActionModal('extend_time', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-bold hover:bg-blue-100 whitespace-nowrap">
                       Extend Time
                     </button>
                     <div class="vs-overflow-wrap">
@@ -211,8 +211,8 @@
                       </div>
                     </div>
                   {% else %}
-                    <button type="button" onclick="openActionModal('grant_extra', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100">
-                      Grant Extra Attempt
+                    <button type="button" title="Grant Extra Attempt" onclick="openActionModal('grant_extra', {{ a.student_id }}, {{ a.id }}, '{{ st.full_name|e if st else 'Student' }}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100 whitespace-nowrap">
+                      Grant Attempt
                     </button>
                     <div class="vs-overflow-wrap">
                       <button type="button" class="vs-overflow-trigger" aria-label="More attempt actions" aria-haspopup="true" aria-expanded="false">&vellip;</button>

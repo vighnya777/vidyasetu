@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Admin Panel{% endblock %} — VidyaSetu</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=39) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=40) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -234,7 +234,13 @@
     {{ render_flash_toasts() }}
 
     <main class="flex-1 min-w-0 w-full max-w-full p-3.5 sm:p-6 lg:p-8">
-      {% block breadcrumbs %}{% endblock %}
+      {% block breadcrumbs %}
+      <nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+        <a href="{{ url_for('dashboard.index') }}">Admin</a>
+        <span class="vs-bc-sep">/</span>
+        <span class="vs-bc-cur">{{ self.page_title() }}</span>
+      </nav>
+      {% endblock %}
       {% block content %}{% endblock %}
     </main>
   </div>

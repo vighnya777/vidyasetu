@@ -2,6 +2,15 @@
 {% from 'macros/icons.html' import ui_icon %}
 {% block title %}Edit Exam — {{ quiz.title }}{% endblock %}
 {% block page_title %}Exam Builder &amp; Question Editor{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('smart.quizzes') }}">Online MCQ Exams</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">{{ quiz.title }}</span>
+</nav>
+{% endblock %}
 {% block content %}
 {% set qcnt = quiz.questions|length %}
 <div class="space-y-6 text-xs">
