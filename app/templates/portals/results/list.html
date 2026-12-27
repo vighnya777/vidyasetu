@@ -1,0 +1,92 @@
+{% extends 'base_student.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}Official Results — Student Portal{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <!-- Header -->
+  <div class="vs-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <a href="{{ url_for('portals.student_dashboard') }}" class="text-xs font-bold text-emerald-700 hover:underline">&larr; Back to Dashboard</a>
+      <h1 class="text-xl sm:text-2xl font-extrabold text-[#0D3B26] mt-1">Official Term &amp; Exam Results</h1>
+      <p class="text-xs text-gray-500 mt-0.5">{{ student.full_name }} &middot; {{ student.class_section }} &middot; Roll {{ student.roll_number }}</p>
+    </div>
+    <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-bold">{{ records|length }} Published Result{{ '' if records|length == 1 else 's' }}</span>
+  </div>
+
+  <!-- Term Progress Trend Graph (when >= 1 published result) -->
+  {% if trend_points|length >= 1 %}
+  <div class="vs-card p-5 sm:p-6 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-extrabold text-[#0D3B26]">Academic Progress Trend</h2>
+        <p class="text-[11px] text-gray-500">Percentage progression across published official terms</p>
+      </div>
+    </div>
+    <div class="space-y-2.5">
+      {% for pt in trend_points %}
+        <div class="space-y-1">
+          <div class="flex items-center justify-between text-xs gap-2">
+            <span class="font-semibold text-[#0D3B26] truncate" title="{{ pt.full_label }}">{{ pt.full_label }}</span>
+            <span class="font-extrabold text-emerald-700 shrink-0">{{ pt.pct }}% ({{ pt.grade }})</span>
+          </div>
+          <div class="w-full h-3 rounded-full bg-[#F7F6F2] overflow-hidden">
+            <div class="h-full rounded-full bg-gradient-to-r from-[#0D3B26] to-emerald-500" style="width: {{ [pt.pct, 100]|min }}%;"></div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Published Official Result Cards (Newest First) -->
+  {% if records %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {% for r in records %}
+        <div class="vs-card p-5 flex flex-col justify-between gap-4 border {{ 'border-amber-300' if r.is_updated else 'border-emerald-200/80' }}">
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] text-[#0D3B26] text-[11px] font-bold">{{ r.session.exam_type }} &middot; {{ r.session.academic_year }}</span>
+              <div class="flex items-center gap-1.5">
+                {% if r.is_updated %}
+                  <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">Updated</span>
+                {% endif %}
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ 'bg-emerald-100 text-emerald-900' if r.result_status == 'Pass' else 'bg-red-100 text-red-800' }}">
+                  {{ r.result_status }}
+                </span>
+              </div>
+            </div>
+            <h3 class="text-base font-extrabold text-[#0D3B26]">{{ r.session.name }}</h3>
+            <div class="grid grid-cols-3 gap-2 pt-1 text-center">
+              <div class="p-2.5 rounded-xl bg-[#F7F6F2]">
+                <div class="text-[10px] text-gray-500 font-bold">PERCENTAGE</div>
+                <div class="text-base font-extrabold text-[#0D3B26]">{{ r.percentage }}%</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#F7F6F2]">
+                <div class="text-[10px] text-gray-500 font-bold">GRADE</div>
+                <div class="text-base font-extrabold text-emerald-700">{{ r.grade }}</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#F7F6F2]">
+                <div class="text-[10px] text-gray-500 font-bold">RANK</div>
+                <div class="text-base font-extrabold text-[#0D3B26]">{{ '#' ~ r.class_rank if r.class_rank else '—' }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100">
+            <span class="text-[11px] text-gray-500">Published: {{ r.session.published_at|ist_short if r.session.published_at else '—' }}</span>
+            <div class="flex items-center gap-2">
+              <a href="{{ url_for('public_results.student_result_detail', session_id=r.session_id) }}" class="vs-btn-primary px-3.5 py-2 text-xs font-bold rounded-xl">View Result</a>
+              <a href="{{ url_for('public_results.student_result_pdf', session_id=r.session_id) }}" class="px-3 py-2 text-xs font-bold rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26]">PDF &darr;</a>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="vs-card p-8 text-center space-y-2">
+      <div class="text-base font-extrabold text-[#0D3B26]">No Official Results Published Yet</div>
+      <p class="text-xs text-gray-500">When your school announces terminal or final exam results for {{ student.class_section }}, they will appear here automatically.</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

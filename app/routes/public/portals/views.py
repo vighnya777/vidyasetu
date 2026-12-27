@@ -253,6 +253,20 @@ def student_dashboard():
             if gr:
                 quiz_grants[q.id] = gr
     tt = TimetableSlot.query.filter_by(school_id=sid, section_id=st.section_id).all() if st else []
+    from app.models.results import ResultSession, StudentResultRecord
+    from app.services.results import check_and_publish_scheduled_sessions
+    check_and_publish_scheduled_sessions(sid, base_url=request.url_root.rstrip("/"))
+    official_result_records = (
+        StudentResultRecord.query.join(ResultSession, StudentResultRecord.session_id == ResultSession.id)
+        .filter(
+            StudentResultRecord.school_id == sid,
+            StudentResultRecord.student_id == st.id,
+            ResultSession.status.in_(("Published", "Locked")),
+        )
+        .order_by(ResultSession.published_at.desc(), ResultSession.id.desc())
+        .all()
+    ) if st else []
+    unseen_official_results = [r for r in official_result_records if r.seen_at is None]
     cards = [
         rc
         for rc in ReportCard.query.filter_by(school_id=sid, student_id=st.id)
@@ -265,7 +279,30 @@ def student_dashboard():
         for rc in cards
     } if st else {}
     books = BookIssue.query.filter_by(school_id=sid, student_id=st.id).all() if st else []
-    notices = Notice.query.filter_by(school_id=sid, is_public=True).order_by(Notice.created_at.desc()).limit(6).all()
+    if st and st.class_id:
+        notices = (
+            Notice.query.filter(
+                Notice.school_id == sid,
+                db.or_(
+                    db.and_(Notice.target_class_id.is_(None), Notice.is_public.is_(True)),
+                    Notice.target_class_id == st.class_id,
+                ),
+            )
+            .order_by(Notice.created_at.desc())
+            .limit(6)
+            .all()
+        )
+    else:
+        notices = (
+            Notice.query.filter(
+                Notice.school_id == sid,
+                Notice.target_class_id.is_(None),
+                Notice.is_public.is_(True),
+            )
+            .order_by(Notice.created_at.desc())
+            .limit(6)
+            .all()
+        )
     my_admissions = []
     if not st:
         filters = []
@@ -295,6 +332,8 @@ def student_dashboard():
         quiz_grants=quiz_grants,
         published_quiz_results=published_quiz_results,
         timetable=tt,
+        official_result_records=official_result_records,
+        unseen_official_results=unseen_official_results,
         report_cards=cards,
         report_marks=report_marks,
         books=books,

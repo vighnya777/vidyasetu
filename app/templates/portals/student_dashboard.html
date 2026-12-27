@@ -11,6 +11,30 @@
 
 <!-- TAB 1: DASHBOARD OVERVIEW -->
 <div data-st-panel="overview" class="space-y-6">
+  {% if unseen_official_results is defined and unseen_official_results %}
+    {% for urec in unseen_official_results %}
+    <div data-official-result-banner="1" class="vs-card p-5 border-2 border-emerald-500 bg-gradient-to-r from-[#0D3B26] to-emerald-800 text-white flex flex-wrap items-center justify-between gap-4">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2 mb-1">
+          <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-[#0D3B26] text-[10px] font-extrabold uppercase tracking-wider">
+            {{ 'Result Updated' if urec.is_updated else 'Result Announced' }}
+          </span>
+          <span class="text-xs text-emerald-200">{{ urec.session.exam_type }} &middot; {{ urec.session.academic_year }}</span>
+        </div>
+        <h3 class="text-base sm:text-lg font-extrabold text-white">Result Announced — {{ urec.session.name }}</h3>
+        <p class="text-xs text-emerald-100 mt-0.5">Your official marksheet and verified A4 Report Card PDF are now available.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a href="{{ url_for('public_results.student_result_detail', session_id=urec.session_id) }}" class="px-4 py-2.5 rounded-xl bg-amber-400 text-[#0D3B26] text-xs font-extrabold hover:bg-amber-300 whitespace-nowrap">
+          View Result &rarr;
+        </a>
+        <a href="{{ url_for('public_results.student_result_pdf', session_id=urec.session_id) }}" class="px-3.5 py-2.5 rounded-xl bg-emerald-900/70 border border-emerald-400/40 text-white text-xs font-bold hover:bg-emerald-900 whitespace-nowrap">
+          PDF &darr;
+        </a>
+      </div>
+    </div>
+    {% endfor %}
+  {% endif %}
   <!-- Student Profile Banner (Clean, No Apply Admission Button!) -->
   <div class="vs-card p-6 flex flex-wrap items-center justify-between gap-4">
     <div>
@@ -58,7 +82,7 @@
     </div>
     <div class="vs-card p-5 cursor-pointer hover:border-emerald-300 transition" data-st-jump="results">
       <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Published Results</div>
-      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ (report_cards|length) + (published_quiz_results|length if published_quiz_results is defined else 0) }}</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ (official_result_records|length if official_result_records is defined else 0) + (report_cards|length) + (published_quiz_results|length if published_quiz_results is defined else 0) }}</div>
       <div class="text-xs text-gray-500 mt-0.5">Report cards &amp; MCQ exams</div>
     </div>
   </div>
@@ -301,6 +325,43 @@
 
 <!-- TAB 5: PUBLISHED RESULTS -->
 <div data-st-panel="results" class="hidden space-y-4">
+  {% set off_recs = official_result_records if official_result_records is defined else [] %}
+  <div class="vs-card p-5 sm:p-6 space-y-4 border-emerald-200">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Official Term &amp; Final Results</span>
+        <h3 class="text-base font-extrabold text-[#0D3B26]">Published Official Report Cards ({{ off_recs|length }})</h3>
+      </div>
+      <a href="{{ url_for('public_results.student_results_list') }}" class="vs-btn-primary px-4 py-2 text-xs font-bold rounded-xl whitespace-nowrap">
+        All Official Results &amp; Progress Graph &rarr;
+      </a>
+    </div>
+    {% if off_recs %}
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {% for orec in off_recs %}
+          <div class="p-4 rounded-2xl bg-[#F7F6F2] border border-gray-200 flex flex-col justify-between gap-3">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-emerald-800">{{ orec.session.exam_type }} &middot; {{ orec.session.academic_year }}</span>
+                <div class="flex items-center gap-1">
+                  {% if orec.is_updated %}<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">Updated</span>{% endif %}
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ 'bg-emerald-100 text-emerald-900' if orec.result_status == 'Pass' else 'bg-red-100 text-red-800' }}">{{ orec.result_status }}</span>
+                </div>
+              </div>
+              <div class="font-extrabold text-sm text-[#0D3B26] mt-1">{{ orec.session.name }}</div>
+              <div class="text-xs text-gray-600 mt-0.5"><strong>{{ orec.percentage }}%</strong> &middot; Grade <strong>{{ orec.grade }}</strong>{% if orec.class_rank %} &middot; Rank #{{ orec.class_rank }}{% endif %}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <a href="{{ url_for('public_results.student_result_detail', session_id=orec.session_id) }}" class="vs-btn-primary px-3 py-1.5 text-xs font-bold rounded-lg">View Result</a>
+              <a href="{{ url_for('public_results.student_result_pdf', session_id=orec.session_id) }}" class="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-300 bg-white text-[#0D3B26]">PDF &darr;</a>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-xs text-gray-500">No official term or final exam results have been published for your class yet.</p>
+    {% endif %}
+  </div>
   {% set pub_qres = published_quiz_results if published_quiz_results is defined else [] %}
   {% for qr in pub_qres %}
     {% set q = qr.quiz %}

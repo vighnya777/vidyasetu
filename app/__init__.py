@@ -259,6 +259,8 @@ def create_app(config_class=Config):
     from app.routes.erp.governance.superadmin import superadmin_bp
     from app.routes.erp.governance.users import users_bp
     from app.routes.erp.smart.smart_suite import smart_bp
+    from app.routes.erp.results import official_results_bp
+    from app.routes.public.results import public_results_bp
 
     for bp in (
         public_bp,
@@ -278,6 +280,8 @@ def create_app(config_class=Config):
         superadmin_bp,
         users_bp,
         smart_bp,
+        official_results_bp,
+        public_results_bp,
     ):
         app.register_blueprint(bp)
 

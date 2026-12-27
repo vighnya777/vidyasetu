@@ -18,6 +18,9 @@
         <a href="{{ url_for('auth.login', next=url_for('public.results')) }}" class="w-full sm:w-auto vs-btn-primary px-7 py-3.5 text-sm font-bold rounded-xl shadow-sm">
           Sign In to View My Result →
         </a>
+        <a href="{{ url_for('public_results.public_official_lookup') }}" class="w-full sm:w-auto px-6 py-3.5 text-sm font-bold rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] hover:bg-emerald-100">
+          Official Result Lookup (Roll + DOB/OTP)
+        </a>
         <a href="{{ url_for('public.home') }}" class="w-full sm:w-auto px-6 py-3.5 text-sm font-semibold rounded-xl border border-gray-300 bg-white text-gray-700 hover:bg-gray-50">
           Back to Home
         </a>

@@ -1,0 +1,137 @@
+{% extends 'base_student.html' %}
+{% block title %}{{ session_obj.name }} — Official Result{% endblock %}
+{% block content %}
+<div class="space-y-5 max-w-4xl mx-auto">
+  <!-- Top Bar -->
+  <div class="vs-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 print:hidden">
+    <div class="min-w-0">
+      <a href="{{ back_url }}" class="text-xs font-bold text-emerald-700 hover:underline">&larr; Back to Results</a>
+      <div class="flex flex-wrap items-center gap-2 mt-1">
+        <h1 class="text-lg sm:text-xl font-extrabold text-[#0D3B26]">{{ session_obj.name }}</h1>
+        {% if record.is_updated %}
+          <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">Updated (v{{ record.version }})</span>
+        {% endif %}
+      </div>
+      <p class="text-xs text-gray-500 mt-0.5">{{ student.full_name }} &middot; {{ student.class_section }} &middot; Roll {{ student.roll_number }}</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="{{ pdf_url }}" class="vs-btn-primary px-4 py-2.5 text-xs font-bold rounded-xl whitespace-nowrap">Download Report Card PDF &darr;</a>
+      <button type="button" onclick="window.print()" class="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-gray-300 bg-white text-[#0D3B26] whitespace-nowrap">Print / Share</button>
+    </div>
+  </div>
+
+  <!-- Summary KPI Cards -->
+  <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+    <div class="vs-card p-4 text-center">
+      <div class="text-[10px] font-bold uppercase text-gray-500">Grand Total</div>
+      <div class="text-lg font-extrabold text-[#0D3B26] mt-1">{{ '%g'|format(record.total_obtained) }} / {{ '%g'|format(record.total_max) }}</div>
+    </div>
+    <div class="vs-card p-4 text-center">
+      <div class="text-[10px] font-bold uppercase text-gray-500">Percentage</div>
+      <div class="text-lg font-extrabold text-emerald-700 mt-1">{{ record.percentage }}%</div>
+    </div>
+    <div class="vs-card p-4 text-center">
+      <div class="text-[10px] font-bold uppercase text-gray-500">Grade</div>
+      <div class="text-lg font-extrabold text-[#0D3B26] mt-1">{{ record.grade }}</div>
+      <div class="text-[10px] text-gray-500">{{ record.division }}</div>
+    </div>
+    <div class="vs-card p-4 text-center">
+      <div class="text-[10px] font-bold uppercase text-gray-500">Class Rank</div>
+      <div class="text-lg font-extrabold text-[#0D3B26] mt-1">{{ '#' ~ record.class_rank if record.class_rank else '—' }}</div>
+    </div>
+    <div class="vs-card p-4 text-center col-span-2 sm:col-span-1">
+      <div class="text-[10px] font-bold uppercase text-gray-500">Status</div>
+      <div class="text-lg font-extrabold mt-1 {{ 'text-emerald-700' if record.result_status == 'Pass' else 'text-red-600' }}">{{ record.result_status }}</div>
+    </div>
+  </div>
+
+  <!-- Subject-Wise Marks (Mobile Cards on <=768px, Clean Table on Desktop — Zero Overflow!) -->
+  <div class="vs-card p-5 sm:p-6 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-sm font-extrabold text-[#0D3B26]">Subject-Wise Performance</h2>
+      <span class="text-[11px] text-gray-500">{{ session_obj.rounding_rule_label }}</span>
+    </div>
+
+    {% set m_map = record.marks_by_subject_id %}
+    <!-- Mobile Card View (md:hidden) -->
+    <div class="space-y-3 md:hidden">
+      {% for s in session_obj.subjects %}
+        {% set m = m_map.get(s.id) %}
+        <div class="p-4 rounded-2xl bg-[#F7F6F2] border border-gray-200 space-y-2 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-extrabold text-[#0D3B26]">{{ s.subject_name }}</div>
+            {% if m and m.is_absent %}
+              <span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-[10px]">AB (Fail)</span>
+            {% elif m and m.is_exempt %}
+              <span class="px-2 py-0.5 rounded-full bg-gray-200 text-gray-700 font-bold text-[10px]">Exempt</span>
+            {% elif m %}
+              <span class="px-2 py-0.5 rounded-full font-bold text-[10px] {{ 'bg-emerald-100 text-emerald-900' if m.is_pass else 'bg-red-100 text-red-800' }}">{{ m.subject_grade }} &middot; {{ 'Pass' if m.is_pass else 'Fail' }}</span>
+            {% endif %}
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2 rounded-xl bg-white"><div class="text-[10px] text-gray-500">Obtained</div><div class="font-bold text-[#0D3B26]">{{ m.display_score if m else '—' }}</div></div>
+            <div class="p-2 rounded-xl bg-white"><div class="text-[10px] text-gray-500">Max / Pass</div><div class="font-semibold">{{ '%g'|format(s.max_marks) }} / {{ '%g'|format(s.passing_marks) }}</div></div>
+            <div class="p-2 rounded-xl bg-white"><div class="text-[10px] text-gray-500">Final</div><div class="font-extrabold text-emerald-700">{{ ('%g'|format(m.effective_marks)) if (m and not m.is_exempt) else ('EX' if (m and m.is_exempt) else '—') }}</div></div>
+          </div>
+          {% if m and m.teacher_remark %}
+            <div class="text-[11px] text-gray-600 pt-1"><strong>Teacher Remark:</strong> {{ m.teacher_remark }}</div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+
+    <!-- Desktop Table View (hidden md:block) -->
+    <div class="hidden md:block overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-500">
+            <th class="py-2.5 pr-3">Subject</th>
+            <th class="py-2.5 pr-3">Max</th>
+            <th class="py-2.5 pr-3">Pass</th>
+            <th class="py-2.5 pr-3">Obtained</th>
+            <th class="py-2.5 pr-3">Grace</th>
+            <th class="py-2.5 pr-3">Final</th>
+            <th class="py-2.5 pr-3">Grade / Status</th>
+            <th class="py-2.5">Teacher Remark</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for s in session_obj.subjects %}
+            {% set m = m_map.get(s.id) %}
+            <tr>
+              <td class="py-3 pr-3 font-bold text-[#0D3B26]">{{ s.subject_name }}</td>
+              <td class="py-3 pr-3">{{ '%g'|format(s.max_marks) }}</td>
+              <td class="py-3 pr-3">{{ '%g'|format(s.passing_marks) }}</td>
+              <td class="py-3 pr-3 font-semibold">{{ m.display_score if m else '—' }}</td>
+              <td class="py-3 pr-3">{{ ('+' ~ ('%g'|format(m.grace_marks))) if (m and m.grace_marks) else '0' }}</td>
+              <td class="py-3 pr-3 font-extrabold text-[#0D3B26]">{{ ('%g'|format(m.effective_marks)) if (m and not m.is_exempt) else ('EX' if (m and m.is_exempt) else '—') }}</td>
+              <td class="py-3 pr-3">
+                {% if m and m.is_absent %}
+                  <span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">AB (Fail)</span>
+                {% elif m and m.is_exempt %}
+                  <span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-bold">EX</span>
+                {% elif m %}
+                  <span class="px-2 py-0.5 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-900' if m.is_pass else 'bg-red-100 text-red-800' }}">{{ m.subject_grade }} ({{ 'Pass' if m.is_pass else 'Fail' }})</span>
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td class="py-3 text-gray-600">{{ (m.teacher_remark if m else '') or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Remarks & Metadata -->
+  <div class="vs-card p-5 space-y-2 text-xs">
+    <div class="font-bold text-[#0D3B26]">Overall Remarks</div>
+    <p class="text-gray-700">{{ record.overall_remarks or 'Keep up the consistent effort and dedication.' }}</p>
+    <div class="pt-2 border-t text-[11px] text-gray-500 flex flex-wrap justify-between gap-2">
+      <span>Attendance: {{ (record.attendance_present ~ ' / ' ~ record.attendance_total ~ ' days') if record.attendance_total else '—' }}</span>
+      <span>Published: {{ session_obj.published_at|ist_short if session_obj.published_at else '—' }}</span>
+    </div>
+  </div>
+</div>
+{% endblock %}
