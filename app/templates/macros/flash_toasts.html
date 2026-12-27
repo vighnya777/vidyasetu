@@ -16,7 +16,7 @@
       }
       @media (max-width: 639.98px) {
         #vs-flash-stack {
-          top: 14px;
+          top: 68px;
           left: 12px;
           right: 12px;
           width: auto;
@@ -63,7 +63,7 @@
           {% set badge_bg = '#ECFDF5' %}
           {% set label = 'Update' %}
         {% endif %}
-        <div class="vs-flash-toast" role="alert" data-toast-cat="{{ category }}" style="pointer-events:auto;position:relative;overflow:hidden;opacity:1;background:{{ bg_col }};color:{{ text_col }};border:1px solid {{ border_col }};border-left:4px solid {{ border_col }};border-radius:14px;padding:12px 14px 15px;box-shadow:0 16px 36px rgba(13,59,38,0.22);display:flex;align-items:flex-start;gap:11px;font-family:Inter,system-ui,sans-serif;animation:vsToastSlideIn 0.24s ease-out;">
+        <div class="vs-flash-toast" role="alert" data-toast-cat="{{ category }}" style="pointer-events:auto;position:relative;overflow:hidden;opacity:1;max-width:100%;box-sizing:border-box;flex-wrap:wrap;background:{{ bg_col }};color:{{ text_col }};border:1px solid {{ border_col }};border-left:4px solid {{ border_col }};border-radius:14px;padding:12px 14px 15px;box-shadow:0 16px 36px rgba(13,59,38,0.22);display:flex;align-items:flex-start;gap:11px;font-family:Inter,system-ui,sans-serif;animation:vsToastSlideIn 0.24s ease-out;">
           <div style="width:28px;height:28px;border-radius:9px;background:{{ badge_bg }};color:{{ border_col }};display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;">
             {% if category == 'success' %}
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
@@ -77,7 +77,7 @@
           </div>
           <div style="flex:1;min-width:0;">
             <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:{{ border_col }};margin-bottom:2px;">{{ label }}</div>
-            <div style="font-size:13px;font-weight:600;line-height:1.45;">{{ msg }}</div>
+            <div style="font-size:13px;font-weight:600;line-height:1.45;word-break:break-word;overflow-wrap:anywhere;white-space:normal;">{{ msg }}</div>
           </div>
           <button type="button" aria-label="Dismiss notification" onclick="vsDismissToast(this.parentElement)" style="background:transparent;border:none;color:{{ text_col }};opacity:0.65;cursor:pointer;padding:2px 4px;font-size:17px;line-height:1;font-weight:700;">&times;</button>
           <span class="vs-toast-bar" style="position:absolute;left:0;bottom:0;height:3px;width:100%;background:{{ border_col }};opacity:0.8;transform-origin:left center;animation:vsToastProgress 3.8s linear forwards;"></span>

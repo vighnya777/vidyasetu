@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Admin Panel{% endblock %} — VidyaSetu</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=38) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=39) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -18,13 +18,18 @@
   </style>
 </head>
 <body class="min-h-screen flex bg-[#F7F6F2]">
-  <aside class="vs-sidebar w-64 shrink-0 text-emerald-100 hidden md:flex flex-col justify-between min-h-screen sticky top-0 h-screen overflow-y-auto">
+  <div id="adminDrawerBackdrop" aria-hidden="true"></div>
+
+  <aside id="adminSidebar" class="vs-sidebar w-64 shrink-0 text-emerald-100 hidden md:flex flex-col justify-between min-h-screen sticky top-0 h-screen overflow-y-auto" aria-label="Admin Navigation">
     <div>
-      <div class="p-6 text-center border-b border-emerald-900/70">
-        <div class="flex justify-center mb-2">{{ vidyasetu_logo(48, True) }}</div>
-        <div class="text-xl font-extrabold text-white tracking-tight">VidyaSetu</div>
+      <div class="p-5 text-center border-b border-emerald-900/70 relative">
+        <button type="button" id="adminDrawerCloseBtn" aria-label="Close navigation menu" class="md:hidden absolute top-3 right-3 w-11 h-11 rounded-xl bg-emerald-900/80 text-white font-bold inline-flex items-center justify-center">
+          &times;
+        </button>
+        <div class="flex justify-center mb-2">{{ vidyasetu_logo(44, True) }}</div>
+        <div class="text-lg font-extrabold text-white tracking-tight">VidyaSetu</div>
         {% if school and school.name and school.name.strip().lower() != 'vidyasetu' %}
-          <div class="text-xs text-emerald-200 font-medium mt-0.5">{{ school.name }}</div>
+          <div class="text-xs text-emerald-200 font-medium mt-0.5 truncate">{{ school.name }}</div>
         {% endif %}
         <div class="text-[11px] text-emerald-300/70 mt-0.5">{{ school.tagline if school else 'Smart School. Brighter Future.' }}</div>
       </div>
@@ -36,170 +41,341 @@
              or (endpoint == 'academics.index' and ep.startswith('academics.') and ep != 'academics.timetable')
              or (endpoint == 'smart.quizzes' and ep.startswith('smart.quiz'))
              or (endpoint.endswith('.index') and endpoint != 'academics.index' and ep.startswith(endpoint.split('.')[0] ~ '.')) %}
-          <a href="{{ url_for(endpoint) }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium transition {% if is_active %}bg-emerald-500 text-white shadow-sm{% else %}text-emerald-100/85 hover:bg-emerald-900/60 hover:text-white{% endif %}">
-            {{ ui_icon(icon_name, 17) }}
-            <span>{{ label }}</span>
+          <a href="{{ url_for(endpoint) }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition text-[13px] {% if is_active %}bg-emerald-500 text-white shadow-sm{% else %}text-emerald-100/85 hover:bg-emerald-900/60 hover:text-white{% endif %}">
+            {{ ui_icon(icon_name, 16) }}
+            <span class="truncate">{{ label }}</span>
           </a>
         {% endmacro %}
 
         {{ nav_item('dashboard.index', 'Dashboard', 'home') }}
-        {% if toggles.enable_admissions and can('admissions') %}
-          {{ nav_item('admissions.index', 'Admissions', 'admissions') }}
-        {% endif %}
-        {% if can('students') %}
-          {{ nav_item('students.index', 'Students', 'students') }}
-        {% endif %}
-        {% if can('academics') %}
-          {{ nav_item('academics.index', 'Classes & Homework', 'academics') }}
-          {{ nav_item('academics.timetable', 'Timetable', 'timetable') }}
-        {% endif %}
-        {% if toggles.enable_attendance and can('attendance') %}
-          {{ nav_item('attendance.index', 'Attendance', 'attendance') }}
-        {% endif %}
-        {% if toggles.enable_exams and can('exams') %}
-          {{ nav_item('exams.index', 'Exams & Results', 'exams') }}
-        {% endif %}
-        {% if toggles.enable_finance and can('finance') %}
-          {{ nav_item('finance.index', 'Fees & Finance', 'finance') }}
-        {% endif %}
-        {% if can('communication') %}
-          {{ nav_item('communication.index', 'Notices & WhatsApp', 'communication') }}
+
+        {% set people_open = ep.startswith('admissions.') or ep.startswith('students.') or ep.startswith('users.') %}
+        {% if (toggles.enable_admissions and can('admissions')) or can('students') or can('settings') %}
+          <details class="vs-nav-group" {% if people_open or ep == 'dashboard.index' %}open{% endif %}>
+            <summary>People</summary>
+            <div class="vs-nav-group-body">
+              {% if toggles.enable_admissions and can('admissions') %}
+                {{ nav_item('admissions.index', 'Admissions', 'admissions') }}
+              {% endif %}
+              {% if can('students') %}
+                {{ nav_item('students.index', 'Students', 'students') }}
+              {% endif %}
+              {% if can('settings') %}
+                {{ nav_item('users.index', 'User Management', 'ptm') }}
+              {% endif %}
+            </div>
+          </details>
         {% endif %}
 
-        {% if (toggles.enable_qr_attendance and can('attendance')) or (toggles.enable_ptm and can('ptm')) or ((toggles.enable_quizzes or toggles.enable_at_risk) and can('exams')) or (toggles.enable_lms and can('academics')) or (toggles.enable_certificates and can('certificates')) or (toggles.enable_transport_alerts and can('transport')) or (toggles.enable_activity_fees and can('finance')) %}
-          <div class="pt-3 pb-1 px-3.5 text-[11px] uppercase tracking-wider text-emerald-300/60 font-semibold">Smart Suite</div>
-        {% endif %}
-        {% if toggles.enable_qr_attendance and can('attendance') %}
-          {{ nav_item('smart.qr_attendance', 'QR / RFID Attendance', 'qr') }}
-        {% endif %}
-        {% if toggles.enable_ptm and can('ptm') %}
-          {{ nav_item('smart.ptm', 'PTM Slots', 'ptm') }}
-        {% endif %}
-        {% if toggles.enable_quizzes and can('exams') %}
-          {{ nav_item('smart.quizzes', 'Online MCQ Exams', 'quiz') }}
-        {% endif %}
-        {% if toggles.enable_lms and can('academics') %}
-          {{ nav_item('smart.lms', 'LMS & Homework', 'lms') }}
-        {% endif %}
-        {% if toggles.enable_at_risk and can('exams') %}
-          {{ nav_item('smart.at_risk', 'At-Risk Alerts', 'at_risk') }}
-        {% endif %}
-        {% if toggles.enable_certificates and can('certificates') %}
-          {{ nav_item('smart.certificates', 'TC & Bonafide Reqs', 'certificates') }}
-        {% endif %}
-        {% if toggles.enable_transport_alerts and can('transport') %}
-          {{ nav_item('smart.transport_alerts', 'Bus Pickup Alerts', 'bus_alert') }}
-        {% endif %}
-        {% if toggles.enable_activity_fees and can('finance') %}
-          {{ nav_item('smart.activity_fees', 'Activity Fees', 'activity_fees') }}
+        {% set exams_open = ep.startswith('academics.') or ep.startswith('attendance.') or ep.startswith('exams.') or ep in ('smart.qr_attendance', 'smart.quizzes', 'smart.edit_quiz', 'smart.quiz_attempts', 'smart.quiz_attempt_detail', 'smart.lms', 'smart.at_risk') %}
+        {% if can('academics') or (toggles.enable_attendance and can('attendance')) or (toggles.enable_exams and can('exams')) or ((toggles.enable_quizzes or toggles.enable_at_risk) and can('exams')) or (toggles.enable_lms and can('academics')) or (toggles.enable_qr_attendance and can('attendance')) %}
+          <details class="vs-nav-group" {% if exams_open or ep == 'dashboard.index' %}open{% endif %}>
+            <summary>Exams &amp; Academics</summary>
+            <div class="vs-nav-group-body">
+              {% if toggles.enable_quizzes and can('exams') %}
+                {{ nav_item('smart.quizzes', 'Online MCQ Exams', 'quiz') }}
+              {% endif %}
+              {% if toggles.enable_exams and can('exams') %}
+                {{ nav_item('exams.index', 'Exams & Results', 'exams') }}
+              {% endif %}
+              {% if can('academics') %}
+                {{ nav_item('academics.index', 'Classes & Homework', 'academics') }}
+                {{ nav_item('academics.timetable', 'Timetable', 'timetable') }}
+              {% endif %}
+              {% if toggles.enable_attendance and can('attendance') %}
+                {{ nav_item('attendance.index', 'Attendance', 'attendance') }}
+              {% endif %}
+              {% if toggles.enable_qr_attendance and can('attendance') %}
+                {{ nav_item('smart.qr_attendance', 'QR / RFID Attendance', 'qr') }}
+              {% endif %}
+              {% if toggles.enable_lms and can('academics') %}
+                {{ nav_item('smart.lms', 'LMS & Homework', 'lms') }}
+              {% endif %}
+              {% if toggles.enable_at_risk and can('exams') %}
+                {{ nav_item('smart.at_risk', 'At-Risk Alerts', 'at_risk') }}
+              {% endif %}
+            </div>
+          </details>
         {% endif %}
 
-        {% if (toggles.enable_library and can('library')) or (toggles.enable_transport and can('transport')) or ((toggles.enable_hostel or toggles.enable_hr or toggles.enable_health_discipline or toggles.enable_events_houses) and can('hostel_hr')) or (toggles.enable_frontdesk and can('frontdesk')) or can('inventory_reports') or can('settings') or current_user.role_slug == 'super_admin' %}
-          <div class="pt-3 pb-1 px-3.5 text-[11px] uppercase tracking-wider text-emerald-300/60 font-semibold">Campus Operations</div>
+        {% set finance_open = ep.startswith('finance.') or ep == 'smart.activity_fees' %}
+        {% if (toggles.enable_finance and can('finance')) or (toggles.enable_activity_fees and can('finance')) %}
+          <details class="vs-nav-group" {% if finance_open %}open{% endif %}>
+            <summary>Finance</summary>
+            <div class="vs-nav-group-body">
+              {% if toggles.enable_finance and can('finance') %}
+                {{ nav_item('finance.index', 'Fees & Finance', 'finance') }}
+              {% endif %}
+              {% if toggles.enable_activity_fees and can('finance') %}
+                {{ nav_item('smart.activity_fees', 'Activity Fees', 'activity_fees') }}
+              {% endif %}
+            </div>
+          </details>
         {% endif %}
-        {% if toggles.enable_library and can('library') %}
-          {{ nav_item('operations.library', 'Library', 'library') }}
+
+        {% set notices_open = ep.startswith('communication.') or ep in ('smart.ptm', 'smart.certificates') %}
+        {% if can('communication') or (toggles.enable_ptm and can('ptm')) or (toggles.enable_certificates and can('certificates')) %}
+          <details class="vs-nav-group" {% if notices_open %}open{% endif %}>
+            <summary>Notices &amp; Comms</summary>
+            <div class="vs-nav-group-body">
+              {% if can('communication') %}
+                {{ nav_item('communication.index', 'Notices & WhatsApp', 'communication') }}
+              {% endif %}
+              {% if toggles.enable_ptm and can('ptm') %}
+                {{ nav_item('smart.ptm', 'PTM Slots', 'ptm') }}
+              {% endif %}
+              {% if toggles.enable_certificates and can('certificates') %}
+                {{ nav_item('smart.certificates', 'TC & Bonafide Reqs', 'certificates') }}
+              {% endif %}
+            </div>
+          </details>
         {% endif %}
-        {% if toggles.enable_transport and can('transport') %}
-          {{ nav_item('operations.transport', 'Transport', 'transport') }}
+
+        {% set ops_open = ep.startswith('operations.') or ep == 'smart.transport_alerts' %}
+        {% if (toggles.enable_library and can('library')) or (toggles.enable_transport and can('transport')) or (toggles.enable_transport_alerts and can('transport')) or ((toggles.enable_hostel or toggles.enable_hr or toggles.enable_health_discipline or toggles.enable_events_houses) and can('hostel_hr')) or (toggles.enable_frontdesk and can('frontdesk')) or can('inventory_reports') %}
+          <details class="vs-nav-group" {% if ops_open %}open{% endif %}>
+            <summary>Campus Operations</summary>
+            <div class="vs-nav-group-body">
+              {% if toggles.enable_library and can('library') %}
+                {{ nav_item('operations.library', 'Library', 'library') }}
+              {% endif %}
+              {% if toggles.enable_transport and can('transport') %}
+                {{ nav_item('operations.transport', 'Transport', 'transport') }}
+              {% endif %}
+              {% if toggles.enable_transport_alerts and can('transport') %}
+                {{ nav_item('smart.transport_alerts', 'Bus Pickup Alerts', 'bus_alert') }}
+              {% endif %}
+              {% if can('hostel_hr') %}
+                {% if toggles.enable_hostel %}{{ nav_item('operations.hostel', 'Hostel', 'hostel') }}{% endif %}
+                {% if toggles.enable_hr %}{{ nav_item('operations.hr', 'HR & Staff', 'hr') }}{% endif %}
+                {% if toggles.enable_health_discipline %}{{ nav_item('operations.health_discipline', 'Health & Discipline', 'health') }}{% endif %}
+                {% if toggles.enable_events_houses %}{{ nav_item('operations.events_houses', 'Events & Houses', 'events') }}{% endif %}
+              {% endif %}
+              {% if toggles.enable_frontdesk and can('frontdesk') %}
+                {{ nav_item('operations.frontdesk', 'Front Desk & Gate', 'frontdesk') }}
+              {% endif %}
+              {% if can('inventory_reports') %}
+                {% if toggles.enable_inventory %}{{ nav_item('operations.inventory', 'Inventory & Assets', 'inventory') }}{% endif %}
+                {{ nav_item('operations.reports', 'Reports Hub', 'reports') }}
+              {% endif %}
+            </div>
+          </details>
         {% endif %}
-        {% if can('hostel_hr') %}
-          {% if toggles.enable_hostel %}{{ nav_item('operations.hostel', 'Hostel', 'hostel') }}{% endif %}
-          {% if toggles.enable_hr %}{{ nav_item('operations.hr', 'HR & Staff', 'hr') }}{% endif %}
-          {% if toggles.enable_health_discipline %}{{ nav_item('operations.health_discipline', 'Health & Discipline', 'health') }}{% endif %}
-          {% if toggles.enable_events_houses %}{{ nav_item('operations.events_houses', 'Events & Houses', 'events') }}{% endif %}
-        {% endif %}
-        {% if toggles.enable_frontdesk and can('frontdesk') %}
-          {{ nav_item('operations.frontdesk', 'Front Desk & Gate', 'frontdesk') }}
-        {% endif %}
-        {% if can('inventory_reports') %}
-          {% if toggles.enable_inventory %}{{ nav_item('operations.inventory', 'Inventory & Assets', 'inventory') }}{% endif %}
-          {{ nav_item('operations.reports', 'Reports Hub', 'reports') }}
-        {% endif %}
-        {% if can('settings') %}
-          {{ nav_item('users.index', 'User Management', 'ptm') }}
-          {{ nav_item('settings.index', 'Settings', 'settings') }}
-        {% endif %}
-        {% if current_user.role_slug == 'super_admin' %}
-          {{ nav_item('superadmin.index', 'SaaS Schools', 'globe') }}
-        {% endif %}
-        {{ nav_item('profile.index', 'My Profile', 'students') }}
+
+        {% set settings_open = ep.startswith('settings.') or ep.startswith('superadmin.') or ep.startswith('profile.') %}
+        <details class="vs-nav-group" {% if settings_open %}open{% endif %}>
+          <summary>Settings</summary>
+          <div class="vs-nav-group-body">
+            {% if can('settings') %}
+              {{ nav_item('settings.index', 'School Settings', 'settings') }}
+            {% endif %}
+            {% if current_user.role_slug == 'super_admin' %}
+              {{ nav_item('superadmin.index', 'SaaS Schools', 'globe') }}
+            {% endif %}
+            {{ nav_item('profile.index', 'My Profile', 'students') }}
+          </div>
+        </details>
       </nav>
     </div>
 
     <div class="p-4 border-t border-emerald-900/70 flex items-center justify-between gap-2">
       <a href="{{ url_for('profile.index') }}" class="flex items-center gap-2.5 min-w-0 hover:opacity-90">
         {% if current_user.photo_url %}
-          <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-sidebar" style="width:48px;height:48px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-sidebar" style="display:none;width:48px;height:48px;border-radius:9999px;">{{ current_user.initials }}</span>
+          <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-sidebar" style="width:44px;height:44px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-sidebar" style="display:none;width:44px;height:44px;border-radius:9999px;">{{ current_user.initials }}</span>
         {% else %}
-          <span class="vs-avatar-sidebar" style="width:48px;height:48px;border-radius:9999px;">{{ current_user.initials }}</span>
+          <span class="vs-avatar-sidebar" style="width:44px;height:44px;border-radius:9999px;">{{ current_user.initials }}</span>
         {% endif %}
         <div class="min-w-0">
           <div class="text-sm font-semibold text-white truncate">{{ current_user.full_name }}</div>
           <div class="text-xs text-emerald-300/80 truncate">{{ current_user.role.name if current_user.role else '' }}</div>
         </div>
       </a>
-      <a href="{{ url_for('auth.logout') }}" class="text-xs px-2.5 py-1.5 rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-100">Logout</a>
+      <a href="{{ url_for('auth.logout') }}" class="text-xs px-2.5 py-2 rounded-lg bg-emerald-900 hover:bg-emerald-800 text-emerald-100 shrink-0">Logout</a>
     </div>
   </aside>
 
   <div class="flex-1 flex flex-col min-w-0">
-    <header class="bg-white border-b border-gray-200 px-4 sm:px-8 py-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-xl font-bold text-[#0D3B26]">{% block page_title %}Admin Dashboard{% endblock %}</h1>
-        <p class="text-xs text-gray-500">{{ school.name if school else '' }} • {{ school.academic_year_label if school else '' }}</p>
+    <header class="bg-white border-b border-gray-200 px-3 sm:px-6 lg:px-8 py-3 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <button type="button" id="adminMenuBtn" aria-label="Open navigation menu" aria-controls="adminSidebar" aria-expanded="false" class="md:hidden shrink-0 w-11 h-11 rounded-xl border border-gray-200 bg-[#F7F6F2] text-[#0D3B26] inline-flex items-center justify-center hover:bg-emerald-50">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-xl font-bold text-[#0D3B26] truncate">{% block page_title %}Admin Dashboard{% endblock %}</h1>
+          <p class="text-[11px] text-gray-500 truncate">{{ school.name if school else '' }} &bull; {{ school.academic_year_label if school else '' }}</p>
+        </div>
       </div>
-      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 min-w-0">
-        {% if whatsapp_live %}
-          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span class="vs-live-dot"></span> WhatsApp Live
-          </span>
-        {% else %}
-          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span class="vs-live-dot"></span> Production Admin
-          </span>
-        {% endif %}
-        <a href="{{ url_for('profile.index') }}" class="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-[#0D3B26] border border-emerald-200 bg-emerald-50/70 rounded-xl hover:bg-emerald-100 whitespace-nowrap">
+
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0 w-full sm:w-auto justify-end">
+        <form method="GET" action="{{ url_for('dashboard.index') }}" class="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-0">
+          <input type="search" name="q" value="{{ request.args.get('q', '') if request.endpoint == 'dashboard.index' else '' }}" placeholder="Search student, quiz, invoice..." aria-label="Global admin search" class="w-full sm:w-52 lg:w-60 px-3 py-2 text-xs bg-[#F7F6F2] border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
+          <button type="submit" class="px-3 py-2 rounded-xl bg-[#0D3B26] text-white text-xs font-bold hover:bg-emerald-900 shrink-0 vs-no-44" style="min-height:36px;">Go</button>
+        </form>
+
+        <a href="{{ url_for('profile.index') }}" class="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold text-[#0D3B26] border border-emerald-200 bg-emerald-50/70 rounded-xl hover:bg-emerald-100 whitespace-nowrap shrink-0">
           {% if current_user.photo_url %}
-            <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-topbar" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-topbar" style="display:none;width:36px;height:36px;border-radius:9999px;background:#0D3B26;">{{ current_user.initials }}</span>
+            <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-topbar" style="width:32px;height:32px;border-radius:9999px;object-fit:cover;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="vs-avatar-topbar" style="display:none;width:32px;height:32px;border-radius:9999px;background:#0D3B26;">{{ current_user.initials }}</span>
           {% else %}
-            <span class="vs-avatar-topbar" style="width:36px;height:36px;border-radius:9999px;background:#0D3B26;">{{ current_user.initials }}</span>
+            <span class="vs-avatar-topbar" style="width:32px;height:32px;border-radius:9999px;background:#0D3B26;">{{ current_user.initials }}</span>
           {% endif %}
-          <span>My Profile</span>
+          <span class="hidden lg:inline">My Profile</span>
         </a>
-        <a href="{{ url_for('public.home') }}" target="_blank" class="px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50">
-          View Public Site ↗
+        <a href="{{ url_for('public.home') }}" target="_blank" class="hidden xl:inline-flex px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-200 rounded-xl hover:bg-gray-50 whitespace-nowrap shrink-0">
+          Public Site &nearr;
         </a>
         {% if toggles.enable_admissions and can('admissions') %}
-        <a href="{{ url_for('admissions.index') }}" class="vs-btn-primary px-3.5 py-2 text-xs">
-          + New Admission
-        </a>
+          <a href="{{ url_for('admissions.index') }}" class="hidden md:inline-flex vs-btn-primary px-3 py-2 text-xs whitespace-nowrap shrink-0">
+            + Admission
+          </a>
         {% endif %}
       </div>
     </header>
-    <div class="md:hidden w-full max-w-full bg-[#0D3B26] text-emerald-100 px-3 py-2 flex items-center gap-2 overflow-x-auto text-xs whitespace-nowrap">
-      <a href="{{ url_for('dashboard.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Dashboard</a>
-      {% if toggles.enable_admissions and can('admissions') %}<a href="{{ url_for('admissions.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Admissions</a>{% endif %}
-      {% if can('students') %}<a href="{{ url_for('students.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Students</a>{% endif %}
-      {% if toggles.enable_attendance and can('attendance') %}<a href="{{ url_for('attendance.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Attendance</a>{% endif %}
-      {% if toggles.enable_finance and can('finance') %}<a href="{{ url_for('finance.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Fees</a>{% endif %}
-      {% if toggles.enable_exams and can('exams') %}<a href="{{ url_for('exams.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Exams</a>{% endif %}
-      {% if toggles.enable_quizzes and can('exams') %}<a href="{{ url_for('smart.quizzes') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">MCQ Exams</a>{% endif %}
-      {% if can('communication') %}<a href="{{ url_for('communication.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Notices</a>{% endif %}
-      {% if can('settings') %}<a href="{{ url_for('users.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Users</a>{% endif %}
-      {% if can('settings') %}<a href="{{ url_for('settings.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Settings</a>{% endif %}
-      <a href="{{ url_for('profile.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-700 font-semibold">My Profile</a>
-    </div>
 
     {{ render_flash_toasts() }}
 
-    <main class="flex-1 min-w-0 w-full max-w-full p-4 sm:p-8">
+    <main class="flex-1 min-w-0 w-full max-w-full p-3.5 sm:p-6 lg:p-8">
+      {% block breadcrumbs %}{% endblock %}
       {% block content %}{% endblock %}
     </main>
   </div>
 
 <script>
 (function(){
+  // 1. Mobile Off-Canvas Sidebar Drawer
+  var sidebar = document.getElementById('adminSidebar');
+  var backdrop = document.getElementById('adminDrawerBackdrop');
+  var menuBtn = document.getElementById('adminMenuBtn');
+  var closeBtn = document.getElementById('adminDrawerCloseBtn');
+
+  function openDrawer() {
+    if (!sidebar) return;
+    sidebar.classList.add('is-open');
+    if (backdrop) backdrop.classList.add('is-open');
+    if (menuBtn) menuBtn.setAttribute('aria-expanded', 'true');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeDrawer() {
+    if (!sidebar) return;
+    sidebar.classList.remove('is-open');
+    if (backdrop) backdrop.classList.remove('is-open');
+    if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
+    document.body.style.overflow = '';
+  }
+  if (menuBtn) menuBtn.addEventListener('click', function(){
+    if (sidebar.classList.contains('is-open')) closeDrawer(); else openDrawer();
+  });
+  if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+  if (backdrop) backdrop.addEventListener('click', closeDrawer);
+  if (sidebar) {
+    sidebar.querySelectorAll('nav a').forEach(function(link){
+      link.addEventListener('click', function(){
+        if (window.innerWidth < 768) closeDrawer();
+      });
+    });
+  }
+
+  // 2. Overflow (⋮) Dropdown Menus
+  function closeAllOverflowMenus(exceptMenu) {
+    document.querySelectorAll('.vs-overflow-menu.is-open').forEach(function(m){
+      if (m !== exceptMenu) {
+        m.classList.remove('is-open');
+        var btn = m.parentElement ? m.parentElement.querySelector('.vs-overflow-trigger') : null;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  document.addEventListener('click', function(ev){
+    var trig = ev.target.closest('.vs-overflow-trigger');
+    if (trig) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var wrap = trig.closest('.vs-overflow-wrap');
+      var menu = wrap ? wrap.querySelector('.vs-overflow-menu') : null;
+      if (!menu) return;
+      var willOpen = !menu.classList.contains('is-open');
+      closeAllOverflowMenus(menu);
+      menu.classList.toggle('is-open', willOpen);
+      trig.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      return;
+    }
+    if (!ev.target.closest('.vs-overflow-menu')) {
+      closeAllOverflowMenus(null);
+    }
+  });
+  document.addEventListener('keydown', function(ev){
+    if (ev.key === 'Escape') {
+      closeAllOverflowMenus(null);
+      closeDrawer();
+    }
+  });
+
+  // 3. Admin Tabs Controller
+  document.querySelectorAll('[data-vs-tab-group]').forEach(function(group){
+    var btns = group.querySelectorAll('[data-vs-tab]');
+    var panels = group.querySelectorAll('[data-vs-panel]');
+    function activate(tabName) {
+      btns.forEach(function(b){
+        var on = b.getAttribute('data-vs-tab') === tabName;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      panels.forEach(function(p){
+        p.classList.toggle('is-active', p.getAttribute('data-vs-panel') === tabName);
+      });
+    }
+    btns.forEach(function(b){
+      b.addEventListener('click', function(){
+        var name = b.getAttribute('data-vs-tab');
+        activate(name);
+        if (window.history && window.history.replaceState) {
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('tab', name);
+            window.history.replaceState(null, '', u.toString());
+          } catch (e) {}
+        }
+      });
+    });
+    // Support ?tab= deep linking
+    try {
+      var initTab = new URL(window.location.href).searchParams.get('tab');
+      if (initTab && group.querySelector('[data-vs-tab="' + initTab + '"]')) {
+        activate(initTab);
+      }
+    } catch (e) {}
+  });
+
+  // 4. Progressive Enhancement: Ensure every admin table has .table-wrap & data-label fallback
+  document.querySelectorAll('main table').forEach(function(tbl){
+    if (!tbl.closest('.table-wrap')) {
+      var wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      tbl.parentNode.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+    }
+    if (!tbl.classList.contains('vs-card-table')) {
+      tbl.classList.add('vs-card-table');
+    }
+    var headers = Array.from(tbl.querySelectorAll('thead th')).map(function(th){
+      return (th.textContent || '').trim();
+    });
+    if (headers.length) {
+      tbl.querySelectorAll('tbody tr').forEach(function(tr){
+        var tds = tr.querySelectorAll('td');
+        if (tds.length === 1 && tds[0].hasAttribute('colspan')) {
+          tds[0].classList.add('vs-cell-empty');
+          return;
+        }
+        tds.forEach(function(td, idx){
+          if (!td.hasAttribute('data-label') && headers[idx]) {
+            td.setAttribute('data-label', headers[idx]);
+          }
+        });
+      });
+    }
+  });
+
+  // 5. Scroll Reveal & Counters
   var els = document.querySelectorAll('[data-reveal]');
   if ('IntersectionObserver' in window && els.length) {
     var io = new IntersectionObserver(function(entries){
@@ -212,40 +388,11 @@
     }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
     els.forEach(function(el){
       var r = el.getBoundingClientRect();
-      if (r.top < window.innerHeight * 0.96) {
-        el.classList.add('vs-revealed');
-      } else {
-        io.observe(el);
-      }
+      if (r.top < window.innerHeight * 0.96) el.classList.add('vs-revealed');
+      else io.observe(el);
     });
   } else {
     els.forEach(function(el){ el.classList.add('vs-revealed'); });
-  }
-
-  var counters = document.querySelectorAll('[data-count]');
-  if ('IntersectionObserver' in window && counters.length) {
-    var cio = new IntersectionObserver(function(entries){
-      entries.forEach(function(e){
-        if (!e.isIntersecting || e.target.dataset.counted) return;
-        e.target.dataset.counted = '1';
-        var el = e.target;
-        var target = parseFloat(el.dataset.count);
-        var suffix = el.dataset.suffix || '';
-        var decimals = (el.dataset.count.indexOf('.') >= 0) ? 1 : 0;
-        var start = performance.now();
-        var dur = 1100;
-        function tick(now){
-          var p = Math.min(1, (now - start) / dur);
-          var eased = 1 - Math.pow(1 - p, 3);
-          var val = target * eased;
-          el.textContent = (decimals ? val.toFixed(decimals) : Math.round(val).toLocaleString()) + suffix;
-          if (p < 1) requestAnimationFrame(tick);
-        }
-        requestAnimationFrame(tick);
-        cio.unobserve(el);
-      });
-    }, { threshold: 0.2 });
-    counters.forEach(function(c){ cio.observe(c); });
   }
 })();
 </script>
