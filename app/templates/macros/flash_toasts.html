@@ -4,8 +4,8 @@
     <style>
       #vs-flash-stack {
         position: fixed !important;
-        top: 76px;
-        right: 16px;
+        bottom: 24px;
+        right: 24px;
         z-index: 2147483647 !important;
         display: flex;
         flex-direction: column;
@@ -16,7 +16,7 @@
       }
       @media (max-width: 639.98px) {
         #vs-flash-stack {
-          top: 68px;
+          bottom: 16px;
           left: 12px;
           right: 12px;
           width: auto;
@@ -24,12 +24,12 @@
         }
       }
       @keyframes vsToastSlideIn {
-        from { transform: translateY(-10px); }
+        from { transform: translateY(12px); }
         to { transform: translateY(0); }
       }
       @keyframes vsToastFadeOut {
         from { opacity: 1; transform: translateY(0); }
-        to { opacity: 0; transform: translateY(-8px); }
+        to { opacity: 0; transform: translateY(8px); }
       }
       @keyframes vsToastProgress {
         from { transform: scaleX(1); }
