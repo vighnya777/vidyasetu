@@ -241,13 +241,31 @@ def create_app(config_class=Config):
                 db.session.rollback()
             except Exception:
                 pass
+        is_quiz_api = request.path.startswith("/student/quiz/") and request.method == "POST" and any(
+            request.path.endswith(sfx) for sfx in ("/start", "/save-progress", "/proctor-event")
+        )
+        if is_quiz_api and code >= 400:
+            app.logger.warning(
+                "MCQ API HTTP %s on %s (user=%s, ip=%s, reason=%s)",
+                code,
+                request.path,
+                getattr(current_user, "id", None),
+                request.remote_addr,
+                getattr(err, "description", str(err)),
+            )
         wants_json = (
-            request.path.startswith("/webhooks/")
+            is_quiz_api
+            or request.is_json
+            or request.path.startswith("/webhooks/")
             or request.path.endswith("/status")
             or (request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html)
         )
         if wants_json:
-            return jsonify({"error": getattr(err, "name", f"HTTP {code}"), "code": code}), code
+            return jsonify({
+                "ok": False,
+                "error": getattr(err, "description", None) or getattr(err, "name", f"HTTP {code}"),
+                "code": code,
+            }), code
         try:
             return render_template(f"errors/{code}.html", error=err), code
         except Exception:
