@@ -84,6 +84,23 @@ def _resolve_user_by_identifier(identifier: str):
     return User.query.filter_by(email=ident.lower(), is_active=True).first()
 
 
+def _check_user_ban_message(user):
+    if not getattr(user, "is_banned", False):
+        return None
+    if user.banned_until and user.banned_until <= datetime.utcnow():
+        user.is_banned = False
+        user.banned_until = None
+        user.ban_reason = ""
+        user.banned_at = None
+        db.session.commit()
+        return None
+    reason = user.ban_reason or "Account suspended by administrator"
+    if user.banned_until:
+        until_str = user.banned_until.strftime("%d %b %Y, %H:%M UTC")
+        return f"Your account is temporarily banned until {until_str} ({user.ban_remaining_label}). Reason: {reason}"
+    return f"Your account is permanently banned. Reason: {reason}"
+
+
 @auth_bp.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
@@ -109,6 +126,10 @@ def login():
                 return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             user = _resolve_user_by_identifier(identifier)
             if user and user.check_password(password):
+                ban_msg = _check_user_ban_message(user)
+                if ban_msg:
+                    flash(ban_msg, "danger")
+                    return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 403
                 if not getattr(user, "email_verified", True):
                     sid = g.school.id if getattr(g, "school", None) else (user.school_id or 1)
                     otp, err = request_email_otp(sid, user.email, purpose="email_verify", recipient_name=user.full_name)
@@ -159,6 +180,8 @@ def login():
                         via_email = True
             if not target_user or not send_target:
                 flash("No active account found for that mobile number or email.", "danger")
+            elif _check_user_ban_message(target_user):
+                flash(_check_user_ban_message(target_user), "danger")
             elif not getattr(target_user, "email_verified", True):
                 otp_v, err_v = request_email_otp(sid, target_user.email, purpose="email_verify", recipient_name=target_user.full_name)
                 session["pending_verify_email"] = target_user.email
@@ -198,6 +221,10 @@ def login():
                     parent = Parent.query.filter_by(school_id=sid, whatsapp_number=norm).first()
                     target_user = parent.user if (parent and parent.user) else User.query.filter_by(phone=norm, is_active=True).first()
                 if target_user:
+                    ban_msg = _check_user_ban_message(target_user)
+                    if ban_msg:
+                        flash(ban_msg, "danger")
+                        return render_template("auth/login.html", mode="otp", step="request", phone=phone, identifier=identifier, otp_preview=otp_preview), 403
                     if not getattr(target_user, "email_verified", True):
                         session["pending_verify_email"] = target_user.email
                         flash(f"You are not verified yet. Please verify your email ({target_user.email}) before logging in.", "warning")
