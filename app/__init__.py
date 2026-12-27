@@ -9,6 +9,20 @@ from app.core.runtime.toggles import get_feature_toggles
 from app.models import School, User
 
 
+def get_ist_greeting(ist_hour=None):
+    """Return time-appropriate greeting for Asia/Kolkata (IST) hour."""
+    from datetime import datetime, timedelta
+    if ist_hour is None:
+        ist_hour = (datetime.utcnow() + timedelta(hours=5, minutes=30)).hour
+    if 5 <= ist_hour < 12:
+        return "Good morning"
+    if 12 <= ist_hour < 17:
+        return "Good afternoon"
+    if 17 <= ist_hour < 21:
+        return "Good evening"
+    return "Welcome back"
+
+
 def create_app(config_class=Config):
     app = Flask(__name__, template_folder="templates", static_folder="static")
     app.config.from_object(config_class)
@@ -143,6 +157,7 @@ def create_app(config_class=Config):
         return s
 
     def _to_ist_dt(val):
+        import re
         from datetime import datetime, timedelta
         if val is None or val == "":
             return None
@@ -150,9 +165,22 @@ def create_app(config_class=Config):
             raw = val.strip()
             if not raw:
                 return None
-            # Handle ISO strings like 2026-12-27T10:15:00Z or 2026-12-27 10:15:00
-            cleaned = raw.replace("Z", "").split("+")[0].strip()
-            for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"):
+            # Already formatted in IST — do not shift twice
+            if raw.upper().endswith(" IST"):
+                return None
+            # Handle ISO/UTC strings like "2026-12-27 10:15:00 UTC", "2026-12-27T10:15:00Z", etc.
+            cleaned = re.sub(r"\s*(UTC|GMT)$", "", raw, flags=re.IGNORECASE).strip()
+            cleaned = cleaned.replace("Z", "").replace("z", "")
+            if "+" in cleaned:
+                cleaned = cleaned.split("+")[0].strip()
+            for fmt in (
+                "%Y-%m-%dT%H:%M:%S.%f",
+                "%Y-%m-%dT%H:%M:%S",
+                "%Y-%m-%d %H:%M:%S.%f",
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%dT%H:%M",
+                "%Y-%m-%d %H:%M",
+            ):
                 try:
                     val = datetime.strptime(cleaned, fmt)
                     break
@@ -211,15 +239,7 @@ def create_app(config_class=Config):
             "mock_mode": not Config.whatsapp_live(),
             "whatsapp_live": Config.whatsapp_live(),
             "upi_gateway_live": Config.upi_gateway_live(),
-            "ist_greeting": (
-                "Good morning"
-                if 5 <= ((__import__("datetime").datetime.utcnow() + __import__("datetime").timedelta(hours=5, minutes=30)).hour) < 12
-                else (
-                    "Good afternoon"
-                    if 12 <= ((__import__("datetime").datetime.utcnow() + __import__("datetime").timedelta(hours=5, minutes=30)).hour) < 17
-                    else "Good evening"
-                )
-            ),
+            "ist_greeting": get_ist_greeting(),
         }
 
     from app.routes.public.site.views import public_bp

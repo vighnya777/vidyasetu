@@ -116,7 +116,7 @@ def _check_user_ban_message(user):
         return None
     reason = user.ban_reason or "Account suspended by administrator"
     if user.banned_until:
-        until_str = user.banned_until.strftime("%d %b %Y, %H:%M UTC")
+        until_str = (user.banned_until + timedelta(hours=5, minutes=30)).strftime("%d %b %Y, %I:%M %p IST")
         return f"Your account is temporarily banned until {until_str} ({user.ban_remaining_label}). Reason: {reason}"
     return f"Your account is permanently banned. Reason: {reason}"
 

@@ -169,7 +169,8 @@ def _draw_footer(c, school, doc_ref=""):
     c.line(36, 46, w - 36, 46)
     c.setFont("Helvetica", 7.8)
     c.setFillColor(TEXT_MUTED)
-    left_txt = f"Generated on {datetime.utcnow().strftime('%d %b %Y, %H:%M UTC')}  •  {school.name if school else 'VidyaSetu'}"
+    from datetime import timedelta as _td
+    left_txt = f"Generated on {(datetime.utcnow() + _td(hours=5, minutes=30)).strftime('%d %b %Y, %I:%M %p IST')}  •  {school.name if school else 'VidyaSetu'}"
     c.drawString(36, 33, left_txt)
     right_txt = f"{doc_ref + '  •  ' if doc_ref else ''}Powered by VidyaSetu"
     c.drawRightString(w - 36, 33, right_txt)
@@ -844,7 +845,8 @@ def generate_generic_table_pdf(school, title, headers, rows):
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     w, h = A4
-    _draw_header(c, school, title, f"Records: {len(rows)}  •  Exported on {datetime.utcnow().strftime('%d %b %Y %H:%M UTC')}")
+    from datetime import timedelta as _td
+    _draw_header(c, school, title, f"Records: {len(rows)}  •  Exported on {(datetime.utcnow() + _td(hours=5, minutes=30)).strftime('%d %b %Y, %I:%M %p IST')}")
     data = [headers] + [[str(col)[:36] for col in row] for row in rows[:35]]
     col_w = (w - 72) / max(len(headers), 1)
     tbl = Table(data, colWidths=[col_w] * len(headers))
