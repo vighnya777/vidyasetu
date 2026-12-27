@@ -76,6 +76,11 @@ class User(UserMixin, TimestampMixin, db.Model):
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     email_verified = db.Column(db.Boolean, default=True, nullable=False)
     last_login_at = db.Column(db.DateTime, nullable=True)
+    is_banned = db.Column(db.Boolean, default=False, nullable=False)
+    banned_until = db.Column(db.DateTime, nullable=True)
+    ban_reason = db.Column(db.String(255), default="")
+    banned_at = db.Column(db.DateTime, nullable=True)
+    banned_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
 
     role = db.relationship("Role", lazy="joined")
     school = db.relationship("School", lazy="joined")
@@ -89,6 +94,36 @@ class User(UserMixin, TimestampMixin, db.Model):
     @property
     def role_slug(self):
         return self.role.slug if self.role else ""
+
+
+    def is_currently_banned(self) -> bool:
+        if not self.is_banned:
+            return False
+        if self.banned_until and self.banned_until <= datetime.utcnow():
+            return False
+        return True
+
+    @property
+    def ban_type(self) -> str:
+        if not self.is_currently_banned():
+            return "none"
+        return "temp" if self.banned_until else "permanent"
+
+    @property
+    def ban_remaining_label(self) -> str:
+        if not self.is_currently_banned():
+            return ""
+        if not self.banned_until:
+            return "Permanent"
+        secs = max(0, int((self.banned_until - datetime.utcnow()).total_seconds()))
+        days, rem = divmod(secs, 86400)
+        hours, rem = divmod(rem, 3600)
+        mins = rem // 60
+        if days > 0:
+            return f"{days}d {hours}h left"
+        if hours > 0:
+            return f"{hours}h {mins}m left"
+        return f"{max(1, mins)}m left"
 
     def has_permission(self, code):
         if self.role_slug in ("super_admin", "school_admin"):
