@@ -1,7 +1,8 @@
 import json
 import random
 import os
-from datetime import date, datetime
+import secrets
+from datetime import date, datetime, timedelta
 from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
@@ -269,6 +270,59 @@ def student_dashboard():
     )
 
 
+def _client_ip() -> str:
+    xff = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return (xff or request.remote_addr or "unknown")[:64]
+
+
+def _build_question_options(quiz, student_id: int, q) -> list:
+    raw = [
+        ("A", q.option_a),
+        ("B", q.option_b),
+        ("C", q.option_c),
+        ("D", q.option_d),
+    ]
+    if getattr(quiz, "shuffle_options", True):
+        rng = random.Random(f"opt-{quiz.id}-{student_id}-{q.id}")
+        rng.shuffle(raw)
+    labels = ["A", "B", "C", "D"]
+    return [
+        {"display": labels[i], "orig": orig_key, "text": text}
+        for i, (orig_key, text) in enumerate(raw)
+    ]
+
+
+def _record_attempt_event(attempt, ev_type: str, detail: str, count_as_violation: bool = True):
+    if count_as_violation:
+        attempt.violation_count = int(attempt.violation_count or 0) + 1
+        if ev_type in ("tab_switch", "window_blur"):
+            attempt.tab_switches = int(attempt.tab_switches or 0) + 1
+        elif ev_type in ("fullscreen_exit", "split_screen"):
+            attempt.fullscreen_exits = int(attempt.fullscreen_exits or 0) + 1
+        elif ev_type in ("copy_attempt", "cut_attempt", "paste_attempt", "right_click"):
+            attempt.copy_attempts = int(attempt.copy_attempts or 0) + 1
+        elif ev_type in ("devtools_shortcut", "print_screen", "view_source", "refresh_shortcut", "back_navigation"):
+            attempt.devtools_attempts = int(attempt.devtools_attempts or 0) + 1
+        attempt.flagged_for_cheating = True
+
+    logs = attempt.violation_logs
+    logs.append({
+        "type": ev_type,
+        "detail": detail[:160],
+        "at": datetime.utcnow().strftime("%H:%M:%S UTC"),
+    })
+    attempt.violation_log_json = json.dumps(logs[-60:])
+    attempt.recalculate_trust_score()
+
+
+def _server_remaining_seconds(quiz, attempt) -> int:
+    duration_sec = int((quiz.duration_minutes or 20) * 60)
+    if not attempt or not attempt.started_at:
+        return duration_sec
+    elapsed = max(0, int((datetime.utcnow() - attempt.started_at).total_seconds()))
+    return max(0, duration_sec - elapsed)
+
+
 @portals_bp.route("/student/quiz/<int:quiz_id>", methods=["GET", "POST"])
 @login_required
 def take_quiz(quiz_id):
@@ -335,6 +389,9 @@ def take_quiz(quiz_id):
             max_score=quiz.total_marks,
             status="In Progress",
             started_at=datetime.utcnow(),
+            client_ip=_client_ip(),
+            user_agent=(request.headers.get("User-Agent") or "")[:255],
+            trust_score=100,
         )
         db.session.add(attempt)
         db.session.commit()
@@ -381,9 +438,41 @@ def take_quiz(quiz_id):
 
         auto_sub = request.form.get("auto_submitted", "0") == "1"
         auto_reason = (request.form.get("auto_submit_reason", "") or "").strip()[:120]
-        elapsed = request.form.get("time_taken_seconds", type=int)
-        if elapsed is None and attempt.started_at:
-            elapsed = max(1, int((datetime.utcnow() - attempt.started_at).total_seconds()))
+        duration_sec = int((quiz.duration_minutes or 20) * 60)
+
+        # Authoritative server-side elapsed & deadline check
+        server_elapsed = max(1, int((datetime.utcnow() - attempt.started_at).total_seconds())) if attempt.started_at else (request.form.get("time_taken_seconds", type=int) or 1)
+        client_elapsed = request.form.get("time_taken_seconds", type=int)
+        elapsed = server_elapsed if attempt.started_at else (client_elapsed or 1)
+
+        if attempt.started_at and server_elapsed > (duration_sec + 20):
+            auto_sub = True
+            if not auto_reason:
+                auto_reason = "Server exam deadline exceeded"
+            if server_elapsed > (duration_sec + 45):
+                _record_attempt_event(attempt, "server_time_overrun", f"Submitted {server_elapsed - duration_sec}s past server deadline", count_as_violation=True)
+            elapsed = duration_sec
+
+        # Server-side single-device session & IP check
+        submitted_token = (request.form.get("session_token") or "").strip()
+        if attempt.session_token and submitted_token and submitted_token != attempt.session_token:
+            _record_attempt_event(attempt, "session_conflict", "Submitted from mismatched exam session token", count_as_violation=True)
+
+        req_ip = _client_ip()
+        if attempt.client_ip and req_ip and req_ip != attempt.client_ip:
+            _record_attempt_event(attempt, "ip_change", f"IP changed mid-exam ({attempt.client_ip} -> {req_ip})", count_as_violation=True)
+
+        # Fast-answering anomaly check
+        answered_total = correct_count + wrong_count
+        if answered_total >= 3 and elapsed < max(6, int(answered_total * 2.5)) and pct >= 60.0:
+            attempt.fast_answer_flagged = True
+            _record_attempt_event(
+                attempt,
+                "fast_answer_anomaly",
+                f"Completed {answered_total} questions in {elapsed}s ({pct}% score)",
+                count_as_violation=False,
+            )
+            attempt.flagged_for_cheating = True
 
         attempt.score = score
         attempt.max_score = max_score
@@ -397,6 +486,7 @@ def take_quiz(quiz_id):
         attempt.auto_submit_reason = auto_reason
         attempt.status = "Auto-Submitted" if auto_sub else "Submitted"
         attempt.submitted_at = datetime.utcnow()
+        attempt.recalculate_trust_score()
         db.session.commit()
 
         if auto_sub:
@@ -409,6 +499,8 @@ def take_quiz(quiz_id):
     if quiz.shuffle_questions:
         rng = random.Random(f"{quiz.id}-{st.id}")
         rng.shuffle(questions)
+
+    question_options_map = {q.id: _build_question_options(quiz, st.id, q) for q in questions}
 
     duration_sec = int((quiz.duration_minutes or 20) * 60)
     has_progress = bool(saved_answers) or int(attempt.violation_count or 0) > 0
@@ -424,10 +516,12 @@ def take_quiz(quiz_id):
         student=st,
         quiz=quiz,
         questions=questions,
+        question_options_map=question_options_map,
         attempt=attempt,
         saved_answers=saved_answers,
         remaining_seconds=remaining_seconds,
         effective_max_warnings=effective_max_warnings,
+        client_ip=_client_ip(),
     )
 
 
@@ -445,6 +539,13 @@ def quiz_start_session(quiz_id):
     quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid, is_published=True).first()
     if not quiz:
         return jsonify({"ok": False, "error": "Exam not found"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    fp = (payload.get("device_fingerprint") or "").strip()[:64]
+    webcam_ok = bool(payload.get("webcam_enabled"))
+    req_ip = _client_ip()
+    req_ua = (request.headers.get("User-Agent") or "")[:255]
+
     attempt = (
         QuizAttempt.query.filter_by(
             school_id=sid,
@@ -463,16 +564,34 @@ def quiz_start_session(quiz_id):
             max_score=quiz.total_marks,
             status="In Progress",
             started_at=datetime.utcnow(),
+            trust_score=100,
         )
         db.session.add(attempt)
     else:
         has_saved = bool(attempt.answers_json and attempt.answers_json not in ("", "{}"))
         if not has_saved and int(attempt.violation_count or 0) == 0:
             attempt.started_at = datetime.utcnow()
+        elif attempt.session_token:
+            # Another tab/device took over an active in-progress session
+            _record_attempt_event(attempt, "session_conflict", "Exam session restarted/opened in another tab or device", count_as_violation=True)
+
+    attempt.session_token = secrets.token_hex(16)
+    attempt.client_ip = req_ip
+    attempt.user_agent = req_ua
+    if fp:
+        attempt.device_fingerprint = fp
+    attempt.webcam_enabled = webcam_ok
+    attempt.recalculate_trust_score()
     db.session.commit()
-    duration_sec = int((quiz.duration_minutes or 20) * 60)
-    elapsed = max(0, int((datetime.utcnow() - attempt.started_at).total_seconds())) if attempt.started_at else 0
-    return jsonify({"ok": True, "remaining_seconds": max(30, duration_sec - elapsed)})
+
+    rem = max(30, _server_remaining_seconds(quiz, attempt))
+    return jsonify({
+        "ok": True,
+        "remaining_seconds": rem,
+        "session_token": attempt.session_token,
+        "client_ip": attempt.client_ip,
+        "trust_score": attempt.trust_score,
+    })
 
 
 @portals_bp.route("/student/quiz/<int:quiz_id>/save-progress", methods=["POST"])
@@ -487,6 +606,7 @@ def quiz_save_progress(quiz_id):
     if not st:
         return jsonify({"ok": False, "error": "Student not enrolled"}), 403
 
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
     attempt = (
         QuizAttempt.query.filter_by(
             school_id=sid,
@@ -501,6 +621,20 @@ def quiz_save_progress(quiz_id):
         return jsonify({"ok": False, "error": "No active exam session"}), 404
 
     payload = request.get_json(silent=True) or {}
+    req_token = (payload.get("session_token") or "").strip()
+    if attempt.session_token and req_token and req_token != attempt.session_token:
+        return jsonify({
+            "ok": False,
+            "session_invalid": True,
+            "error": "This exam session was opened in another tab or device.",
+        }), 409
+
+    req_ip = _client_ip()
+    if attempt.client_ip and req_ip and req_ip != attempt.client_ip:
+        logs = attempt.violation_logs
+        if not any(item.get("type") == "ip_change" and req_ip in item.get("detail", "") for item in logs):
+            _record_attempt_event(attempt, "ip_change", f"IP changed mid-exam ({attempt.client_ip} -> {req_ip})", count_as_violation=True)
+
     incoming = payload.get("answers")
     if isinstance(incoming, dict):
         cleaned = {}
@@ -509,8 +643,14 @@ def quiz_save_progress(quiz_id):
             if val in ("A", "B", "C", "D"):
                 cleaned[str(k)] = val
         attempt.answers_json = json.dumps(cleaned)
-        db.session.commit()
-    return jsonify({"ok": True})
+
+    db.session.commit()
+    rem = _server_remaining_seconds(quiz, attempt) if quiz else 0
+    return jsonify({
+        "ok": True,
+        "server_remaining_seconds": rem,
+        "trust_score": attempt.trust_score,
+    })
 
 
 @portals_bp.route("/student/quiz/<int:quiz_id>/proctor-event", methods=["POST"])
@@ -543,27 +683,18 @@ def quiz_proctor_event(quiz_id):
         return jsonify({"ok": False, "error": "No active exam session"}), 404
 
     payload = request.get_json(silent=True) or {}
+    req_token = (payload.get("session_token") or "").strip()
+    if attempt.session_token and req_token and req_token != attempt.session_token:
+        return jsonify({
+            "ok": False,
+            "session_invalid": True,
+            "error": "Exam session active on another tab or device.",
+        }), 409
+
     ev_type = (payload.get("event_type") or "unknown").strip()[:40]
     detail = (payload.get("detail") or ev_type).strip()[:160]
 
-    attempt.violation_count = int(attempt.violation_count or 0) + 1
-    if ev_type in ("tab_switch", "window_blur"):
-        attempt.tab_switches = int(attempt.tab_switches or 0) + 1
-    elif ev_type == "fullscreen_exit":
-        attempt.fullscreen_exits = int(attempt.fullscreen_exits or 0) + 1
-    elif ev_type in ("copy_attempt", "cut_attempt", "paste_attempt", "right_click"):
-        attempt.copy_attempts = int(attempt.copy_attempts or 0) + 1
-    elif ev_type in ("devtools_shortcut", "print_screen", "view_source"):
-        attempt.devtools_attempts = int(attempt.devtools_attempts or 0) + 1
-
-    logs = attempt.violation_logs
-    logs.append({
-        "type": ev_type,
-        "detail": detail,
-        "at": datetime.utcnow().strftime("%H:%M:%S UTC"),
-    })
-    attempt.violation_log_json = json.dumps(logs[-50:])
-    attempt.flagged_for_cheating = True
+    _record_attempt_event(attempt, ev_type, detail, count_as_violation=True)
     db.session.commit()
 
     max_w = 5 if not quiz.max_warnings or quiz.max_warnings == 3 else int(quiz.max_warnings)
@@ -573,6 +704,8 @@ def quiz_proctor_event(quiz_id):
         "max_warnings": max_w,
         "warnings_left": max(0, max_w - int(attempt.violation_count or 0)),
         "should_auto_submit": bool(attempt.violation_count >= max_w),
+        "trust_score": attempt.trust_score,
+        "server_remaining_seconds": _server_remaining_seconds(quiz, attempt),
     })
 
 
@@ -602,8 +735,11 @@ def quiz_result(quiz_id):
         .first_or_404()
     )
     answers_map = attempt.answers_map
+    ordered_questions = list(quiz.questions)
+    if quiz.shuffle_questions:
+        random.Random(f"{quiz.id}-{st.id}").shuffle(ordered_questions)
     review_rows = []
-    for idx, q in enumerate(quiz.questions, start=1):
+    for idx, q in enumerate(ordered_questions, start=1):
         chosen = answers_map.get(str(q.id), "")
         is_correct = chosen == q.correct_option
         review_rows.append({

@@ -71,7 +71,10 @@ def create_app(config_class=Config):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        if (request.path or "").startswith("/student/quiz/"):
+            response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=(self)")
+        else:
+            response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'self';",
@@ -81,6 +84,20 @@ def create_app(config_class=Config):
         elif request.path.startswith(("/admin", "/auth", "/parent", "/student", "/teacher", "/superadmin")):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         return response
+
+    @app.template_filter("format_math")
+    def format_math_filter(text):
+        import re
+        s = str(text or "")
+        s = re.sub(r"\bsqrt\(([^)]+)\)", lambda m: f"√({m.group(1)})" if len(m.group(1)) > 1 else f"√{m.group(1)}", s)
+        s = re.sub(r"\bpi\b", "π", s)
+        s = re.sub(r"\btriangle\s+([A-Z]{3})\b", r"△\1", s)
+        s = s.replace(" || ", " ∥ ")
+        s = re.sub(r"\^2\b", "²", s)
+        s = re.sub(r"\^3\b", "³", s)
+        s = s.replace("^2", "²").replace("^3", "³").replace("^4", "⁴").replace("^5", "⁵")
+        s = s.replace("a1/a2", "a₁/a₂").replace("b1/b2", "b₁/b₂").replace("c1/c2", "c₁/c₂")
+        return s
 
     @app.template_filter("redact_otp")
     def redact_otp_filter(text, template_code=""):

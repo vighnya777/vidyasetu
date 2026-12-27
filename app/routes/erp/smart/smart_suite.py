@@ -191,6 +191,9 @@ def quizzes():
                 max_warnings=max(1, request.form.get("max_warnings", 5, type=int) or 5),
                 strict_proctoring=bool(request.form.get("strict_proctoring")),
                 shuffle_questions=bool(request.form.get("shuffle_questions")),
+                shuffle_options=bool(request.form.get("shuffle_options")),
+                require_webcam=bool(request.form.get("require_webcam")),
+                allow_view_all_questions=bool(request.form.get("allow_view_all_questions")),
                 show_answers_after_submit=bool(request.form.get("show_answers_after_submit", "1")),
                 is_published=False,
                 created_by=current_user.id,
@@ -302,6 +305,9 @@ def edit_quiz(quiz_id):
             quiz.max_warnings = max(1, request.form.get("max_warnings", 5, type=int) or 5)
             quiz.strict_proctoring = bool(request.form.get("strict_proctoring"))
             quiz.shuffle_questions = bool(request.form.get("shuffle_questions"))
+            quiz.shuffle_options = bool(request.form.get("shuffle_options"))
+            quiz.require_webcam = bool(request.form.get("require_webcam"))
+            quiz.allow_view_all_questions = bool(request.form.get("allow_view_all_questions"))
             quiz.show_answers_after_submit = bool(request.form.get("show_answers_after_submit"))
             want_publish = bool(request.form.get("is_published"))
             if want_publish and len(quiz.questions) == 0:

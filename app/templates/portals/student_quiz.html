@@ -6,6 +6,9 @@
 {% set max_w = effective_max_warnings if effective_max_warnings is defined else (quiz.max_warnings or 5) %}
 {% set rem_sec = remaining_seconds if remaining_seconds is defined else ((quiz.duration_minutes or 20) * 60) %}
 {% set saved_map = saved_answers if saved_answers is defined and saved_answers else {} %}
+{% set req_cam = quiz.require_webcam if quiz.require_webcam is defined else false %}
+{% set shuf_opts = quiz.shuffle_options if quiz.shuffle_options is defined else true %}
+{% set allow_all = (quiz.allow_view_all_questions is not sameas false) if quiz.allow_view_all_questions is defined else true %}
 
 <style>
   .vs-exam-lock, .vs-exam-lock * {
@@ -29,14 +32,13 @@
     white-space: nowrap !important;
     border: 0 !important;
   }
-  /* True Native Fixed Popup Modal Backdrop (independent of Tailwind utilities) */
   .vs-modal-backdrop {
     position: fixed;
     top: 0;
     right: 0;
     bottom: 0;
     left: 0;
-    z-index: 9999;
+    z-index: 99999;
     display: none;
     align-items: center;
     justify-content: center;
@@ -71,19 +73,65 @@
     top: 0; right: 0; bottom: 0; left: 0;
     z-index: 40;
     overflow: hidden;
-    opacity: 0.045;
+    opacity: 0.05;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     align-items: center;
     justify-items: center;
+    transition: transform 0.6s ease;
   }
   .vs-watermark-item {
     transform: rotate(-28deg);
     font-weight: 800;
-    font-size: 14px;
-    letter-spacing: 0.08em;
+    font-size: 13px;
+    letter-spacing: 0.06em;
     color: #0D3B26;
     white-space: nowrap;
+  }
+  .vs-webcam-pip {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    z-index: 60;
+    width: 126px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #0D3B26;
+    border: 2px solid #059669;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  }
+  .vs-webcam-pip video {
+    width: 100%;
+    height: 88px;
+    object-fit: cover;
+    display: block;
+    transform: scaleX(-1);
+    background: #111827;
+  }
+  .vs-webcam-pip-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 8px;
+    font-size: 10px;
+    font-weight: 800;
+    color: #ecfdf5;
+    background: #0D3B26;
+  }
+  .vs-exam-topbar {
+    position: -webkit-sticky;
+    position: sticky;
+    top: 0.5rem;
+    z-index: 45;
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .vs-palette-sticky {
+    position: -webkit-sticky;
+    position: sticky;
+    top: 8.75rem;
+    z-index: 20;
   }
   .vs-exam-layout {
     display: grid;
@@ -194,18 +242,27 @@
   }
 </style>
 
-<div id="examRoot" class="vs-exam-lock relative">
+<div id="examRoot" class="vs-exam-lock">
   <!-- 1. PRE-EXAM START SCREEN (ONLY THIS IS VISIBLE BEFORE CLICKING START) -->
   <div id="preExamStartScreen" class="max-w-xl mx-auto py-4 sm:py-8">
     <div class="vs-card p-6 sm:p-8 space-y-5 border border-emerald-200 shadow-lg">
       <div class="flex items-start gap-3.5">
-        <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+        <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-[#0D3B26] flex items-center justify-center shrink-0">
           {{ ui_icon('shield', 24) }}
         </div>
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[11px] font-bold">Proctored Exam</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold">{{ quiz.subject.name if quiz.subject else 'Online MCQ' }}</span>
+            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[11px] font-bold">
+              {{ ui_icon('lock', 12) }} Proctored Exam
+            </span>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold">
+              {{ quiz.subject.name if quiz.subject else 'Online MCQ' }}
+            </span>
+            {% if req_cam %}
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">
+                {{ ui_icon('camera', 12) }} Webcam Required
+              </span>
+            {% endif %}
           </div>
           <h1 class="text-lg sm:text-xl font-extrabold text-[#0D3B26] mt-1.5 leading-snug">{{ quiz.title }}</h1>
           <p class="text-xs text-gray-500 mt-0.5">{{ student.full_name }} · Roll {{ student.roll_number }}</p>
@@ -232,33 +289,66 @@
         </div>
       </div>
 
+      <!-- Active Security Shield Summary -->
+      <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F7F6F2] text-[#0D3B26] border border-gray-200">
+          {{ ui_icon('shield', 12) }} Single-Device Lock
+        </span>
+        {% if shuf_opts %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F7F6F2] text-[#0D3B26] border border-gray-200">
+            {{ ui_icon('shuffle', 12) }} Shuffled Options
+          </span>
+        {% endif %}
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F7F6F2] text-[#0D3B26] border border-gray-200">
+          {{ ui_icon('clock', 12) }} Server-Synced Timer
+        </span>
+        {% if req_cam %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">
+            {{ ui_icon('camera', 12) }} Live Camera Check
+          </span>
+        {% endif %}
+      </div>
+
       <!-- Important Warning Notice -->
       <div class="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs space-y-2 text-gray-800">
-        <div class="font-extrabold text-amber-950 text-sm">⚠ Warning — Read Before Starting</div>
+        <div class="font-extrabold text-amber-950 text-sm flex items-center gap-2">
+          <span class="text-amber-700">{{ ui_icon('alert_triangle', 17) }}</span>
+          <span>Warning — Read Before Starting</span>
+        </div>
         <ul class="space-y-1.5 list-disc pl-4 leading-relaxed">
-          <li><strong>Do NOT switch tabs, minimize, or open other apps</strong> once the exam begins.</li>
-          <li>Every violation triggers a <strong>popup warning (1/{{ max_w }} to {{ max_w }}/{{ max_w }})</strong>. On the <strong>{{ max_w }}th warning</strong>, your exam will be <strong>automatically submitted with your current progress</strong>.</li>
-          <li>Timer and live anti-cheating protection start automatically when you click <strong>Start Exam</strong>.</li>
+          <li><strong>Do NOT switch tabs, split-screen, refresh, press Back, or open other apps</strong> once the exam begins.</li>
+          <li>Every violation triggers a <strong>popup warning (1/{{ max_w }} to {{ max_w }}/{{ max_w }})</strong> and lowers your Integrity Trust Score. On the <strong>{{ max_w }}th warning</strong>, your exam will be <strong>automatically submitted with your current progress</strong>.</li>
+          <li>This exam is locked to <strong>one active browser session</strong>. Opening it on another tab or device will flag and lock your session.</li>
+          {% if req_cam %}
+            <li class="font-bold text-amber-950">Webcam Monitoring is required: grant camera access when prompted and keep your lens uncovered throughout the exam.</li>
+          {% endif %}
           {% if quiz.negative_marking and quiz.negative_marking > 0 %}
             <li class="font-bold text-red-700">Negative Marking: -{{ '%g'|format(quiz.negative_marking) }} marks deducted for each wrong answer.</li>
           {% endif %}
         </ul>
       </div>
 
+      <div id="webcamPreError" style="display:none;" class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-semibold flex items-start gap-2">
+        <span class="mt-0.5 shrink-0">{{ ui_icon('camera', 15) }}</span>
+        <span id="webcamPreErrorText">Camera access is required to start this exam. Please allow camera permission and click Start Exam again.</span>
+      </div>
+
       <!-- Agreement Checkbox -->
       <label class="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#F7F6F2] border border-gray-200 cursor-pointer text-xs">
         <input type="checkbox" id="agreeRulesChk" class="mt-0.5 rounded border-gray-300 text-emerald-600">
         <span class="text-gray-700 font-medium leading-snug">
-          I agree <strong>not to change tabs</strong> during the exam and understand that <strong>{{ max_w }} warnings</strong> will auto-submit my current progress.
+          I agree <strong>not to change tabs or leave the exam screen</strong> and understand that <strong>{{ max_w }} warnings</strong> will auto-submit my current progress.
         </span>
       </label>
 
       <div class="flex flex-wrap items-center gap-2.5 pt-1">
-        <button type="button" id="startSecureExamBtn" disabled class="flex-1 vs-btn-primary py-3.5 text-sm font-extrabold opacity-50 cursor-not-allowed">
-          Start Exam →
+        <button type="button" id="startSecureExamBtn" disabled class="flex-1 vs-btn-primary py-3.5 text-sm font-extrabold opacity-50 cursor-not-allowed inline-flex items-center justify-center gap-2">
+          <span>Start Exam</span>
+          {{ ui_icon('arrow_right', 16) }}
         </button>
-        <a href="{{ url_for('portals.student_dashboard') }}" class="px-5 py-3.5 rounded-xl border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 text-center">
-          Back
+        <a href="{{ url_for('portals.student_dashboard') }}" class="px-5 py-3.5 rounded-xl border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 text-center inline-flex items-center justify-center gap-1.5">
+          {{ ui_icon('arrow_left', 14) }}
+          <span>Back</span>
         </a>
       </div>
     </div>
@@ -266,33 +356,58 @@
 
   <!-- 2. ACTUAL EXAM WORKSPACE (COMPLETELY HIDDEN UNTIL START IS CLICKED) -->
   <div id="examWorkspace" style="display:none;">
-    <!-- Subtle Anti-Photo Watermark -->
-    <div class="vs-watermark-layer" aria-hidden="true">
+    <!-- Dynamic Timestamped Anti-Photo Watermark -->
+    <div id="watermarkLayer" class="vs-watermark-layer" aria-hidden="true">
       {% for _ in range(9) %}
-        <div class="vs-watermark-item">{{ student.full_name }} • ROLL {{ student.roll_number }} • VIDYASETU</div>
+        <div class="vs-watermark-item" data-wm-item>{{ student.full_name }} • ROLL {{ student.roll_number }} • {{ client_ip }}</div>
       {% endfor %}
     </div>
 
+    {% if req_cam %}
+      <!-- Compact Live Webcam Proctoring PiP -->
+      <div id="webcamPip" class="vs-webcam-pip" style="display:none;">
+        <video id="proctorVideo" autoplay playsinline muted></video>
+        <canvas id="proctorCanvas" width="32" height="24" class="vs-sr-only"></canvas>
+        <div class="vs-webcam-pip-bar">
+          <span class="inline-flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+            <span id="camStatusLabel">CAM LIVE</span>
+          </span>
+          {{ ui_icon('camera', 11) }}
+        </div>
+      </div>
+    {% endif %}
+
     <!-- Sticky Top CBT Command Bar -->
-    <div class="sticky top-2 z-30 vs-card p-3.5 sm:p-4 mb-5 space-y-3 border-emerald-200 bg-white/95 backdrop-blur">
+    <div class="vs-exam-topbar vs-card p-3.5 sm:p-4 mb-5 space-y-3 border-emerald-200">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">
               <span class="vs-live-dot"></span> Proctored
             </span>
-            <span id="saveStatePill" class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[11px] font-semibold">Auto-save ready</span>
-            <span id="netStatePill" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">Online</span>
+            <span id="saveStatePill" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[11px] font-semibold">
+              {{ ui_icon('check', 12) }}
+              <span id="saveStateText">Auto-save ready</span>
+            </span>
+            <span id="netStatePill" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+              <span id="netStateIcon">{{ ui_icon('wifi', 12) }}</span>
+              <span id="netStateText">Online</span>
+            </span>
           </div>
           <h2 class="text-sm sm:text-base font-extrabold text-[#0D3B26] mt-1 truncate">{{ quiz.title }}</h2>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" id="toggleViewModeBtn" class="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-[#F7F6F2] hover:bg-emerald-50 text-[11px] font-bold text-[#0D3B26]">
-            View: Focus Mode
-          </button>
+          {% if allow_all %}
+            <button type="button" id="toggleViewModeBtn" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-[#F7F6F2] hover:bg-emerald-50 text-[11px] font-bold text-[#0D3B26]">
+              {{ ui_icon('eye', 13) }}
+              <span id="toggleViewModeText">Focus Mode</span>
+            </button>
+          {% endif %}
 
           <div id="warningPill" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-bold flex items-center gap-2">
+            {{ ui_icon('shield', 13) }}
             <span>Warnings: <span id="warningCount">{{ attempt.violation_count or 0 }}</span>/{{ max_w }}</span>
             <span id="strikeDots" class="inline-flex items-center gap-1">
               {% for i in range(max_w) %}
@@ -301,8 +416,9 @@
             </span>
           </div>
 
-          <div id="timerPill" class="px-3.5 py-1.5 rounded-xl bg-[#0D3B26] text-white text-xs font-extrabold tracking-wider">
-            ⏱ <span id="examTimer">{{ '%02d:%02d'|format(rem_sec // 60, rem_sec % 60) }}</span>
+          <div id="timerPill" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0D3B26] text-white text-xs font-extrabold tracking-wider">
+            {{ ui_icon('clock', 14) }}
+            <span id="examTimer">{{ '%02d:%02d'|format(rem_sec // 60, rem_sec % 60) }}</span>
           </div>
         </div>
       </div>
@@ -324,12 +440,13 @@
       <input type="hidden" name="auto_submitted" id="autoSubmittedInput" value="0">
       <input type="hidden" name="auto_submit_reason" id="autoSubmitReasonInput" value="">
       <input type="hidden" name="time_taken_seconds" id="timeTakenInput" value="0">
+      <input type="hidden" name="session_token" id="sessionTokenInput" value="">
 
       <!-- Main Questions Column -->
       <div class="space-y-4 min-w-0">
         {% if quiz.description or (quiz.negative_marking and quiz.negative_marking > 0) %}
           <div class="vs-card p-3.5 bg-emerald-50/50 border-emerald-200 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
-            <div>{% if quiz.description %}<strong>Instructions:</strong> {{ quiz.description }}{% else %}<strong>Proctoring Active:</strong> Do not switch tabs during the exam.{% endif %}</div>
+            <div>{% if quiz.description %}<strong>Instructions:</strong> {{ quiz.description }}{% else %}<strong>Proctoring Active:</strong> Stay on this exam tab until submission.{% endif %}</div>
             {% if quiz.negative_marking and quiz.negative_marking > 0 %}
               <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold whitespace-nowrap">-{{ '%g'|format(quiz.negative_marking) }} Negative Marking</span>
             {% endif %}
@@ -337,7 +454,9 @@
         {% endif %}
 
         {% for q in questions %}
+          {% set q_idx = loop.index %}
           {% set pre_ans = saved_map.get(q.id|string, '') %}
+          {% set opt_list = question_options_map.get(q.id) if question_options_map is defined else [{'display':'A','orig':'A','text':q.option_a},{'display':'B','orig':'B','text':q.option_b},{'display':'C','orig':'C','text':q.option_c},{'display':'D','orig':'D','text':q.option_d}] %}
           <div id="qCard_{{ loop.index }}" data-q-card="{{ loop.index }}" data-q-id="{{ q.id }}" class="vs-card p-5 sm:p-6 space-y-4 text-sm scroll-mt-32">
             <div class="flex flex-wrap items-start justify-between gap-2.5 pb-3 border-b border-gray-100">
               <div class="flex items-center gap-2">
@@ -349,25 +468,27 @@
                 </span>
               </div>
               <div class="flex items-center gap-2">
-                <button type="button" data-clear-btn="{{ loop.index }}" data-q-name="q_{{ q.id }}" class="px-2.5 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50">
-                  Clear
+                <button type="button" data-clear-btn="{{ loop.index }}" data-q-name="q_{{ q.id }}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50">
+                  {{ ui_icon('rotate_ccw', 12) }}
+                  <span>Clear</span>
                 </button>
-                <button type="button" data-review-btn="{{ loop.index }}" class="px-2.5 py-1 rounded-lg border border-amber-200 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100">
-                  Mark for Review
+                <button type="button" data-review-btn="{{ loop.index }}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100">
+                  {{ ui_icon('flag', 12) }}
+                  <span data-review-label="{{ loop.index }}">Mark for Review</span>
                 </button>
               </div>
             </div>
 
             <div class="font-bold text-[#0D3B26] text-sm sm:text-base leading-relaxed">
-              {{ q.question_text }}
+              {{ q.question_text|format_math }}
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm">
-              {% for opt, val in [('A', q.option_a), ('B', q.option_b), ('C', q.option_c), ('D', q.option_d)] %}
-                <label class="vs-opt-card {% if pre_ans == opt %}selected{% endif %}" data-opt-card="{{ loop.index0 }}">
-                  <input type="radio" name="q_{{ q.id }}" value="{{ opt }}" data-q-index="{{ loop.index }}" data-q-id="{{ q.id }}" {% if pre_ans == opt %}checked{% endif %} class="vs-sr-only">
-                  <span class="vs-opt-badge">{{ opt }}</span>
-                  <span class="leading-snug text-gray-800 font-medium">{{ val }}</span>
+              {% for opt_item in opt_list %}
+                <label class="vs-opt-card {% if pre_ans == opt_item.orig %}selected{% endif %}" data-opt-card="{{ loop.index0 }}">
+                  <input type="radio" name="q_{{ q.id }}" value="{{ opt_item.orig }}" data-display-letter="{{ opt_item.display }}" data-q-index="{{ q_idx }}" data-q-id="{{ q.id }}" {% if pre_ans == opt_item.orig %}checked{% endif %} class="vs-sr-only">
+                  <span class="vs-opt-badge">{{ opt_item.display }}</span>
+                  <span class="leading-snug text-gray-800 font-medium">{{ opt_item.text|format_math }}</span>
                 </label>
               {% endfor %}
             </div>
@@ -376,18 +497,21 @@
 
         <!-- Navigation Bar -->
         <div id="focusNavBar" class="vs-card p-4 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" id="prevQBtn" class="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50">
-            ← Previous
+          <button type="button" id="prevQBtn" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50">
+            {{ ui_icon('arrow_left', 14) }}
+            <span>Previous</span>
           </button>
           <div class="text-xs text-gray-500 font-medium hidden sm:block">
-            Shortcuts: <kbd class="px-1.5 py-0.5 rounded bg-gray-100 border text-[11px]">A–D</kbd> select · <kbd class="px-1.5 py-0.5 rounded bg-gray-100 border text-[11px]">←</kbd> <kbd class="px-1.5 py-0.5 rounded bg-gray-100 border text-[11px]">→</kbd> navigate
+            Shortcuts: <kbd class="px-1.5 py-0.5 rounded bg-gray-100 border text-[11px]">A–D</kbd> select · <kbd class="px-1.5 py-0.5 rounded bg-gray-100 border text-[11px]">Left</kbd> <kbd class="px-1.5 py-0.5 rounded bg-gray-100 border text-[11px]">Right</kbd> navigate
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="nextQBtn" class="vs-btn-primary px-5 py-2.5 text-xs font-bold">
-              Next Question →
+            <button type="button" id="nextQBtn" class="vs-btn-primary px-5 py-2.5 text-xs font-bold inline-flex items-center gap-1.5">
+              <span>Next Question</span>
+              {{ ui_icon('arrow_right', 14) }}
             </button>
-            <button type="button" id="openSubmitConfirmBtn" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold">
-              Submit Exam →
+            <button type="button" id="openSubmitConfirmBtn" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5">
+              <span>Submit Exam</span>
+              {{ ui_icon('check_circle', 14) }}
             </button>
           </div>
         </div>
@@ -395,7 +519,7 @@
 
       <!-- Sticky Question Palette Sidebar -->
       <div class="min-w-0">
-        <div class="vs-card p-5 sticky top-32 space-y-4">
+        <div class="vs-card vs-palette-sticky p-5 space-y-4">
           <div class="flex items-center justify-between">
             <h3 class="font-bold text-sm text-[#0D3B26]">Question Palette</h3>
             <span class="text-[11px] font-semibold text-gray-500">{{ questions|length }} Total</span>
@@ -430,8 +554,9 @@
             <div class="flex items-center gap-2"><span class="w-3 h-3 rounded border border-gray-300 bg-white inline-block"></span> Not Answered</div>
           </div>
 
-          <button type="button" id="sidebarSubmitBtn" class="w-full vs-btn-primary py-2.5 text-xs font-bold">
-            Finish &amp; Submit Exam →
+          <button type="button" id="sidebarSubmitBtn" class="w-full vs-btn-primary py-2.5 text-xs font-bold inline-flex items-center justify-center gap-1.5">
+            <span>Finish &amp; Submit Exam</span>
+            {{ ui_icon('check_circle', 14) }}
           </button>
         </div>
       </div>
@@ -441,18 +566,20 @@
   <!-- 3. POPUP: Violation Warning Modal (Warnings 1 to 4) -->
   <div id="violationModal" class="vs-modal-backdrop is-danger" role="dialog" aria-modal="true">
     <div class="vs-modal-card text-center space-y-4 border-2 border-red-200">
-      <div class="w-14 h-14 rounded-2xl bg-red-100 text-red-700 mx-auto flex items-center justify-center font-extrabold text-2xl">⚠</div>
+      <div class="w-14 h-14 rounded-2xl bg-red-100 text-red-700 mx-auto flex items-center justify-center">
+        {{ ui_icon('alert_triangle', 28) }}
+      </div>
       <div>
         <div id="violModalBadge" class="inline-block px-3 py-1 rounded-full bg-red-100 text-red-800 text-xs font-extrabold mb-1.5">
           Warning 1 of {{ max_w }}
         </div>
-        <h3 class="text-lg font-extrabold text-red-950">Proctoring Warning!</h3>
+        <h3 class="text-lg font-extrabold text-red-950">Proctoring Warning</h3>
       </div>
       <p id="violModalDetail" class="text-xs text-gray-700 bg-red-50 border border-red-100 rounded-xl p-3 font-medium">
         Do not change tabs or leave the exam window.
       </p>
       <p id="violModalRemaining" class="text-xs font-bold text-amber-800">
-        4 warnings remaining before automatic exam submission.
+        {{ max_w - 1 }} warnings remaining before automatic exam submission.
       </p>
       <button type="button" id="closeViolationModalBtn" class="w-full vs-btn-primary py-3 text-xs font-bold">
         I Understand — Return to Exam
@@ -463,23 +590,49 @@
   <!-- 4. POPUP: Auto-Submit Lockout Modal (On 5th Warning or Time Up) -->
   <div id="autoSubmitOverlay" class="vs-modal-backdrop" role="dialog" aria-modal="true">
     <div class="vs-modal-card text-center space-y-4">
-      <div class="w-14 h-14 rounded-2xl bg-red-100 text-red-700 mx-auto flex items-center justify-center font-extrabold text-2xl">🔒</div>
+      <div class="w-14 h-14 rounded-2xl bg-red-100 text-red-700 mx-auto flex items-center justify-center">
+        {{ ui_icon('lock', 28) }}
+      </div>
       <h3 class="text-lg font-extrabold text-[#0D3B26]">Auto-Submitting Your Exam</h3>
       <p id="autoSubmitMsg" class="text-xs text-gray-600 leading-relaxed">
         Maximum {{ max_w }} integrity warnings reached. Saving and submitting your current progress...
       </p>
       <div class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold">
         <span class="vs-btn-spinner" style="border-color: rgba(5,150,105,0.25); border-top-color: #059669;"></span>
-        Saving your current progress...
+        <span>Saving your current progress...</span>
       </div>
     </div>
   </div>
 
-  <!-- 5. POPUP: Submit Confirmation Modal -->
+  <!-- 5. POPUP: Single-Device / Session Conflict Lockout Modal -->
+  <div id="sessionLockModal" class="vs-modal-backdrop is-danger" role="dialog" aria-modal="true">
+    <div class="vs-modal-card text-center space-y-4 border-2 border-red-200">
+      <div class="w-14 h-14 rounded-2xl bg-red-100 text-red-700 mx-auto flex items-center justify-center">
+        {{ ui_icon('shield', 28) }}
+      </div>
+      <h3 class="text-lg font-extrabold text-red-950">Session Locked</h3>
+      <p class="text-xs text-gray-700 leading-relaxed">
+        This exam was opened in another browser tab or device. Only one active exam session is allowed at a time.
+      </p>
+      <a href="{{ url_for('portals.student_dashboard') }}" class="w-full vs-btn-primary py-3 text-xs font-bold inline-flex items-center justify-center gap-1.5">
+        {{ ui_icon('arrow_left', 14) }}
+        <span>Return to Student Portal</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- 6. POPUP: Submit Confirmation Modal -->
   <div id="submitConfirmModal" class="vs-modal-backdrop" role="dialog" aria-modal="true">
     <div class="vs-modal-card space-y-4 border border-emerald-200">
-      <h3 class="text-lg font-extrabold text-[#0D3B26]">Submit Exam Now?</h3>
-      <p class="text-xs text-gray-600">Review your progress summary below before finalizing your submission.</p>
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+          {{ ui_icon('check_circle', 20) }}
+        </div>
+        <div>
+          <h3 class="text-lg font-extrabold text-[#0D3B26]">Submit Exam Now?</h3>
+          <p class="text-xs text-gray-500">Review your progress summary before finalizing.</p>
+        </div>
+      </div>
       <div class="grid grid-cols-3 gap-2 text-center text-xs">
         <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
           <div class="text-[11px] text-emerald-700">Answered</div>
@@ -494,15 +647,17 @@
           <div id="confirmUnanswered" class="text-lg font-extrabold text-gray-800">{{ questions|length }}</div>
         </div>
       </div>
-      <div id="confirmUnansweredWarn" style="display:none;" class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold">
-        You still have unanswered questions. You can go back to complete them or submit now.
+      <div id="confirmUnansweredWarn" style="display:none;" class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold flex items-start gap-2">
+        <span class="shrink-0 mt-0.5">{{ ui_icon('alert_triangle', 14) }}</span>
+        <span>You still have unanswered questions. You can go back to complete them or submit now.</span>
       </div>
       <div class="flex gap-2.5 pt-1">
         <button type="button" id="cancelSubmitBtn" class="flex-1 py-2.5 rounded-xl border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50">
           Review Answers
         </button>
-        <button type="button" id="confirmFinalSubmitBtn" class="flex-1 vs-btn-primary py-2.5 text-xs font-bold">
-          Confirm &amp; Submit →
+        <button type="button" id="confirmFinalSubmitBtn" class="flex-1 vs-btn-primary py-2.5 text-xs font-bold inline-flex items-center justify-center gap-1.5">
+          <span>Confirm &amp; Submit</span>
+          {{ ui_icon('arrow_right', 14) }}
         </button>
       </div>
     </div>
@@ -513,21 +668,31 @@
 (function () {
   const MAX_WARNINGS = {{ max_w }};
   const TOTAL_Q = {{ questions|length }};
+  const REQUIRE_WEBCAM = {{ 'true' if req_cam else 'false' }};
+  const ALLOW_VIEW_ALL = {{ 'true' if allow_all else 'false' }};
   const START_URL = "{{ url_for('portals.quiz_start_session', quiz_id=quiz.id) }}";
   const PROCTOR_URL = "{{ url_for('portals.quiz_proctor_event', quiz_id=quiz.id) }}";
   const SAVE_URL = "{{ url_for('portals.quiz_save_progress', quiz_id=quiz.id) }}";
   const CSRF_TOKEN = "{{ csrf_token() }}";
   const STORAGE_KEY = "vs_quiz_prog_{{ quiz.id }}_{{ attempt.id }}";
+  const STUDENT_WM_BASE = "{{ student.full_name|e }} • ROLL {{ student.roll_number|e }}";
+  const CLIENT_IP = "{{ client_ip|e }}";
 
   let examStarted = false;
   let isSubmitting = false;
+  let sessionLocked = false;
+  let sessionToken = "";
   let secondsLeft = {{ rem_sec }};
   let elapsedSeconds = 0;
   let warningCount = {{ attempt.violation_count or 0 }};
   let lastViolationTs = 0;
+  let lastActivityTs = Date.now();
   let focusMode = true;
   let currentQ = 1;
   let saveTimer = null;
+  let startWidth = window.innerWidth;
+  let camStream = null;
+  let darkFrameStreak = 0;
 
   const startScreen = document.getElementById("preExamStartScreen");
   const workspace = document.getElementById("examWorkspace");
@@ -540,7 +705,9 @@
   const pctLabel = document.getElementById("progressPctLabel");
   const progressFill = document.getElementById("progressFill");
   const saveStatePill = document.getElementById("saveStatePill");
+  const saveStateText = document.getElementById("saveStateText");
   const netStatePill = document.getElementById("netStatePill");
+  const netStateText = document.getElementById("netStateText");
   const agreeChk = document.getElementById("agreeRulesChk");
   const startBtn = document.getElementById("startSecureExamBtn");
   const violModal = document.getElementById("violationModal");
@@ -550,13 +717,38 @@
   const closeViolBtn = document.getElementById("closeViolationModalBtn");
   const autoOverlay = document.getElementById("autoSubmitOverlay");
   const autoMsg = document.getElementById("autoSubmitMsg");
+  const sessionLockModal = document.getElementById("sessionLockModal");
   const confirmModal = document.getElementById("submitConfirmModal");
   const toggleViewBtn = document.getElementById("toggleViewModeBtn");
+  const toggleViewText = document.getElementById("toggleViewModeText");
   const prevBtn = document.getElementById("prevQBtn");
   const nextBtn = document.getElementById("nextQBtn");
+  const sessionTokenInput = document.getElementById("sessionTokenInput");
+  const webcamPreError = document.getElementById("webcamPreError");
+  const webcamPreErrorText = document.getElementById("webcamPreErrorText");
 
-  function openModal(el) { if (el) el.classList.add("is-open"); }
+  function openModal(el) {
+    if (!el) return;
+    if (el.parentElement !== document.body) document.body.appendChild(el);
+    el.classList.add("is-open");
+  }
   function closeModal(el) { if (el) el.classList.remove("is-open"); }
+
+  function computeDeviceFingerprint() {
+    const raw = [
+      navigator.platform || "",
+      screen.width + "x" + screen.height,
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      navigator.language || "",
+      navigator.hardwareConcurrency || ""
+    ].join("|");
+    let hash = 0;
+    for (let i = 0; i < raw.length; i++) {
+      hash = ((hash << 5) - hash) + raw.charCodeAt(i);
+      hash |= 0;
+    }
+    return "fp_" + Math.abs(hash).toString(36);
+  }
 
   function formatTime(sec) {
     const m = Math.floor(sec / 60);
@@ -570,6 +762,36 @@
       el.requestFullscreen().catch(() => {});
     } else if (el.webkitRequestFullscreen) {
       el.webkitRequestFullscreen();
+    }
+  }
+
+  function stopWebcam() {
+    if (camStream) {
+      try { camStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      camStream = null;
+    }
+  }
+
+  function lockForSessionConflict() {
+    if (sessionLocked || isSubmitting) return;
+    sessionLocked = true;
+    stopWebcam();
+    closeModal(violModal);
+    closeModal(confirmModal);
+    openModal(sessionLockModal);
+  }
+
+  function updateDynamicWatermark() {
+    const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const text = `${STUDENT_WM_BASE} • ${CLIENT_IP} • ${nowStr}`;
+    document.querySelectorAll("[data-wm-item]").forEach(el => {
+      el.textContent = text;
+    });
+    const layer = document.getElementById("watermarkLayer");
+    if (layer) {
+      const dx = (Math.floor(Date.now() / 15000) % 3 - 1) * 14;
+      const dy = ((Math.floor(Date.now() / 15000) + 1) % 3 - 1) * 10;
+      layer.style.transform = `translate(${dx}px, ${dy}px)`;
     }
   }
 
@@ -597,23 +819,34 @@
   }
 
   function persistProgressNow() {
+    if (sessionLocked || isSubmitting) return;
     const answers = collectAnswers();
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(answers)); } catch (e) {}
-    if (saveStatePill) saveStatePill.textContent = "Saving...";
+    if (saveStateText) saveStateText.textContent = "Saving...";
     fetch(SAVE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF_TOKEN },
-      body: JSON.stringify({ answers })
+      body: JSON.stringify({ answers, session_token: sessionToken })
     })
-      .then(r => r.ok ? r.json() : null)
-      .then(() => {
-        if (saveStatePill) {
-          saveStatePill.textContent = "Progress Saved ✓";
-          saveStatePill.className = "px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold";
+      .then(async r => ({ status: r.status, data: await r.json().catch(() => null) }))
+      .then(({ status, data }) => {
+        if (status === 409 || (data && data.session_invalid)) {
+          lockForSessionConflict();
+          return;
+        }
+        if (data && data.ok) {
+          if (typeof data.server_remaining_seconds === "number" && data.server_remaining_seconds < secondsLeft - 5) {
+            secondsLeft = data.server_remaining_seconds;
+            if (timerEl) timerEl.textContent = formatTime(secondsLeft);
+          }
+          if (saveStateText) saveStateText.textContent = "Progress Saved";
+          if (saveStatePill) {
+            saveStatePill.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold";
+          }
         }
       })
       .catch(() => {
-        if (saveStatePill) saveStatePill.textContent = "Saved locally";
+        if (saveStateText) saveStateText.textContent = "Saved locally";
       });
   }
 
@@ -654,8 +887,8 @@
     if (nextBtn) {
       nextBtn.style.display = (focusMode && currentQ < TOTAL_Q) ? "" : "none";
     }
-    if (toggleViewBtn) {
-      toggleViewBtn.textContent = focusMode ? "View: Focus Mode" : "View: All Questions";
+    if (toggleViewText) {
+      toggleViewText.textContent = focusMode ? "Focus Mode" : "All Questions";
     }
   }
 
@@ -700,8 +933,9 @@
   }
 
   function forceSubmit(reason) {
-    if (isSubmitting) return;
+    if (isSubmitting || sessionLocked) return;
     isSubmitting = true;
+    stopWebcam();
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
     closeModal(violModal);
     closeModal(confirmModal);
@@ -724,19 +958,19 @@
     }
 
     if (violBadge) violBadge.textContent = `Warning ${warningCount} of ${MAX_WARNINGS}`;
-    if (violDetail) violDetail.textContent = `${detail}. Please stay on the exam tab — do not switch tabs or apps.`;
+    if (violDetail) violDetail.textContent = `${detail}. Please stay on the exam tab until submission.`;
     if (violRem) {
       violRem.textContent = left === 1
-        ? "FINAL WARNING: 1 more violation will automatically submit your exam!"
+        ? "FINAL WARNING: 1 more violation will automatically submit your exam."
         : `${left} warnings remaining before automatic exam submission.`;
     }
     openModal(violModal);
   }
 
   function reportViolation(evType, detail) {
-    if (!examStarted || isSubmitting) return;
+    if (!examStarted || isSubmitting || sessionLocked) return;
     const now = Date.now();
-    if (now - lastViolationTs < 1400) return;
+    if (now - lastViolationTs < 1500) return;
     lastViolationTs = now;
 
     persistProgressNow();
@@ -744,10 +978,14 @@
     fetch(PROCTOR_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF_TOKEN },
-      body: JSON.stringify({ event_type: evType, detail: detail })
+      body: JSON.stringify({ event_type: evType, detail: detail, session_token: sessionToken })
     })
-      .then(r => r.json())
-      .then(data => {
+      .then(async r => ({ status: r.status, data: await r.json().catch(() => null) }))
+      .then(({ status, data }) => {
+        if (status === 409 || (data && data.session_invalid)) {
+          lockForSessionConflict();
+          return;
+        }
         if (data && data.ok) {
           handleViolationResponse(data.violation_count, detail, Boolean(data.should_auto_submit));
         }
@@ -757,6 +995,72 @@
       });
   }
 
+  async function initWebcamIfRequired() {
+    if (!REQUIRE_WEBCAM) return true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (webcamPreError) {
+        webcamPreError.style.display = "flex";
+        if (webcamPreErrorText) webcamPreErrorText.textContent = "Your browser does not support webcam proctoring. Please use Chrome, Edge, or Safari over HTTPS.";
+      }
+      return false;
+    }
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } },
+        audio: false
+      });
+      const vid = document.getElementById("proctorVideo");
+      const pip = document.getElementById("webcamPip");
+      if (vid) {
+        vid.srcObject = camStream;
+        vid.play().catch(() => {});
+      }
+      if (pip) pip.style.display = "block";
+      if (webcamPreError) webcamPreError.style.display = "none";
+
+      camStream.getVideoTracks().forEach(track => {
+        track.onended = () => {
+          const lbl = document.getElementById("camStatusLabel");
+          if (lbl) lbl.textContent = "CAM OFF";
+          reportViolation("webcam_lost", "Proctoring webcam stream was stopped or disconnected");
+        };
+      });
+      return true;
+    } catch (err) {
+      if (webcamPreError) {
+        webcamPreError.style.display = "flex";
+        if (webcamPreErrorText) webcamPreErrorText.textContent = "Camera permission denied or camera unavailable. Please allow camera access and click Start Exam again.";
+      }
+      return false;
+    }
+  }
+
+  function checkWebcamBrightness() {
+    if (!REQUIRE_WEBCAM || !examStarted || isSubmitting || !camStream) return;
+    const vid = document.getElementById("proctorVideo");
+    const cvs = document.getElementById("proctorCanvas");
+    if (!vid || !cvs || vid.readyState < 2) return;
+    try {
+      const ctx = cvs.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(vid, 0, 0, cvs.width, cvs.height);
+      const pixels = ctx.getImageData(0, 0, cvs.width, cvs.height).data;
+      let sum = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        sum += (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+      }
+      const avg = sum / (pixels.length / 4);
+      if (avg < 8) {
+        darkFrameStreak += 1;
+        if (darkFrameStreak >= 3) {
+          darkFrameStreak = 0;
+          reportViolation("camera_covered", "Webcam feed appears completely dark or covered");
+        }
+      } else {
+        darkFrameStreak = 0;
+      }
+    } catch (e) {}
+  }
+
   // Pre-exam agreement & Start Exam trigger
   if (agreeChk && startBtn) {
     agreeChk.addEventListener("change", () => {
@@ -764,20 +1068,37 @@
       startBtn.classList.toggle("opacity-50", !agreeChk.checked);
       startBtn.classList.toggle("cursor-not-allowed", !agreeChk.checked);
     });
-    startBtn.addEventListener("click", () => {
+    startBtn.addEventListener("click", async () => {
       if (!agreeChk.checked || examStarted) return;
       startBtn.disabled = true;
-      startBtn.innerHTML = '<span class="vs-btn-spinner"></span><span>Starting exam...</span>';
+      startBtn.innerHTML = '<span class="vs-btn-spinner"></span><span>Starting secure exam...</span>';
+
+      const camOk = await initWebcamIfRequired();
+      if (!camOk) {
+        startBtn.disabled = false;
+        startBtn.innerHTML = '<span>Retry &amp; Start Exam</span>';
+        return;
+      }
 
       fetch(START_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF_TOKEN }
+        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF_TOKEN },
+        body: JSON.stringify({
+          device_fingerprint: computeDeviceFingerprint(),
+          webcam_enabled: Boolean(camStream)
+        })
       })
         .then(r => r.ok ? r.json() : null)
         .then(data => {
-          if (data && data.ok && typeof data.remaining_seconds === "number") {
-            secondsLeft = data.remaining_seconds;
-            if (timerEl) timerEl.textContent = formatTime(secondsLeft);
+          if (data && data.ok) {
+            if (typeof data.remaining_seconds === "number") {
+              secondsLeft = data.remaining_seconds;
+              if (timerEl) timerEl.textContent = formatTime(secondsLeft);
+            }
+            if (data.session_token) {
+              sessionToken = data.session_token;
+              if (sessionTokenInput) sessionTokenInput.value = sessionToken;
+            }
           }
         })
         .catch(() => {})
@@ -785,6 +1106,13 @@
           if (startScreen) startScreen.style.display = "none";
           if (workspace) workspace.style.display = "block";
           examStarted = true;
+          lastActivityTs = Date.now();
+          startWidth = window.innerWidth;
+          // Push history trap to block Back button navigation during exam
+          try {
+            history.pushState({ vsExamLock: true }, "", window.location.href);
+          } catch (e) {}
+          updateDynamicWatermark();
           enterFullscreen();
           window.scrollTo({ top: 0, behavior: "instant" });
           if (warningCount >= MAX_WARNINGS) {
@@ -810,7 +1138,7 @@
     document.getElementById("confirmFlagged").textContent = String(flagNum);
     document.getElementById("confirmUnanswered").textContent = String(remNum);
     const warnBox = document.getElementById("confirmUnansweredWarn");
-    if (warnBox) warnBox.style.display = remNum > 0 ? "block" : "none";
+    if (warnBox) warnBox.style.display = remNum > 0 ? "flex" : "none";
     openModal(confirmModal);
   }
 
@@ -824,8 +1152,9 @@
   if (cancelSubmitBtn) cancelSubmitBtn.addEventListener("click", () => closeModal(confirmModal));
   if (finalSubmitBtn) {
     finalSubmitBtn.addEventListener("click", () => {
-      if (isSubmitting) return;
+      if (isSubmitting || sessionLocked) return;
       isSubmitting = true;
+      stopWebcam();
       try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
       finalSubmitBtn.disabled = true;
       finalSubmitBtn.innerHTML = '<span class="vs-btn-spinner"></span><span>Submitting...</span>';
@@ -835,10 +1164,16 @@
   }
 
   // Navigation & view toggle
-  if (toggleViewBtn) {
+  if (toggleViewBtn && ALLOW_VIEW_ALL) {
     toggleViewBtn.addEventListener("click", () => {
       focusMode = !focusMode;
       renderViewMode();
+      if (!focusMode) {
+        const activeCard = document.getElementById("qCard_" + currentQ);
+        if (activeCard) activeCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
   }
   if (prevBtn) prevBtn.addEventListener("click", () => goToQuestion(currentQ - 1));
@@ -852,6 +1187,14 @@
 
   form.querySelectorAll('input[type="radio"]').forEach(inp => {
     inp.addEventListener("change", () => {
+      lastActivityTs = Date.now();
+      const idx = parseInt(inp.dataset.qIndex, 10);
+      if (!isNaN(idx) && idx >= 1) {
+        currentQ = idx;
+        document.querySelectorAll("[data-jump-q]").forEach(btn => {
+          btn.classList.toggle("current-q", parseInt(btn.getAttribute("data-jump-q"), 10) === currentQ);
+        });
+      }
       updateProgressUI();
       scheduleSave();
     });
@@ -870,32 +1213,75 @@
     btn.addEventListener("click", () => {
       const idx = btn.getAttribute("data-review-btn");
       const pal = document.getElementById("palBtn_" + idx);
+      const lbl = btn.querySelector(`[data-review-label="${idx}"]`);
       if (!pal) return;
       pal.classList.toggle("flagged");
-      btn.textContent = pal.classList.contains("flagged") ? "Marked ★" : "Mark for Review";
+      if (lbl) lbl.textContent = pal.classList.contains("flagged") ? "Marked for Review" : "Mark for Review";
+      btn.classList.toggle("bg-amber-200", pal.classList.contains("flagged"));
       updateProgressUI();
     });
   });
 
+  // Activity tracking for Inactivity Detection
+  ["mousemove", "mousedown", "touchstart", "keydown", "scroll"].forEach(ev => {
+    document.addEventListener(ev, () => { lastActivityTs = Date.now(); }, { passive: true });
+  });
+
+  // Back-button trap & accidental refresh/close lock
+  window.addEventListener("popstate", () => {
+    if (!examStarted || isSubmitting || sessionLocked) return;
+    try { history.pushState({ vsExamLock: true }, "", window.location.href); } catch (e) {}
+    reportViolation("back_navigation", "Browser Back navigation attempted during exam");
+  });
+
+  window.addEventListener("beforeunload", e => {
+    if (!examStarted || isSubmitting || sessionLocked) return;
+    e.preventDefault();
+    e.returnValue = "Your exam is in progress. Leaving or refreshing may trigger a warning.";
+    return e.returnValue;
+  });
+
+  // Split-screen / floating window resize detection (ignores mobile keyboard height changes)
+  let resizeDebounce = null;
+  window.addEventListener("resize", () => {
+    if (!examStarted || isSubmitting || sessionLocked) return;
+    clearTimeout(resizeDebounce);
+    resizeDebounce = setTimeout(() => {
+      const w = window.innerWidth;
+      const availW = window.screen ? (window.screen.availWidth || w) : w;
+      const shrunkSignificantly = startWidth >= 700 && w < startWidth * 0.72;
+      const splitDesktop = availW >= 900 && w < availW * 0.65;
+      if (shrunkSignificantly || splitDesktop) {
+        reportViolation("split_screen", "Split-screen or resized exam window detected");
+      }
+    }, 650);
+  });
+
   // Keyboard shortcuts + proctoring key blocks (ONLY active after Start!)
   document.addEventListener("keydown", e => {
-    if (!examStarted || isSubmitting) return;
+    if (!examStarted || isSubmitting || sessionLocked) return;
     const k = (e.key || "").toLowerCase();
+    const ctrlOrMeta = e.ctrlKey || e.metaKey;
 
-    if (e.key === "F12" || (e.ctrlKey && e.shiftKey && ["i", "j", "c"].includes(k))) {
+    if (e.key === "F12" || (ctrlOrMeta && e.shiftKey && ["i", "j", "c"].includes(k))) {
       e.preventDefault();
       reportViolation("devtools_shortcut", "Developer Tools shortcut blocked");
       return;
     }
-    if (e.ctrlKey && ["c", "v", "x", "u", "p", "s", "a"].includes(k)) {
+    if (e.key === "F5" || (ctrlOrMeta && k === "r")) {
+      e.preventDefault();
+      reportViolation("refresh_shortcut", "Page refresh shortcut blocked during exam");
+      return;
+    }
+    if (ctrlOrMeta && ["c", "v", "x", "u", "p", "s", "a", "f"].includes(k)) {
       e.preventDefault();
       const kind = k === "u" ? "view_source" : "copy_attempt";
       reportViolation(kind, `Restricted shortcut Ctrl+${k.toUpperCase()} blocked`);
       return;
     }
-    if (e.key === "PrintScreen") {
+    if (e.key === "PrintScreen" || (e.metaKey && e.shiftKey && k === "s")) {
       e.preventDefault();
-      reportViolation("print_screen", "Screenshot key detected");
+      reportViolation("print_screen", "Screenshot shortcut detected");
       return;
     }
 
@@ -908,7 +1294,7 @@
       else if (["a", "b", "c", "d"].includes(k)) {
         const card = document.getElementById("qCard_" + currentQ);
         if (card) {
-          const radio = card.querySelector(`input[type="radio"][value="${k.toUpperCase()}"]`);
+          const radio = card.querySelector(`input[type="radio"][data-display-letter="${k.toUpperCase()}"]`);
           if (radio) {
             radio.checked = true;
             updateProgressUI();
@@ -921,14 +1307,14 @@
 
   // Proctoring listeners (ONLY trigger after Start Exam is clicked!)
   document.addEventListener("contextmenu", e => {
-    if (!examStarted || isSubmitting) return;
+    if (!examStarted || isSubmitting || sessionLocked) return;
     e.preventDefault();
     reportViolation("right_click", "Right-click context menu blocked");
   });
 
   ["copy", "cut", "paste"].forEach(evt => {
     document.addEventListener(evt, e => {
-      if (!examStarted || isSubmitting) return;
+      if (!examStarted || isSubmitting || sessionLocked) return;
       e.preventDefault();
       reportViolation(evt + "_attempt", `Clipboard ${evt} attempt blocked`);
     });
@@ -937,50 +1323,71 @@
   document.addEventListener("dragstart", e => e.preventDefault());
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && examStarted && !isSubmitting) {
+    if (document.hidden && examStarted && !isSubmitting && !sessionLocked) {
       reportViolation("tab_switch", "Switched browser tab during live exam");
     }
   });
 
   window.addEventListener("blur", () => {
-    if (examStarted && !isSubmitting) {
-      reportViolation("window_blur", "Exam window lost focus (Alt-Tab / app switch)");
+    if (examStarted && !isSubmitting && !sessionLocked) {
+      reportViolation("window_blur", "Exam window lost focus (Alt-Tab or app switch)");
     }
   });
 
   document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && examStarted && !isSubmitting) {
+    if (!document.fullscreenElement && examStarted && !isSubmitting && !sessionLocked) {
       reportViolation("fullscreen_exit", "Exited fullscreen mode during exam");
     }
   });
 
   // Network badge
   function syncNet() {
-    if (!netStatePill) return;
+    if (!netStatePill || !netStateText) return;
     if (navigator.onLine) {
-      netStatePill.textContent = "Online";
-      netStatePill.className = "px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold";
+      netStateText.textContent = "Online";
+      netStatePill.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold";
     } else {
-      netStatePill.textContent = "Offline";
-      netStatePill.className = "px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold";
+      netStateText.textContent = "Offline";
+      netStatePill.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold";
     }
   }
   window.addEventListener("online", syncNet);
   window.addEventListener("offline", syncNet);
 
-  // Countdown Timer (ONLY ticks after Start Exam!)
+  // Countdown Timer + Inactivity Check + Periodic Server Sync + Dynamic Watermark
   setInterval(() => {
-    if (!examStarted || isSubmitting) return;
+    if (!examStarted || isSubmitting || sessionLocked) return;
     elapsedSeconds += 1;
     secondsLeft = Math.max(0, secondsLeft - 1);
     if (timerEl) timerEl.textContent = formatTime(secondsLeft);
     if (secondsLeft <= 60 && timerPill) {
-      timerPill.className = "px-3.5 py-1.5 rounded-xl bg-red-600 text-white text-xs font-extrabold tracking-wider animate-pulse";
+      timerPill.className = "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 text-white text-xs font-extrabold tracking-wider animate-pulse";
     } else if (secondsLeft <= 300 && timerPill) {
-      timerPill.className = "px-3.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-extrabold tracking-wider";
+      timerPill.className = "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-extrabold tracking-wider";
     }
     if (secondsLeft === 0) {
       forceSubmit("Time limit reached (auto-submitted with current progress)");
+    }
+
+    // Dynamic watermark refresh every 15 seconds
+    if (elapsedSeconds % 15 === 0) {
+      updateDynamicWatermark();
+    }
+
+    // Periodic server heartbeat & single-device verification every 20 seconds
+    if (elapsedSeconds % 20 === 0) {
+      persistProgressNow();
+    }
+
+    // Webcam covered/dark lens check every 10 seconds
+    if (REQUIRE_WEBCAM && elapsedSeconds % 10 === 0) {
+      checkWebcamBrightness();
+    }
+
+    // Inactivity detection (120 seconds idle)
+    if (Date.now() - lastActivityTs >= 120000) {
+      lastActivityTs = Date.now();
+      reportViolation("inactivity_alert", "No exam activity detected for 2 minutes");
     }
   }, 1000);
 

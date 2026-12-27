@@ -63,7 +63,17 @@ def _apply_safe_migrations():
         ("quiz_attempts", "auto_submitted", bool_false_null),
         ("quiz_attempts", "auto_submit_reason", "VARCHAR(120) DEFAULT ''"),
         ("quiz_attempts", "status", "VARCHAR(20) DEFAULT 'Submitted'"),
+        ("online_quizzes", "shuffle_options", bool_true_null),
+        ("online_quizzes", "require_webcam", bool_false_null),
+        ("online_quizzes", "allow_view_all_questions", bool_true_null),
         ("quiz_attempts", "started_at", dt_type),
+        ("quiz_attempts", "session_token", "VARCHAR(64) DEFAULT ''"),
+        ("quiz_attempts", "client_ip", "VARCHAR(64) DEFAULT ''"),
+        ("quiz_attempts", "user_agent", "VARCHAR(255) DEFAULT ''"),
+        ("quiz_attempts", "device_fingerprint", "VARCHAR(64) DEFAULT ''"),
+        ("quiz_attempts", "trust_score", "INTEGER DEFAULT 100"),
+        ("quiz_attempts", "webcam_enabled", bool_false_null),
+        ("quiz_attempts", "fast_answer_flagged", bool_false_null),
     ]
 
     inspector = sa_inspect(db.engine)

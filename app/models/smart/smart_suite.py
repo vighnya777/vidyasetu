@@ -35,6 +35,9 @@ class OnlineQuiz(TimestampMixin, db.Model):
     max_warnings = db.Column(db.Integer, default=5)
     strict_proctoring = db.Column(db.Boolean, default=True)
     shuffle_questions = db.Column(db.Boolean, default=False)
+    shuffle_options = db.Column(db.Boolean, default=True)
+    require_webcam = db.Column(db.Boolean, default=False)
+    allow_view_all_questions = db.Column(db.Boolean, default=True)
     show_answers_after_submit = db.Column(db.Boolean, default=True)
     is_published = db.Column(db.Boolean, default=False)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
@@ -117,6 +120,13 @@ class QuizAttempt(TimestampMixin, db.Model):
     started_at = db.Column(db.DateTime, default=datetime.utcnow)
     synced_to_gradebook = db.Column(db.Boolean, default=False)
     submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
+    session_token = db.Column(db.String(64), default="")
+    client_ip = db.Column(db.String(64), default="")
+    user_agent = db.Column(db.String(255), default="")
+    device_fingerprint = db.Column(db.String(64), default="")
+    trust_score = db.Column(db.Integer, default=100)
+    webcam_enabled = db.Column(db.Boolean, default=False)
+    fast_answer_flagged = db.Column(db.Boolean, default=False)
     quiz = db.relationship("OnlineQuiz")
     student = db.relationship("Student")
 
@@ -133,6 +143,26 @@ class QuizAttempt(TimestampMixin, db.Model):
             return json.loads(self.violation_log_json or "[]")
         except Exception:
             return []
+
+    def recalculate_trust_score(self) -> int:
+        score = 100
+        score -= int(self.tab_switches or 0) * 15
+        score -= int(self.fullscreen_exits or 0) * 12
+        score -= int(self.copy_attempts or 0) * 10
+        score -= int(self.devtools_attempts or 0) * 12
+        extra_events = max(
+            0,
+            int(self.violation_count or 0)
+            - int(self.tab_switches or 0)
+            - int(self.fullscreen_exits or 0)
+            - int(self.copy_attempts or 0)
+            - int(self.devtools_attempts or 0),
+        )
+        score -= extra_events * 10
+        if self.fast_answer_flagged:
+            score -= 15
+        self.trust_score = max(0, min(100, score))
+        return self.trust_score
 
     @property
     def passed(self) -> bool:
