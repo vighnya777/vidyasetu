@@ -40,6 +40,7 @@
           {% set is_active = (ep == endpoint)
              or (endpoint == 'academics.index' and ep.startswith('academics.') and ep != 'academics.timetable')
              or (endpoint == 'smart.quizzes' and ep.startswith('smart.quiz'))
+             or (endpoint == 'official_results.sessions' and ep.startswith('official_results.'))
              or (endpoint.endswith('.index') and endpoint != 'academics.index' and ep.startswith(endpoint.split('.')[0] ~ '.')) %}
           <a href="{{ url_for(endpoint) }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition text-[13px] {% if is_active %}bg-emerald-500 text-white shadow-sm{% else %}text-emerald-100/85 hover:bg-emerald-900/60 hover:text-white{% endif %}">
             {{ ui_icon(icon_name, 16) }}
@@ -67,7 +68,7 @@
           </details>
         {% endif %}
 
-        {% set exams_open = ep.startswith('academics.') or ep.startswith('attendance.') or ep.startswith('exams.') or ep in ('smart.qr_attendance', 'smart.quizzes', 'smart.edit_quiz', 'smart.quiz_attempts', 'smart.quiz_attempt_detail', 'smart.lms', 'smart.at_risk') %}
+        {% set exams_open = ep.startswith('academics.') or ep.startswith('attendance.') or ep.startswith('exams.') or ep.startswith('official_results.') or ep in ('smart.qr_attendance', 'smart.quizzes', 'smart.edit_quiz', 'smart.quiz_attempts', 'smart.quiz_attempt_detail', 'smart.lms', 'smart.at_risk') %}
         {% if can('academics') or (toggles.enable_attendance and can('attendance')) or (toggles.enable_exams and can('exams')) or ((toggles.enable_quizzes or toggles.enable_at_risk) and can('exams')) or (toggles.enable_lms and can('academics')) or (toggles.enable_qr_attendance and can('attendance')) %}
           <details class="vs-nav-group" {% if exams_open or ep == 'dashboard.index' %}open{% endif %}>
             <summary>Exams &amp; Academics</summary>
@@ -76,6 +77,7 @@
                 {{ nav_item('smart.quizzes', 'Online MCQ Exams', 'quiz') }}
               {% endif %}
               {% if toggles.enable_exams and can('exams') %}
+                {{ nav_item('official_results.sessions', 'Official Results', 'exams') }}
                 {{ nav_item('exams.index', 'Exams & Results', 'exams') }}
               {% endif %}
               {% if can('academics') %}

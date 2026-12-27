@@ -1,0 +1,253 @@
+{% extends 'base_admin.html' %}
+{% block title %}Marks Entry Grid — {{ session_obj.name }}{% endblock %}
+{% block page_title %}Marks Entry &amp; Import Grid{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('official_results.sessions') }}">Official Results</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}">{{ session_obj.name }}</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">Marks Grid</span>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="space-y-6 text-xs">
+  <div class="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}" class="text-emerald-700 font-bold hover:underline">&larr; Back to Session Control Center</a>
+      <h2 class="text-lg font-extrabold text-[#0D3B26] mt-1">{{ session_obj.name }} — Marks Grid</h2>
+      <p class="text-[11px] text-gray-500">
+        Type number, <strong>AB</strong> (Absent = 0), or <strong>EX</strong> (Exempt). Press Enter/Tab to autosave and move to next cell.
+        <span id="autosaveStatus" class="ml-2 font-bold text-emerald-700">Ready</span>
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="px-3 py-1.5 rounded-xl bg-[#F7F6F2] text-[#0D3B26] font-bold">
+        Avg: <span id="sumAvg">{{ analytics.avg_pct }}</span>% &middot; High: <span id="sumHigh">{{ analytics.highest_pct }}</span>% &middot; Pass: <span id="sumPass">{{ analytics.pass_pct }}</span>%
+      </div>
+      <a href="{{ url_for('official_results.marks_template', session_id=session_obj.id) }}" class="px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold">Download CSV Template</a>
+    </div>
+  </div>
+
+  <!-- CSV / Excel Bulk Import -->
+  {% if not session_obj.is_marks_locked %}
+  <div class="vs-card p-4 sm:p-5">
+    <form method="POST" action="{{ url_for('official_results.marks_import', session_id=session_obj.id) }}" enctype="multipart/form-data" class="flex flex-wrap items-end gap-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="flex-1 min-w-[220px]">
+        <label class="block font-semibold text-[#0D3B26] mb-1">Import Marks via CSV or Excel (.xlsx)</label>
+        <input type="file" name="marks_file" accept=".csv,.xlsx" required class="w-full px-3 py-1.5 border rounded-xl bg-white">
+      </div>
+      <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Upload &amp; Validate Import</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+    Session is <strong>{{ session_obj.status }}</strong>. Direct editing is locked — use the <strong>Correct</strong> button on a student row for audited post-publish corrections.
+  </div>
+  {% endif %}
+
+  <!-- Marks Entry Grid Table -->
+  <div class="vs-card p-4 sm:p-5 min-w-0 overflow-hidden" style="max-width:100%;">
+    <div class="table-wrap" style="max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch;">
+      <table class="w-full text-xs text-left vs-sticky-first">
+        <thead>
+          <tr>
+            <th class="pr-3">Student</th>
+            {% for s in subjects %}
+              <th class="pr-2 whitespace-nowrap">
+                <div>{{ s.subject_name }}</div>
+                <div class="text-[10px] font-normal text-gray-500">Max {{ '%g'|format(s.max_marks) }} / Pass {{ '%g'|format(s.passing_marks) }}</div>
+              </th>
+            {% endfor %}
+            <th class="pr-2 whitespace-nowrap">Total / %</th>
+            <th class="pr-2 whitespace-nowrap">Grade / Rank</th>
+            <th class="pr-2">Overall Remarks</th>
+            {% if session_obj.is_marks_locked and is_publisher %}<th class="text-right">Correction</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in records %}
+            {% set m_map = r.marks_by_subject_id %}
+            <tr data-record-row="{{ r.id }}">
+              <td class="py-2.5 pr-3 whitespace-nowrap">
+                <div class="font-bold text-[#0D3B26]">{{ r.student.full_name if r.student else '-' }}</div>
+                <div class="text-[10px] text-gray-500">Roll {{ r.student.roll_number if r.student else '-' }} {% if r.is_updated %}<span class="text-amber-700 font-bold">&middot; v{{ r.version }}</span>{% endif %}</div>
+              </td>
+              {% for s in subjects %}
+                {% set m = m_map.get(s.id) %}
+                {% set can_edit = (not session_obj.is_marks_locked) and (s.id in editable_subject_ids) %}
+                {% set cur_val = 'AB' if (m and m.is_absent) else ('EX' if (m and m.is_exempt) else (('%g'|format(m.marks_obtained)) if (m and m.marks_obtained is not none) else '')) %}
+                <td class="py-2 pr-2">
+                  <input type="text"
+                         class="vs-mark-input w-20 px-2 py-1.5 border rounded-lg text-center font-bold {{ 'bg-white' if can_edit else 'bg-gray-100 text-gray-500' }}"
+                         value="{{ cur_val }}"
+                         placeholder="0-{{ '%g'|format(s.max_marks) }}"
+                         data-record-id="{{ r.id }}"
+                         data-subject-id="{{ s.id }}"
+                         data-max="{{ s.max_marks }}"
+                         {{ 'disabled' if not can_edit }}>
+                  {% if m and (m.grace_marks or 0) > 0 %}
+                    <div class="text-[10px] text-blue-700 font-bold text-center">+{{ '%g'|format(m.grace_marks) }}G</div>
+                  {% endif %}
+                </td>
+              {% endfor %}
+              <td class="py-2 pr-2 whitespace-nowrap font-bold text-[#0D3B26]">
+                <span data-rec-total="{{ r.id }}">{{ '%g'|format(r.total_obtained) }}/{{ '%g'|format(r.total_max) }}</span>
+                <div class="text-[11px] text-emerald-700"><span data-rec-pct="{{ r.id }}">{{ r.percentage }}</span>%</div>
+              </td>
+              <td class="py-2 pr-2 whitespace-nowrap">
+                <span data-rec-grade="{{ r.id }}" class="font-bold text-[#0D3B26]">{{ r.grade }}</span>
+                <span data-rec-rank="{{ r.id }}" class="text-[11px] text-gray-500">{{ (' #' ~ r.class_rank) if r.class_rank else '' }}</span>
+                <div data-rec-status="{{ r.id }}" class="text-[10px] font-bold {{ 'text-emerald-700' if r.result_status == 'Pass' else 'text-red-600' }}">{{ r.result_status }}</div>
+              </td>
+              <td class="py-2 pr-2">
+                <input type="text"
+                       class="vs-remark-input w-40 px-2 py-1.5 border rounded-lg {{ 'bg-white' if not session_obj.is_marks_locked else 'bg-gray-100 text-gray-500' }}"
+                       value="{{ r.overall_remarks or '' }}"
+                       placeholder="Remarks..."
+                       data-record-id="{{ r.id }}"
+                       {{ 'disabled' if session_obj.is_marks_locked }}>
+              </td>
+              {% if session_obj.is_marks_locked and is_publisher %}
+                <td class="py-2 text-right whitespace-nowrap">
+                  <button type="button" onclick="openCorrectionModal({{ r.id }}, '{{ (r.student.full_name if r.student else 'Student')|e }}')" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 font-bold whitespace-nowrap">
+                    Correct
+                  </button>
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Post-Publish Audited Correction Modal -->
+{% if session_obj.is_marks_locked and is_publisher %}
+<div id="correctionModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(13,59,38,0.75);align-items:center;justify-content:center;padding:16px;">
+  <div class="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between">
+      <h3 class="text-base font-extrabold text-[#0D3B26]">Audited Result Correction — <span id="corrStudentName"></span></h3>
+      <button type="button" onclick="document.getElementById('correctionModal').style.display='none'" class="text-lg font-bold text-gray-500">&times;</button>
+    </div>
+    <form id="correctionForm" method="POST" class="space-y-3 text-xs">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label class="block font-bold text-red-800 mb-1">Correction Reason (Required for Audit Log) *</label>
+        <input type="text" name="reason" required minlength="3" placeholder="e.g. Re-evaluation approved by Principal" class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div class="space-y-2">
+        {% for s in subjects %}
+          <div class="grid grid-cols-3 gap-2 items-center p-2 rounded-xl bg-[#F7F6F2]">
+            <div class="font-bold text-[#0D3B26]">{{ s.subject_name }} (Max {{ '%g'|format(s.max_marks) }})</div>
+            <input type="text" name="sub_{{ s.id }}" placeholder="Marks / AB / EX" class="px-2.5 py-1.5 border rounded-lg bg-white">
+            <input type="number" step="0.5" min="0" name="grace_{{ s.id }}" placeholder="Grace (0)" class="px-2.5 py-1.5 border rounded-lg bg-white">
+          </div>
+        {% endfor %}
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Updated Overall Remarks</label>
+        <input type="text" name="overall_remarks" class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('correctionModal').style.display='none'" class="px-4 py-2 rounded-xl border border-gray-300 font-bold">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-5 py-2 font-bold">Save Correction &amp; Mark Updated</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<script>
+(function(){
+  var csrf = "{{ csrf_token() }}";
+  var url = "{{ url_for('official_results.marks_autosave', session_id=session_obj.id) }}";
+  var statusEl = document.getElementById('autosaveStatus');
+
+  function setStatus(txt, isErr) {
+    if (!statusEl) return;
+    statusEl.textContent = txt;
+    statusEl.className = 'ml-2 font-bold ' + (isErr ? 'text-red-600' : 'text-emerald-700');
+  }
+
+  document.querySelectorAll('.vs-mark-input').forEach(function(inp, idx, all){
+    inp.addEventListener('keydown', function(ev){
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        inp.blur();
+        if (all[idx + 1]) all[idx + 1].focus();
+      }
+    });
+    inp.addEventListener('change', function(){
+      setStatus('Saving...', false);
+      fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+        body: JSON.stringify({
+          kind: 'mark',
+          record_id: Number(inp.dataset.recordId),
+          result_subject_id: Number(inp.dataset.subjectId),
+          value: inp.value.trim()
+        })
+      }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, d: d}; }); })
+        .then(function(res){
+          if (!res.ok || !res.d.ok) {
+            inp.classList.add('border-red-500', 'bg-red-50');
+            setStatus(res.d.error || 'Save error', true);
+            return;
+          }
+          inp.classList.remove('border-red-500', 'bg-red-50');
+          var rec = res.d.record;
+          var sum = res.d.summary;
+          var rid = rec.id;
+          var tEl = document.querySelector('[data-rec-total="' + rid + '"]');
+          var pEl = document.querySelector('[data-rec-pct="' + rid + '"]');
+          var gEl = document.querySelector('[data-rec-grade="' + rid + '"]');
+          var rEl = document.querySelector('[data-rec-rank="' + rid + '"]');
+          var sEl = document.querySelector('[data-rec-status="' + rid + '"]');
+          if (tEl) tEl.textContent = rec.total_obtained + '/' + rec.total_max;
+          if (pEl) pEl.textContent = rec.percentage;
+          if (gEl) gEl.textContent = rec.grade;
+          if (rEl) rEl.textContent = rec.class_rank ? (' #' + rec.class_rank) : '';
+          if (sEl) sEl.textContent = rec.result_status;
+          if (sum) {
+            document.getElementById('sumAvg').textContent = sum.avg_pct;
+            document.getElementById('sumHigh').textContent = sum.highest_pct;
+            document.getElementById('sumPass').textContent = sum.pass_pct;
+          }
+          setStatus('Saved', false);
+        }).catch(function(){ setStatus('Network error', true); });
+    });
+  });
+
+  document.querySelectorAll('.vs-remark-input').forEach(function(inp){
+    inp.addEventListener('change', function(){
+      setStatus('Saving remark...', false);
+      fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+        body: JSON.stringify({
+          kind: 'overall_remarks',
+          record_id: Number(inp.dataset.recordId),
+          overall_remarks: inp.value.trim()
+        })
+      }).then(function(r){ return r.json(); }).then(function(d){
+        setStatus(d.ok ? 'Saved' : (d.error || 'Error'), !d.ok);
+      });
+    });
+  });
+
+  window.openCorrectionModal = function(recordId, studentName) {
+    var modal = document.getElementById('correctionModal');
+    var form = document.getElementById('correctionForm');
+    document.getElementById('corrStudentName').textContent = studentName;
+    form.action = "{{ url_for('official_results.apply_correction', session_id=session_obj.id, record_id=0) }}".replace('/0', '/' + recordId);
+    modal.style.display = 'flex';
+  };
+})();
+</script>
+{% endblock %}

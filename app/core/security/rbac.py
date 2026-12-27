@@ -49,6 +49,7 @@ ENDPOINT_TO_MODULE = {
     "academics": "academics",
     "attendance": "attendance",
     "exams": "exams",
+    "official_results": "exams",
     "finance": "finance",
     "communication": "communication",
     "settings": "settings",

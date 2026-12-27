@@ -1,0 +1,86 @@
+{% extends 'base_admin.html' %}
+{% block title %}Preview Report Card — {{ record.student.full_name if record.student else 'Student' }}{% endblock %}
+{% block page_title %}Report Card Preview{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('official_results.sessions') }}">Official Results</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}">{{ session_obj.name }}</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">Preview</span>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-4 text-xs">
+  <div class="flex flex-wrap items-center justify-between gap-2 print:hidden">
+    <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}" class="text-emerald-700 font-bold hover:underline">&larr; Back to Session</a>
+    <div class="flex gap-2">
+      <button type="button" onclick="window.print()" class="px-4 py-2 rounded-xl border border-gray-300 bg-white font-bold">Print A4</button>
+      <a href="{{ url_for('official_results.download_student_pdf', session_id=session_obj.id, record_id=record.id) }}" class="vs-btn-primary px-4 py-2 font-bold">Download Official PDF &darr;</a>
+    </div>
+  </div>
+
+  <div class="vs-card p-6 sm:p-8 space-y-5 border-2 border-[#0D3B26]">
+    <div class="bg-[#0D3B26] text-white p-5 rounded-xl flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-lg font-extrabold">{{ school.name if school else 'VidyaSetu' }}</div>
+        <div class="text-emerald-200 text-[11px]">{{ session_obj.name }} &middot; {{ session_obj.academic_year }}</div>
+      </div>
+      <span class="px-3 py-1 rounded-full bg-amber-400 text-[#0D3B26] font-extrabold text-[11px]">OFFICIAL PREVIEW</span>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F7F6F2]">
+      <div><div class="text-[10px] text-gray-500">Student</div><div class="font-bold text-[#0D3B26]">{{ record.student.full_name if record.student else '-' }}</div></div>
+      <div><div class="text-[10px] text-gray-500">Roll / GR</div><div class="font-bold">{{ record.student.roll_number if record.student else '-' }} / {{ (record.student.gr_number or record.student.admission_no) if record.student else '-' }}</div></div>
+      <div><div class="text-[10px] text-gray-500">Class</div><div class="font-bold">{{ record.student.class_section if record.student else session_obj.class_label }}</div></div>
+      <div><div class="text-[10px] text-gray-500">Attendance</div><div class="font-bold">{{ (record.attendance_present ~ '/' ~ record.attendance_total) if record.attendance_total else '—' }}</div></div>
+    </div>
+
+    <div class="table-wrap" style="max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch;">
+      <table class="w-full text-xs text-left vs-card-table">
+        <thead>
+          <tr>
+            <th class="pr-3">Subject</th>
+            <th class="pr-3">Max</th>
+            <th class="pr-3">Pass</th>
+            <th class="pr-3">Obtained</th>
+            <th class="pr-3">Grace</th>
+            <th class="pr-3">Total</th>
+            <th class="pr-3">Grade / Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set m_map = record.marks_by_subject_id %}
+          {% for s in session_obj.subjects %}
+            {% set m = m_map.get(s.id) %}
+            <tr>
+              <td data-label="Subject" class="py-2 pr-3 font-bold text-[#0D3B26]">{{ s.subject_name }}</td>
+              <td data-label="Max" class="py-2 pr-3">{{ '%g'|format(s.max_marks) }}</td>
+              <td data-label="Pass" class="py-2 pr-3">{{ '%g'|format(s.passing_marks) }}</td>
+              <td data-label="Obtained" class="py-2 pr-3 font-semibold">{{ m.display_score if m else '—' }}</td>
+              <td data-label="Grace" class="py-2 pr-3">{{ ('+' ~ ('%g'|format(m.grace_marks))) if (m and m.grace_marks) else '0' }}</td>
+              <td data-label="Total" class="py-2 pr-3 font-bold">{{ ('%g'|format(m.effective_marks)) if (m and not m.is_exempt) else ('EX' if (m and m.is_exempt) else '—') }}</td>
+              <td data-label="Grade" class="py-2 pr-3 font-bold {{ 'text-emerald-700' if (m and m.is_pass) else 'text-red-600' }}">{{ m.subject_grade if m else '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+      <div><div class="text-[10px] text-gray-500 font-bold">TOTAL</div><div class="text-sm font-extrabold text-[#0D3B26]">{{ '%g'|format(record.total_obtained) }}/{{ '%g'|format(record.total_max) }}</div></div>
+      <div><div class="text-[10px] text-gray-500 font-bold">PERCENTAGE</div><div class="text-sm font-extrabold text-[#0D3B26]">{{ record.percentage }}%</div></div>
+      <div><div class="text-[10px] text-gray-500 font-bold">GRADE</div><div class="text-sm font-extrabold text-[#0D3B26]">{{ record.grade }}</div></div>
+      <div><div class="text-[10px] text-gray-500 font-bold">CLASS RANK</div><div class="text-sm font-extrabold text-[#0D3B26]">{{ '#' ~ record.class_rank if record.class_rank else '—' }}</div></div>
+      <div><div class="text-[10px] text-gray-500 font-bold">RESULT</div><div class="text-sm font-extrabold {{ 'text-emerald-700' if record.result_status == 'Pass' else 'text-red-600' }}">{{ record.result_status }}</div></div>
+    </div>
+
+    <div class="text-[11px] text-gray-600">
+      <strong>Remarks:</strong> {{ record.overall_remarks or '—' }}<br>
+      <strong>Rounding Rule:</strong> {{ session_obj.rounding_rule_label }} &middot; <strong>QR Verify URL:</strong> <a href="{{ verify_url }}" class="text-emerald-700 underline break-all" style="overflow-wrap:anywhere;word-break:break-all;">{{ verify_url }}</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

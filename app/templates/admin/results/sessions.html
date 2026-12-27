@@ -1,0 +1,254 @@
+{% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}Official Result Announcement{% endblock %}
+{% block page_title %}Official Result Announcement{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">Official Results</span>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="space-y-6 text-xs">
+  <!-- KPI Strip -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Sessions</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ all_sessions|length }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">Term, Unit &amp; Final Exams</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Published / Live</div>
+      <div class="text-2xl font-extrabold text-emerald-700 mt-1">{{ all_sessions|selectattr('status', 'in', ['Published', 'Locked'])|list|length }}</div>
+      <div class="text-xs text-emerald-700 mt-0.5">Visible in Student Portals</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Draft / Review</div>
+      <div class="text-2xl font-extrabold text-amber-700 mt-1">{{ all_sessions|selectattr('status', 'in', ['Draft', 'Under Review'])|list|length }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">Hidden from students &amp; public</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Public Lookup</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ all_sessions|selectattr('public_lookup_enabled')|list|length }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">Opt-in sessions on /results</div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+    <!-- Left Column: Create Result Session -->
+    {% if is_publisher %}
+    <div class="xl:col-span-4 vs-card p-5 sm:p-6 space-y-4">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">{{ ui_icon('exams', 16) }}</div>
+        <div>
+          <h2 class="font-bold text-sm text-[#0D3B26]">Create Result Session</h2>
+          <p class="text-[11px] text-gray-500">Starts in Draft (invisible to students until published)</p>
+        </div>
+      </div>
+
+      <form method="POST" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="create_session">
+
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Session Name *</label>
+          <input name="name" required placeholder="e.g. Class 10-A · Terminal Exam 2026-27" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Academic Year *</label>
+            <input name="academic_year" required value="{{ school.academic_year_label if school else '2026-27' }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Exam Type *</label>
+            <select name="exam_type" class="w-full px-3 py-2 border rounded-xl bg-white">
+              <option value="Unit Test">Unit Test</option>
+              <option value="Terminal" selected>Terminal Exam</option>
+              <option value="Final">Final Exam</option>
+              <option value="Board">Board / Pre-Board</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Class *</label>
+            <select name="class_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
+              {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Section (Optional)</label>
+            <select name="section_id" class="w-full px-3 py-2 border rounded-xl bg-white">
+              <option value="">All Sections</option>
+              {% for sec in sections %}<option value="{{ sec.id }}">{{ sec.full_name }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+
+        {% if all_sessions %}
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Copy Subjects From Previous Session</label>
+          <select name="copy_subjects_from" class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">— Select manually below —</option>
+            {% for prev in all_sessions %}
+              <option value="{{ prev.id }}">{{ prev.name }} ({{ prev.subjects|length }} subjects)</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+
+        {% if subjects %}
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Initial Subjects (Optional)</label>
+          <div class="max-h-28 overflow-y-auto p-2.5 border rounded-xl bg-[#F7F6F2] grid grid-cols-2 gap-1.5">
+            {% for s in subjects %}
+              <label class="flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" name="subject_ids" value="{{ s.id }}" checked class="rounded text-emerald-600">
+                <span class="truncate">{{ s.name }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Grade Scale (Grade:Min%)</label>
+          <input name="grade_scale_input" value="{{ default_scale_str }}" class="w-full px-3 py-2 border rounded-xl bg-white font-mono text-[11px]">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Percentage Rounding Rule</label>
+          <select name="rounding_rule" class="w-full px-3 py-2 border rounded-xl bg-white">
+            {% for k, lbl in rounding_rules.items() %}
+              <option value="{{ k }}">{{ lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Schedule Publish (IST, Optional)</label>
+          <input type="datetime-local" name="scheduled_publish_at" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+
+        <div class="p-3 rounded-xl bg-[#F7F6F2] space-y-1.5">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="notify_in_app" value="1" checked class="rounded text-emerald-600">
+            <span>Post In-App Notice to Class on Publish</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="notify_whatsapp" value="1" checked class="rounded text-emerald-600">
+            <span>Send Parent WhatsApp Alert (Link Only, No Marks)</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="notify_email" value="1" checked class="rounded text-emerald-600">
+            <span>Send Email Notification on Publish</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="public_lookup_enabled" value="1" class="rounded text-emerald-600">
+            <span class="font-semibold text-[#0D3B26]">Enable Public /results Lookup (Roll + DOB/OTP)</span>
+          </label>
+        </div>
+
+        <button type="submit" data-loading-text="Creating session..." class="w-full vs-btn-primary py-2.5 font-bold">
+          Create Result Session &rarr;
+        </button>
+      </form>
+    </div>
+    {% endif %}
+
+    <!-- Right Column: Result Sessions Table -->
+    <div class="{{ 'xl:col-span-8' if is_publisher else 'xl:col-span-12' }} space-y-4 min-w-0">
+      <div class="vs-card p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-bold text-sm text-[#0D3B26]">Official Result Sessions</h2>
+            <p class="text-[11px] text-gray-500">Showing {{ sessions|length }} of {{ all_sessions|length }} session(s)</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            {% for st in ('all', 'Draft', 'Under Review', 'Published', 'Locked') %}
+              <a href="{{ url_for('official_results.sessions', status=st) }}" class="px-2.5 py-1 rounded-lg font-bold border {{ 'bg-[#0D3B26] text-white border-[#0D3B26]' if status_filter == st else 'bg-white text-gray-600 border-gray-200 hover:bg-emerald-50' }}">
+                {{ 'All' if st == 'all' else st }}
+              </a>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="w-full text-xs text-left vs-card-table vs-sticky-first">
+            <thead>
+              <tr>
+                <th class="pr-3">Session</th>
+                <th class="pr-3">Class / Type</th>
+                <th class="pr-3">Status</th>
+                <th class="pr-3 hide-mobile">Published (IST)</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for s in sessions %}
+                <tr>
+                  <td data-label="Session" class="py-3 pr-3 vs-cell-primary">
+                    <div class="font-bold text-[#0D3B26] vs-truncate" title="{{ s.name }}">{{ s.name }}</div>
+                    <div class="text-[11px] text-gray-500 mt-0.5">{{ s.academic_year }} &middot; {{ s.subjects|length }} Subjects &middot; {{ s.records|length }} Students</div>
+                  </td>
+                  <td data-label="Class / Type" class="py-3 pr-3 whitespace-nowrap">
+                    <div class="font-semibold text-[#0D3B26]">{{ s.class_label }}</div>
+                    <div class="text-[11px] text-gray-500">{{ s.exam_type }}</div>
+                  </td>
+                  <td data-label="Status" class="py-3 pr-3 whitespace-nowrap">
+                    {% if s.status == 'Published' %}
+                      <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold"><span class="vs-live-dot"></span> Published</span>
+                    {% elif s.status == 'Locked' %}
+                      <span class="inline-block px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white font-bold">Locked</span>
+                    {% elif s.status == 'Under Review' %}
+                      <span class="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">Under Review</span>
+                    {% else %}
+                      <span class="inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">Draft</span>
+                    {% endif %}
+                    {% if s.public_lookup_enabled %}
+                      <div class="text-[10px] text-emerald-700 font-semibold mt-0.5">Public Lookup ON</div>
+                    {% endif %}
+                  </td>
+                  <td data-label="Published (IST)" class="py-3 pr-3 hide-mobile whitespace-nowrap text-[11px] text-gray-600">
+                    {% if s.published_at %}
+                      {{ s.published_at|ist_short }}
+                    {% elif s.scheduled_publish_at %}
+                      <span class="text-amber-700 font-semibold">Sched: {{ s.scheduled_publish_at|ist_short }}</span>
+                    {% else %}
+                      —
+                    {% endif %}
+                  </td>
+                  <td data-label="Actions" class="py-3 text-right whitespace-nowrap vs-cell-actions">
+                    <div class="vs-action-row">
+                      <a href="{{ url_for('official_results.session_detail', session_id=s.id) }}" class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Manage</a>
+                      <a href="{{ url_for('official_results.marks_grid', session_id=s.id) }}" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100">Marks Grid</a>
+                      {% if is_publisher and s.status in ('Draft', 'Under Review') %}
+                        <div class="vs-overflow-wrap">
+                          <button type="button" class="vs-overflow-trigger" aria-label="More session actions" aria-haspopup="true" aria-expanded="false">&vellip;</button>
+                          <div class="vs-overflow-menu" role="menu">
+                            <form method="POST">
+                              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                              <input type="hidden" name="action" value="delete_session">
+                              <input type="hidden" name="session_id" value="{{ s.id }}">
+                              <button type="submit" role="menuitem" onclick="return confirm('Delete draft session \'{{ s.name|e }}\'?');" class="vs-overflow-item is-danger">Delete Draft</button>
+                            </form>
+                          </div>
+                        </div>
+                      {% endif %}
+                    </div>
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="5" class="py-8 text-center text-gray-400 vs-cell-empty">No official result sessions yet. Create your first term or final exam session on the left.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

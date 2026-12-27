@@ -1,0 +1,396 @@
+{% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}{{ session_obj.name }} — Official Results{% endblock %}
+{% block page_title %}Result Session Control Center{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('official_results.sessions') }}">Official Results</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">{{ session_obj.name }}</span>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="space-y-6 text-xs">
+  <!-- Header & Primary Actions -->
+  <div class="vs-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2 mb-1">
+        <a href="{{ url_for('official_results.sessions') }}" class="text-emerald-700 font-bold hover:underline">&larr; All Result Sessions</a>
+        <span class="text-gray-300">|</span>
+        <span class="px-2.5 py-0.5 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-900' if session_obj.status == 'Published' else ('bg-[#0D3B26] text-white' if session_obj.status == 'Locked' else ('bg-amber-100 text-amber-900' if session_obj.status == 'Under Review' else 'bg-slate-100 text-slate-700')) }}">
+          {{ session_obj.status }}
+        </span>
+      </div>
+      <h2 class="text-lg sm:text-xl font-extrabold text-[#0D3B26]">{{ session_obj.name }}</h2>
+      <p class="text-xs text-gray-500 mt-0.5">
+        {{ session_obj.class_label }} &middot; {{ session_obj.exam_type }} &middot; {{ session_obj.academic_year }} &middot; Rounding: {{ session_obj.rounding_rule_label }}
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{{ url_for('official_results.marks_grid', session_id=session_obj.id) }}" class="vs-btn-primary px-4 py-2 font-bold">
+        {{ 'View Marks & Corrections' if session_obj.is_marks_locked else 'Open Marks Entry Grid →' }}
+      </a>
+      <a href="{{ url_for('official_results.export_backup', session_id=session_obj.id) }}" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100">
+        Backup CSV &darr;
+      </a>
+      {% if is_publisher %}
+        <a href="{{ url_for('official_results.download_bulk_zip', session_id=session_obj.id) }}" class="px-3.5 py-2 rounded-xl border border-gray-300 bg-white text-[#0D3B26] font-bold hover:bg-gray-50">
+          Bulk PDF ZIP &darr;
+        </a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Class Summary KPIs -->
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Class Average</div>
+      <div class="text-xl font-extrabold text-[#0D3B26] mt-1">{{ analytics.avg_pct }}%</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Highest %</div>
+      <div class="text-xl font-extrabold text-emerald-700 mt-1">{{ analytics.highest_pct }}%</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Pass %</div>
+      <div class="text-xl font-extrabold text-emerald-700 mt-1">{{ analytics.pass_pct }}%</div>
+      <div class="text-[11px] text-gray-500">{{ analytics.pass_count }} Pass / {{ analytics.fail_count }} Fail</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Entered</div>
+      <div class="text-xl font-extrabold text-[#0D3B26] mt-1">{{ validation.complete_students }} / {{ validation.total_students }}</div>
+      <div class="text-[11px] text-gray-500">Complete students</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Published At</div>
+      <div class="text-sm font-extrabold text-[#0D3B26] mt-1.5">{{ session_obj.published_at|ist_short if session_obj.published_at else 'Not published' }}</div>
+    </div>
+  </div>
+
+  <!-- Validation Checklist & Publish Workflow -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-6 vs-card p-5 sm:p-6 space-y-4">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Pre-Publish Validation Checklist</h3>
+      <ul class="space-y-2">
+        {% for item in validation.checklist %}
+          <li class="flex items-center justify-between p-2.5 rounded-xl {{ 'bg-emerald-50 text-emerald-900' if item.ok else 'bg-amber-50 text-amber-900' }}">
+            <span class="font-semibold">{{ item.label }}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ 'bg-emerald-600 text-white' if item.ok else 'bg-amber-500 text-white' }}">
+              {{ 'PASS' if item.ok else 'CHECK' }}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+
+      {% if validation.blocking_errors %}
+        <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 space-y-1">
+          <div class="font-bold">Blocking Errors (Must Fix Before Publish):</div>
+          {% for err in validation.blocking_errors %}<div>&bull; {{ err }}</div>{% endfor %}
+        </div>
+      {% endif %}
+
+      {% if validation.missing_entries %}
+        <details class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+          <summary class="font-bold text-amber-900 cursor-pointer">Missing Marks Warning ({{ validation.missing_entries|length }} student(s))</summary>
+          <div class="mt-2 space-y-1 max-h-40 overflow-y-auto text-[11px] text-amber-900">
+            {% for me in validation.missing_entries %}
+              <div><strong>{{ me.roll }} {{ me.student }}</strong>: Missing {{ me.missing_subjects|join(', ') }}</div>
+            {% endfor %}
+          </div>
+        </details>
+      {% endif %}
+    </div>
+
+    <!-- Publish / Unpublish / Schedule / Lock Controls -->
+    <div class="lg:col-span-6 vs-card p-5 sm:p-6 space-y-4">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Publish &amp; Lifecycle Controls</h3>
+      {% if is_publisher %}
+        {% if session_obj.status in ('Draft', 'Under Review') %}
+          <div class="flex flex-wrap gap-2">
+            {% if session_obj.status == 'Draft' %}
+              <form method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="move_under_review">
+                <button type="submit" class="px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-bold hover:bg-amber-100">
+                  Move to Under Review
+                </button>
+              </form>
+            {% endif %}
+            <form method="POST" onsubmit="return confirm('Publish official results for {{ session_obj.class_label }}? Students and parents will be notified and marks will be locked.');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="publish_now">
+              <button type="submit" {{ 'disabled' if not validation.can_publish }} class="vs-btn-primary px-5 py-2 font-bold {{ 'opacity-50 cursor-not-allowed' if not validation.can_publish }}">
+                Publish Results Now
+              </button>
+            </form>
+          </div>
+
+          <form method="POST" class="pt-3 border-t flex flex-wrap items-end gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="schedule_publish">
+            <div class="flex-1 min-w-[190px]">
+              <label class="block font-semibold text-[#0D3B26] mb-1">Or Schedule Auto-Publish (IST)</label>
+              <input type="datetime-local" name="scheduled_publish_at" required class="w-full px-3 py-2 border rounded-xl bg-white">
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Schedule</button>
+          </form>
+        {% else %}
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
+            <div class="font-bold">Results are {{ session_obj.status }}</div>
+            <div class="text-[11px] mt-0.5">Marks are locked. To edit any student's marks, open the Marks Grid and use the audited <strong>Correction</strong> button.</div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            {% if session_obj.status == 'Published' %}
+              <form method="POST" onsubmit="return confirm('Permanently lock this result session?');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="lock_session">
+                <button type="submit" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Lock Session</button>
+              </form>
+            {% endif %}
+          </div>
+
+          <form method="POST" class="pt-3 border-t flex flex-wrap items-end gap-2" onsubmit="return confirm('Unpublish and hide these results from all students and parents?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="unpublish">
+            <div class="flex-1 min-w-[200px]">
+              <label class="block font-semibold text-red-800 mb-1">Unpublish / Hide Reason (Required) *</label>
+              <input type="text" name="reason" required minlength="3" placeholder="e.g. Rechecking Science marks..." class="w-full px-3 py-2 border border-red-200 rounded-xl bg-white">
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700">Unpublish</button>
+          </form>
+        {% endif %}
+
+        <form method="POST" class="pt-3 border-t space-y-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="update_settings">
+          <div class="flex flex-wrap gap-3">
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" name="public_lookup_enabled" value="1" {{ 'checked' if session_obj.public_lookup_enabled }}>
+              <span class="font-semibold text-[#0D3B26]">Public /results Lookup</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" name="notify_in_app" value="1" {{ 'checked' if session_obj.notify_in_app }}>
+              <span>In-App Notice</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" name="notify_whatsapp" value="1" {{ 'checked' if session_obj.notify_whatsapp }}>
+              <span>WhatsApp</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" name="notify_email" value="1" {{ 'checked' if session_obj.notify_email }}>
+              <span>Email</span>
+            </label>
+          </div>
+          <button type="submit" class="px-3.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold">Save Settings</button>
+        </form>
+      {% else %}
+        <div class="p-3 rounded-xl bg-[#F7F6F2] text-gray-600">
+          Only School Admin or Principal can publish, unpublish, or lock official results. You can enter marks for your assigned subjects via the Marks Entry Grid.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Subjects Configuration -->
+  <div class="vs-card p-5 sm:p-6 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Subjects &amp; Passing Criteria ({{ session_obj.subjects|length }})</h3>
+      {% if is_publisher and not session_obj.is_marks_locked and other_sessions %}
+        <form method="POST" class="flex items-center gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="copy_subjects">
+          <select name="source_session_id" class="px-2.5 py-1.5 border rounded-lg bg-white">
+            {% for os in other_sessions %}<option value="{{ os.id }}">{{ os.name }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold whitespace-nowrap">Copy Subjects</button>
+        </form>
+      {% endif %}
+    </div>
+
+    {% if is_publisher and not session_obj.is_marks_locked %}
+    <form method="POST" class="grid grid-cols-1 md:grid-cols-6 gap-2 items-end p-3 rounded-xl bg-[#F7F6F2]">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="add_subject">
+      <div class="md:col-span-2">
+        <label class="block font-semibold text-[#0D3B26] mb-1">Subject Name *</label>
+        <input name="subject_name" required placeholder="e.g. Mathematics" class="w-full px-3 py-2 border rounded-xl bg-white">
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Max Marks</label>
+        <input name="max_marks" type="number" step="0.5" min="1" value="100" class="w-full px-3 py-2 border rounded-xl bg-white">
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Pass Marks</label>
+        <input name="passing_marks" type="number" step="0.5" min="0" value="35" class="w-full px-3 py-2 border rounded-xl bg-white">
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Assigned Teacher</label>
+        <select name="teacher_user_id" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+          <option value="">Any / Admin</option>
+          {% for t in teachers %}<option value="{{ t.id }}">{{ t.full_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="vs-btn-primary py-2 font-bold">+ Add Subject</button>
+    </form>
+    {% endif %}
+
+    <div class="table-wrap">
+      <table class="w-full text-xs text-left vs-card-table">
+        <thead>
+          <tr>
+            <th class="pr-3">Subject</th>
+            <th class="pr-3">Max / Pass</th>
+            <th class="pr-3">Class Avg</th>
+            <th class="pr-3">Subject Topper</th>
+            <th class="pr-3">Pass %</th>
+            {% if is_publisher and not session_obj.is_marks_locked %}<th class="text-right">Action</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for st in analytics.subject_stats %}
+            {% set s = st.subject %}
+            <tr>
+              <td data-label="Subject" class="py-2.5 pr-3 font-bold text-[#0D3B26]">{{ s.subject_name }}</td>
+              <td data-label="Max / Pass" class="py-2.5 pr-3">{{ '%g'|format(s.max_marks) }} / {{ '%g'|format(s.passing_marks) }}</td>
+              <td data-label="Class Avg" class="py-2.5 pr-3 font-semibold">{{ st.avg }}</td>
+              <td data-label="Topper" class="py-2.5 pr-3">{{ st.toppers|join(', ') if st.toppers else '—' }} {% if st.highest > 0 %}<span class="text-emerald-700 font-bold">({{ '%g'|format(st.highest) }})</span>{% endif %}</td>
+              <td data-label="Pass %" class="py-2.5 pr-3 font-bold text-emerald-700">{{ st.pass_pct }}%</td>
+              {% if is_publisher and not session_obj.is_marks_locked %}
+                <td data-label="Action" class="py-2.5 text-right">
+                  <form method="POST" class="inline" onsubmit="return confirm('Remove subject {{ s.subject_name|e }}?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="delete_subject">
+                    <input type="hidden" name="result_subject_id" value="{{ s.id }}">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold">Remove</button>
+                  </form>
+                </td>
+              {% endif %}
+            </tr>
+          {% else %}
+            <tr><td colspan="6" class="py-5 text-center text-gray-400">No subjects added yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Analytics: Grade Distribution & Weak Students -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="vs-card p-5 sm:p-6 space-y-3">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Grade Distribution</h3>
+      <div class="space-y-2">
+        {% set max_g = (analytics.grade_counts.values()|max) if analytics.grade_counts else 1 %}
+        {% for g_name, g_cnt in analytics.grade_counts.items() %}
+          {% set bar_w = ((g_cnt / max_g) * 100)|round(0)|int if max_g > 0 else 0 %}
+          <div class="flex items-center gap-2">
+            <span class="w-10 font-bold text-[#0D3B26]">{{ g_name }}</span>
+            <div class="flex-1 h-5 rounded-lg bg-[#F7F6F2] overflow-hidden">
+              <div class="h-full bg-emerald-600 rounded-lg" style="width: {{ bar_w }}%;"></div>
+            </div>
+            <span class="w-8 text-right font-bold text-gray-700">{{ g_cnt }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="vs-card p-5 sm:p-6 space-y-3">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Weak / At-Risk Students ({{ analytics.weak_students|length }})</h3>
+      {% if analytics.weak_students %}
+        <div class="space-y-2 max-h-56 overflow-y-auto">
+          {% for wr in analytics.weak_students %}
+            <div class="p-2.5 rounded-xl bg-red-50/70 border border-red-100 flex items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-[#0D3B26]">{{ wr.student.full_name if wr.student else '-' }} (Roll {{ wr.student.roll_number if wr.student else '-' }})</div>
+                <div class="text-[11px] text-red-700">{{ wr.result_status }} &middot; {{ wr.failed_subjects_count }} failed subject(s)</div>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">{{ wr.percentage }}%</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-emerald-700 font-semibold">All evaluated students are above passing threshold.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Student Merit List & Report Card Preview -->
+  <div class="vs-card p-5 sm:p-6 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Student Results &amp; Report Card Preview ({{ records|length }})</h3>
+      <span class="text-[11px] text-gray-500">Ranks use standard competition tie handling (e.g. 1, 1, 3)</span>
+    </div>
+    <div class="table-wrap">
+      <table class="w-full text-xs text-left vs-card-table vs-sticky-first">
+        <thead>
+          <tr>
+            <th class="pr-3">Rank</th>
+            <th class="pr-3">Student</th>
+            <th class="pr-3">Total</th>
+            <th class="pr-3">% / Grade</th>
+            <th class="pr-3">Status</th>
+            <th class="text-right">Report Card</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in records %}
+            <tr>
+              <td data-label="Rank" class="py-2.5 pr-3 font-extrabold text-[#0D3B26]">{{ '#' ~ r.class_rank if r.class_rank else '—' }}</td>
+              <td data-label="Student" class="py-2.5 pr-3 vs-cell-primary">
+                <div class="font-bold text-[#0D3B26]">
+                  {{ r.student.full_name if r.student else '-' }}
+                  {% if r.is_updated %}<span class="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px]">Updated v{{ r.version }}</span>{% endif %}
+                  {% if r.has_grace_marks %}<span class="ml-1 px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[10px]">Grace</span>{% endif %}
+                </div>
+                <div class="text-[11px] text-gray-500">Roll {{ r.student.roll_number if r.student else '-' }}</div>
+              </td>
+              <td data-label="Total" class="py-2.5 pr-3 font-semibold">{{ '%g'|format(r.total_obtained) }} / {{ '%g'|format(r.total_max) }}</td>
+              <td data-label="% / Grade" class="py-2.5 pr-3 font-bold text-[#0D3B26]">{{ r.percentage }}% ({{ r.grade }})</td>
+              <td data-label="Status" class="py-2.5 pr-3">
+                <span class="px-2 py-0.5 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-900' if r.result_status == 'Pass' else ('bg-red-100 text-red-800' if r.result_status == 'Fail' else 'bg-gray-100 text-gray-700') }}">{{ r.result_status }}</span>
+              </td>
+              <td data-label="Report Card" class="py-2.5 text-right whitespace-nowrap vs-cell-actions">
+                <div class="vs-action-row">
+                  <a href="{{ url_for('official_results.preview_card', session_id=session_obj.id, record_id=r.id) }}" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Preview</a>
+                  <a href="{{ url_for('official_results.download_student_pdf', session_id=session_obj.id, record_id=r.id) }}" class="px-2.5 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold">PDF &darr;</a>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Audit Log -->
+  <div class="vs-card p-5 sm:p-6 space-y-3">
+    <h3 class="font-bold text-sm text-[#0D3B26]">Full Audit Trail (IST)</h3>
+    <div class="table-wrap">
+      <table class="w-full text-xs text-left vs-card-table">
+        <thead>
+          <tr>
+            <th class="pr-3">Time (IST)</th>
+            <th class="pr-3">Actor</th>
+            <th class="pr-3">Action</th>
+            <th class="pr-3">Reason / Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in audit_logs %}
+            <tr>
+              <td data-label="Time (IST)" class="py-2 pr-3 whitespace-nowrap text-gray-500">{{ log.created_at|ist_short }}</td>
+              <td data-label="Actor" class="py-2 pr-3 font-semibold text-[#0D3B26]">{{ log.actor.full_name if log.actor else 'System' }}</td>
+              <td data-label="Action" class="py-2 pr-3"><span class="px-2 py-0.5 rounded-full bg-[#F7F6F2] font-bold text-[#0D3B26]">{{ log.action }}</span></td>
+              <td data-label="Reason" class="py-2 pr-3 text-gray-700">{{ log.reason or '—' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="py-4 text-center text-gray-400">No audit records yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
