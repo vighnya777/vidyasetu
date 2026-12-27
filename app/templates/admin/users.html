@@ -1,0 +1,537 @@
+{% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}User Management &amp; Bans{% endblock %}
+{% block page_title %}User Management{% endblock %}
+{% block content %}
+<style>
+  .vs-um-modal {
+    position: fixed;
+    top: 0; right: 0; bottom: 0; left: 0;
+    z-index: 99999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(13, 59, 38, 0.80);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    overflow-y: auto;
+  }
+  .vs-um-modal.is-open { display: flex !important; }
+  .vs-um-modal-card {
+    width: 100%;
+    max-width: 28rem;
+    background: #ffffff;
+    border-radius: 22px;
+    padding: 1.5rem;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32);
+  }
+</style>
+
+<div class="space-y-6 text-xs">
+  <!-- KPI Summary Strip -->
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Users</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ total_users }}</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Active</div>
+      <div class="text-2xl font-extrabold text-emerald-700 mt-1">{{ active_count }}</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-900">Enrolled Students</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ enrolled_student_count }}</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-red-700">Perm Banned</div>
+      <div class="text-2xl font-extrabold text-red-600 mt-1">{{ perm_ban_count }}</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5 col-span-2 lg:col-span-1">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Time Banned</div>
+      <div class="text-2xl font-extrabold text-amber-600 mt-1">{{ temp_ban_count }}</div>
+    </div>
+  </div>
+
+  <!-- Search / Filter + Create User -->
+  <div class="vs-card p-4 sm:p-5 flex flex-wrap items-end justify-between gap-3">
+    <form method="GET" class="flex flex-wrap items-end gap-2.5 flex-1 min-w-0">
+      <div class="min-w-[180px] flex-1">
+        <label class="block font-semibold text-[#0D3B26] mb-1">Search User</label>
+        <input type="text" name="q" value="{{ q_text }}" placeholder="Name, email, username, phone, or roll no..." class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Role</label>
+        <select name="role" class="px-3 py-2 border rounded-xl bg-white">
+          <option value="all" {{ 'selected' if role_filter == 'all' }}>All Roles</option>
+          {% for r in roles %}
+            <option value="{{ r.slug }}" {{ 'selected' if role_filter == r.slug }}>{{ r.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Status</label>
+        <select name="status" class="px-3 py-2 border rounded-xl bg-white">
+          <option value="all" {{ 'selected' if status_filter == 'all' }}>All Statuses</option>
+          <option value="active" {{ 'selected' if status_filter == 'active' }}>Active</option>
+          <option value="not_enrolled" {{ 'selected' if status_filter == 'not_enrolled' }}>Not Enrolled (Normal Users)</option>
+          <option value="banned" {{ 'selected' if status_filter == 'banned' }}>All Banned</option>
+          <option value="perm_banned" {{ 'selected' if status_filter == 'perm_banned' }}>Permanent Ban</option>
+          <option value="temp_banned" {{ 'selected' if status_filter == 'temp_banned' }}>Time Ban</option>
+          <option value="inactive" {{ 'selected' if status_filter == 'inactive' }}>Inactive</option>
+        </select>
+      </div>
+      <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Filter</button>
+      {% if q_text or role_filter != 'all' or status_filter != 'all' %}
+        <a href="{{ url_for('users.index') }}" class="px-3 py-2 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Clear</a>
+      {% endif %}
+    </form>
+
+    <button type="button" id="openCreateUserBtn" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900 whitespace-nowrap">
+      + Add New User
+    </button>
+  </div>
+
+  <!-- Users Table -->
+  <div class="vs-card p-5 overflow-x-auto">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Accounts Directory ({{ users|length }})</h2>
+      <span class="text-[11px] text-gray-500">Convert normal users to Students, Ban / Time Ban / Custom Time Ban, Role &amp; Password control</span>
+    </div>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">User</th>
+          <th class="pb-2 pr-3">Role / Enrollment</th>
+          <th class="pb-2 pr-3">Status / Ban Info</th>
+          <th class="pb-2 pr-3">Last Login</th>
+          <th class="pb-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for u in users %}
+          {% set banned = u.is_currently_banned() %}
+          {% set st_obj = student_map.get(u.id) %}
+          <tr>
+            <td class="py-3 pr-3 min-w-[180px]">
+              <div class="font-bold text-[#0D3B26]">{{ u.full_name }}</div>
+              <div class="text-[11px] text-gray-600">{{ u.email }}</div>
+              <div class="text-[11px] text-gray-400">
+                @{{ u.username or 'user' }}{% if u.phone %} · {{ u.phone }}{% endif %}
+                {% if not u.email_verified %}
+                  <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Unverified</span>
+                {% endif %}
+              </div>
+            </td>
+            <td class="py-3 pr-3 whitespace-nowrap">
+              <form method="POST" class="inline-flex items-center gap-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="change_role">
+                <input type="hidden" name="user_id" value="{{ u.id }}">
+                <select name="role_id" onchange="this.form.submit()" {% if u.id == current_user.id or (u.role_slug == 'super_admin' and current_user.role_slug != 'super_admin') %}disabled{% endif %} class="px-2 py-1 border rounded-lg bg-white text-[11px] font-semibold">
+                  {% for r in roles %}
+                    <option value="{{ r.id }}" {{ 'selected' if r.id == u.role_id }}>{{ r.name }}</option>
+                  {% endfor %}
+                </select>
+              </form>
+              {% if st_obj %}
+                <div class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                  {{ ui_icon('students', 10) }}
+                  {{ st_obj.school_class.name if st_obj.school_class else 'Class' }}-{{ st_obj.section.name if st_obj.section else 'A' }} · Roll {{ st_obj.roll_number }}
+                </div>
+              {% endif %}
+            </td>
+            <td class="py-3 pr-3 min-w-[170px]">
+              {% if banned and u.ban_type == 'permanent' %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold whitespace-nowrap">
+                  {{ ui_icon('lock', 11) }} Permanent Ban
+                </span>
+                {% if u.ban_reason %}<div class="text-[10px] text-red-700 mt-1">{{ u.ban_reason }}</div>{% endif %}
+              {% elif banned and u.ban_type == 'temp' %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold whitespace-nowrap">
+                  {{ ui_icon('clock', 11) }} Time Ban · {{ u.ban_remaining_label }}
+                </span>
+                {% if u.ban_reason %}<div class="text-[10px] text-amber-800 mt-1">{{ u.ban_reason }}</div>{% endif %}
+              {% elif not u.is_active %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 font-bold whitespace-nowrap">Inactive</span>
+              {% else %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold whitespace-nowrap">
+                  {{ ui_icon('check_circle', 11) }} Active
+                </span>
+              {% endif %}
+            </td>
+            <td class="py-3 pr-3 whitespace-nowrap text-[11px] text-gray-500">
+              {{ u.last_login_at.strftime('%d %b, %I:%M %p') if u.last_login_at else 'Never' }}
+            </td>
+            <td class="py-3 text-right whitespace-nowrap">
+              <div class="inline-flex items-center gap-1.5">
+                {% if u.id != current_user.id and (u.role_slug != 'super_admin' or current_user.role_slug == 'super_admin') %}
+                  <button type="button"
+                    data-open-student="{{ u.id }}"
+                    data-user-name="{{ u.full_name|e }}"
+                    data-class-id="{{ st_obj.class_id if st_obj else '' }}"
+                    data-section-id="{{ st_obj.section_id if st_obj else '' }}"
+                    data-roll-no="{{ st_obj.roll_number if st_obj else '' }}"
+                    data-adm-no="{{ st_obj.admission_no if st_obj else '' }}"
+                    data-gender="{{ st_obj.gender if st_obj else 'Male' }}"
+                    class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold hover:bg-emerald-100 inline-flex items-center gap-1">
+                    {{ ui_icon('students', 11) }}
+                    <span>{{ 'Edit Student' if st_obj else 'Make Student' }}</span>
+                  </button>
+                  {% if banned %}
+                    <form method="POST" class="inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="action" value="unban_user">
+                      <input type="hidden" name="user_id" value="{{ u.id }}">
+                      <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700">Unban</button>
+                    </form>
+                  {% else %}
+                    <button type="button" data-open-ban="{{ u.id }}" data-user-name="{{ u.full_name|e }}" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-bold hover:bg-red-100">
+                      Ban / Time Ban
+                    </button>
+                  {% endif %}
+                  <button type="button" data-open-pwd="{{ u.id }}" data-user-name="{{ u.full_name|e }}" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 font-semibold hover:bg-gray-200">
+                    Reset Pwd
+                  </button>
+                  {% if not u.email_verified %}
+                    <form method="POST" class="inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="action" value="verify_email">
+                      <input type="hidden" name="user_id" value="{{ u.id }}">
+                      <button type="submit" class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-semibold hover:bg-amber-100">Verify</button>
+                    </form>
+                  {% endif %}
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="toggle_active">
+                    <input type="hidden" name="user_id" value="{{ u.id }}">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">
+                      {{ 'Deactivate' if u.is_active else 'Activate' }}
+                    </button>
+                  </form>
+                {% else %}
+                  <span class="text-[11px] text-gray-400">Current Admin</span>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="py-8 text-center text-gray-400">No users match your current search or filter.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Recent User Audit Logs -->
+  <div class="vs-card p-5 overflow-x-auto">
+    <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Recent User Management Activity</h3>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Action</th>
+          <th class="pb-2 pr-3">Details</th>
+          <th class="pb-2 pr-3">By</th>
+          <th class="pb-2 text-right">Time</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for log in recent_audit %}
+          <tr>
+            <td class="py-2 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">{{ log.action }}</td>
+            <td class="py-2 pr-3 text-gray-700">{{ log.details }}</td>
+            <td class="py-2 pr-3 text-gray-500 whitespace-nowrap">{{ log.user_name }}</td>
+            <td class="py-2 text-right text-gray-400 whitespace-nowrap">{{ log.created_at.strftime('%d %b, %I:%M %p') }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="py-5 text-center text-gray-400">No user management logs yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- CONVERT USER TO STUDENT MODAL -->
+<div id="convertStudentModal" class="vs-um-modal" role="dialog" aria-modal="true">
+  <div class="vs-um-modal-card space-y-4">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h3 class="text-base font-extrabold text-[#0D3B26]">Enroll / Convert User to Student</h3>
+        <p class="text-xs text-gray-500">Account: <strong id="stTargetName" class="text-emerald-800">User</strong></p>
+      </div>
+      <button type="button" data-close-um="convertStudentModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+    </div>
+
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="convert_to_student">
+      <input type="hidden" name="user_id" id="stUserIdInput" value="">
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Class *</label>
+          <select name="class_id" id="stClassSelect" required class="w-full px-3 py-2 border rounded-xl bg-white">
+            {% for c in classes %}
+              <option value="{{ c.id }}">{{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Section *</label>
+          <select name="section_id" id="stSectionSelect" class="w-full px-3 py-2 border rounded-xl bg-white">
+            {% for s in sections %}
+              <option value="{{ s.id }}" data-class-id="{{ s.class_id }}">{{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Roll No (Auto if blank)</label>
+          <input name="roll_number" id="stRollInput" placeholder="e.g. 1105" class="w-full px-3 py-2 border rounded-xl">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Adm No (Auto if blank)</label>
+          <input name="admission_no" id="stAdmInput" placeholder="Auto ADM-YYYY-XXXX" class="w-full px-3 py-2 border rounded-xl">
+        </div>
+      </div>
+
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Gender</label>
+        <select name="gender" id="stGenderSelect" class="w-full px-3 py-2 border rounded-xl bg-white">
+          <option value="Male">Male</option>
+          <option value="Female">Female</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" data-close-um="convertStudentModal" class="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold">Cancel</button>
+        <button type="submit" class="flex-1 vs-btn-primary py-2.5 font-bold">Enroll as Student</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- BAN / TIME BAN / CUSTOM TIME BAN MODAL -->
+<div id="banUserModal" class="vs-um-modal" role="dialog" aria-modal="true">
+  <div class="vs-um-modal-card space-y-4">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h3 class="text-base font-extrabold text-[#0D3B26]">Ban / Suspend User</h3>
+        <p class="text-xs text-gray-500">Target: <strong id="banTargetName" class="text-red-700">User</strong></p>
+      </div>
+      <button type="button" data-close-um="banUserModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+    </div>
+
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="ban_user">
+      <input type="hidden" name="user_id" id="banUserIdInput" value="">
+
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Ban Type</label>
+        <div class="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+          <label class="p-2 rounded-xl border border-gray-200 flex items-center gap-1.5 cursor-pointer bg-[#F7F6F2]">
+            <input type="radio" name="ban_mode" value="preset" checked> Time Ban
+          </label>
+          <label class="p-2 rounded-xl border border-gray-200 flex items-center gap-1.5 cursor-pointer bg-[#F7F6F2]">
+            <input type="radio" name="ban_mode" value="custom"> Custom Time
+          </label>
+          <label class="p-2 rounded-xl border border-red-200 flex items-center gap-1.5 cursor-pointer bg-red-50 text-red-800">
+            <input type="radio" name="ban_mode" value="permanent"> Permanent
+          </label>
+        </div>
+      </div>
+
+      <div id="banPresetBox">
+        <label class="block font-semibold text-[#0D3B26] mb-1">Select Duration</label>
+        <select name="preset_duration" class="w-full px-3 py-2 border rounded-xl bg-white">
+          {% for key, (label, _) in preset_durations.items() %}
+            <option value="{{ key }}" {{ 'selected' if key == '24h' }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div id="banCustomBox" style="display:none;">
+        <label class="block font-semibold text-[#0D3B26] mb-1">Ban Until (IST Date &amp; Time)</label>
+        <input type="datetime-local" name="custom_until" id="customUntilInput" class="w-full px-3 py-2 border rounded-xl">
+      </div>
+
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Reason for Ban</label>
+        <input type="text" name="ban_reason" maxlength="250" placeholder="e.g. Exam malpractice, repeated policy violation..." class="w-full px-3 py-2 border rounded-xl">
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" data-close-um="banUserModal" class="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold">Cancel</button>
+        <button type="submit" class="flex-1 py-2.5 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700">Apply Ban</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- RESET PASSWORD MODAL -->
+<div id="resetPwdModal" class="vs-um-modal" role="dialog" aria-modal="true">
+  <div class="vs-um-modal-card space-y-4">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h3 class="text-base font-extrabold text-[#0D3B26]">Reset User Password</h3>
+        <p class="text-xs text-gray-500">Account: <strong id="pwdTargetName">User</strong></p>
+      </div>
+      <button type="button" data-close-um="resetPwdModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+    </div>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="reset_password">
+      <input type="hidden" name="user_id" id="pwdUserIdInput" value="">
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">New Password (min 8 chars, letter + number)</label>
+        <input type="text" name="new_password" required minlength="8" placeholder="e.g. Vidya2026" class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" data-close-um="resetPwdModal" class="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold">Cancel</button>
+        <button type="submit" class="flex-1 vs-btn-primary py-2.5 font-bold">Save Password</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- CREATE USER MODAL -->
+<div id="createUserModal" class="vs-um-modal" role="dialog" aria-modal="true">
+  <div class="vs-um-modal-card space-y-4">
+    <div class="flex items-start justify-between gap-2">
+      <h3 class="text-base font-extrabold text-[#0D3B26]">Create New User</h3>
+      <button type="button" data-close-um="createUserModal" class="px-2 py-1 rounded-lg bg-gray-100 text-gray-600 font-bold">X</button>
+    </div>
+    <form method="POST" class="space-y-2.5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="create_user">
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Full Name *</label>
+        <input name="full_name" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Email *</label>
+          <input type="email" name="email" required class="w-full px-3 py-2 border rounded-xl">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Username</label>
+          <input name="username" placeholder="Auto if empty" class="w-full px-3 py-2 border rounded-xl">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Phone</label>
+          <input name="phone" placeholder="+91..." class="w-full px-3 py-2 border rounded-xl">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Role *</label>
+          <select name="role_id" required class="w-full px-2.5 py-2 border rounded-xl bg-white">
+            {% for r in roles %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Temporary Password *</label>
+        <input type="text" name="password" required minlength="8" placeholder="Min 8 chars (letter + number)" class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <label class="flex items-center gap-2 cursor-pointer pt-1">
+        <input type="checkbox" name="email_verified" value="1" checked>
+        <span>Mark email as verified immediately</span>
+      </label>
+      <div class="flex gap-2 pt-2">
+        <button type="button" data-close-um="createUserModal" class="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold">Cancel</button>
+        <button type="submit" class="flex-1 vs-btn-primary py-2.5 font-bold">Create User</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  function openM(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.parentElement !== document.body) document.body.appendChild(el);
+    el.classList.add("is-open");
+  }
+  function closeM(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove("is-open");
+  }
+
+  document.querySelectorAll("[data-close-um]").forEach(btn => {
+    btn.addEventListener("click", () => closeM(btn.getAttribute("data-close-um")));
+  });
+
+  const clsSel = document.getElementById("stClassSelect");
+  const secSel = document.getElementById("stSectionSelect");
+  function syncSections(preferredSecId) {
+    if (!clsSel || !secSel) return;
+    const cid = clsSel.value;
+    let firstVisible = null;
+    Array.from(secSel.options).forEach(opt => {
+      const match = opt.getAttribute("data-class-id") === cid;
+      opt.hidden = !match;
+      opt.disabled = !match;
+      if (match && !firstVisible) firstVisible = opt;
+    });
+    if (preferredSecId) {
+      const targetOpt = Array.from(secSel.options).find(o => o.value === preferredSecId && !o.disabled);
+      if (targetOpt) { secSel.value = preferredSecId; return; }
+    }
+    if (firstVisible) secSel.value = firstVisible.value;
+  }
+  if (clsSel) clsSel.addEventListener("change", () => syncSections(""));
+
+  document.querySelectorAll("[data-open-student]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.getElementById("stUserIdInput").value = btn.getAttribute("data-open-student");
+      document.getElementById("stTargetName").textContent = btn.getAttribute("data-user-name") || "User";
+      const cid = btn.getAttribute("data-class-id");
+      const sid = btn.getAttribute("data-section-id");
+      if (cid && clsSel) clsSel.value = cid;
+      syncSections(sid);
+      document.getElementById("stRollInput").value = btn.getAttribute("data-roll-no") || "";
+      document.getElementById("stAdmInput").value = btn.getAttribute("data-adm-no") || "";
+      const genSel = document.getElementById("stGenderSelect");
+      if (genSel) genSel.value = btn.getAttribute("data-gender") || "Male";
+      openM("convertStudentModal");
+    });
+  });
+
+  document.querySelectorAll("[data-open-ban]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.getElementById("banUserIdInput").value = btn.getAttribute("data-open-ban");
+      document.getElementById("banTargetName").textContent = btn.getAttribute("data-user-name") || "User";
+      openM("banUserModal");
+    });
+  });
+
+  document.querySelectorAll("[data-open-pwd]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.getElementById("pwdUserIdInput").value = btn.getAttribute("data-open-pwd");
+      document.getElementById("pwdTargetName").textContent = btn.getAttribute("data-user-name") || "User";
+      openM("resetPwdModal");
+    });
+  });
+
+  const createBtn = document.getElementById("openCreateUserBtn");
+  if (createBtn) createBtn.addEventListener("click", () => openM("createUserModal"));
+
+  const presetBox = document.getElementById("banPresetBox");
+  const customBox = document.getElementById("banCustomBox");
+  const customInp = document.getElementById("customUntilInput");
+  document.querySelectorAll('input[name="ban_mode"]').forEach(rad => {
+    rad.addEventListener("change", () => {
+      const m = rad.value;
+      if (presetBox) presetBox.style.display = (m === "preset") ? "block" : "none";
+      if (customBox) customBox.style.display = (m === "custom") ? "block" : "none";
+      if (customInp) customInp.required = (m === "custom");
+    });
+  });
+})();
+</script>
+{% endblock %}
