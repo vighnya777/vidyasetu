@@ -184,6 +184,7 @@
       {% if toggles.enable_attendance and can('attendance') %}<a href="{{ url_for('attendance.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Attendance</a>{% endif %}
       {% if toggles.enable_finance and can('finance') %}<a href="{{ url_for('finance.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Fees</a>{% endif %}
       {% if toggles.enable_exams and can('exams') %}<a href="{{ url_for('exams.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Exams</a>{% endif %}
+      {% if toggles.enable_quizzes and can('exams') %}<a href="{{ url_for('smart.quizzes') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">MCQ Exams</a>{% endif %}
       {% if can('communication') %}<a href="{{ url_for('communication.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Notices</a>{% endif %}
       {% if can('settings') %}<a href="{{ url_for('users.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Users</a>{% endif %}
       {% if can('settings') %}<a href="{{ url_for('settings.index') }}" class="px-2.5 py-1 rounded-lg bg-emerald-900">Settings</a>{% endif %}

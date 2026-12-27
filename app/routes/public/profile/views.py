@@ -1,6 +1,8 @@
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+import json
+from flask import Blueprint, Response, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
 from app.core.security.decorators import ADMIN_ROLES
+from app.models import ProfileAuditLog
 from app.services.identity.profile_service import (
     BLOOD_GROUPS,
     GENDERS,
@@ -32,15 +34,37 @@ def _dashboard_url_for_user():
     return url_for("public.home")
 
 
+def _compute_profile_completion(ctx: dict) -> dict:
+    u = ctx["user"]
+    checks = [
+        ("Profile Photo", bool(u.photo_url)),
+        ("Full Name", bool(ctx["full_name"])),
+        ("Date of Birth", bool(ctx["dob"])),
+        ("Gender", bool(ctx["gender"])),
+        ("Blood Group", bool(ctx["blood_group"])),
+        ("Mobile Number", bool(ctx["phone"])),
+        ("Address", bool(ctx["address"])),
+        ("City", bool(ctx["city"])),
+        ("PIN Code", bool(ctx["pincode"])),
+        ("Emergency Contact", bool(ctx["emergency_contact_name"] and ctx["emergency_contact_number"])),
+    ]
+    done = sum(1 for _, ok in checks if ok)
+    pct = int(round((done / len(checks)) * 100))
+    missing = [label for label, ok in checks if not ok]
+    return {"pct": pct, "done": done, "total": len(checks), "missing": missing}
+
+
 def _render_profile(
     personal_errors=None,
     contact_errors=None,
     password_errors=None,
     email_error="",
     form_overrides=None,
+    edit_section="",
     status_code=200,
 ):
     ctx = get_user_profile_data(current_user)
+    completion = _compute_profile_completion(ctx)
     if form_overrides:
         for k, v in form_overrides.items():
             ctx[k] = v
@@ -50,11 +74,21 @@ def _render_profile(
     )
     base_tpl = "base_admin.html" if use_admin_layout else "base_portal.html"
 
+    my_history = (
+        ProfileAuditLog.query.filter_by(user_id=current_user.id)
+        .order_by(ProfileAuditLog.created_at.desc())
+        .limit(10)
+        .all()
+    )
+
     return (
         render_template(
             "portals/profile.html",
             base_tpl=base_tpl,
             profile=ctx,
+            completion=completion,
+            my_history=my_history,
+            edit_section=edit_section,
             blood_groups=BLOOD_GROUPS,
             genders=GENDERS,
             personal_errors=personal_errors or {},
@@ -80,6 +114,57 @@ def index():
     return _render_profile()
 
 
+@profile_bp.route("/profile/export", methods=["GET"])
+@login_required
+def export_my_data():
+    """Download own profile data as JSON (strictly current_user, zero passwords/OTPs)."""
+    ctx = get_user_profile_data(current_user)
+    u = ctx["user"]
+    st = ctx["student"]
+    payload = {
+        "account": {
+            "username": u.username or "",
+            "email": u.email or "",
+            "email_verified": bool(u.email_verified),
+            "role": u.role.name if u.role else "",
+            "member_since": u.created_at.isoformat() if u.created_at else "",
+            "last_login_at": u.last_login_at.isoformat() if u.last_login_at else "",
+        },
+        "personal": {
+            "full_name": ctx["full_name"],
+            "dob": ctx["dob"],
+            "gender": ctx["gender"],
+            "blood_group": ctx["blood_group"],
+            "father_name": ctx["father_name"],
+            "mother_name": ctx["mother_name"],
+            "guardian_name": ctx["guardian_name"],
+            "previous_school": ctx["previous_school"],
+        },
+        "contact": {
+            "phone": ctx["phone"],
+            "alternate_mobile": ctx["alternate_mobile"],
+            "address": ctx["address"],
+            "city": ctx["city"],
+            "pincode": ctx["pincode"],
+            "emergency_contact_name": ctx["emergency_contact_name"],
+            "emergency_contact_number": ctx["emergency_contact_number"],
+        },
+    }
+    if st:
+        payload["institutional"] = {
+            "class_section": st.class_section,
+            "roll_number": st.roll_number,
+            "admission_no": st.admission_no,
+            "gr_number": st.gr_number or "",
+            "status": st.status or "Active",
+        }
+    return Response(
+        json.dumps(payload, indent=2),
+        mimetype="application/json",
+        headers={"Content-Disposition": f'attachment; filename="vidyasetu_profile_{u.username or u.id}.json"'},
+    )
+
+
 @profile_bp.route("/profile/photo", methods=["POST"])
 @login_required
 def update_photo():
@@ -101,7 +186,6 @@ def update_photo():
 @profile_bp.route("/profile/personal", methods=["POST"])
 @login_required
 def update_personal():
-    # Reject/ignore any crafted locked fields (mass-assignment protection)
     tampered = LOCKED_SELF_FIELDS.intersection(request.form.keys())
     if tampered:
         flash("Locked institutional fields cannot be modified here. Contact school office to change.", "warning")
@@ -124,12 +208,12 @@ def update_personal():
     cleaned, errors = validate_personal_form(submitted, is_student=is_student)
     if errors:
         flash("Please fix the highlighted personal details errors.", "danger")
-        return _render_profile(personal_errors=errors, form_overrides=submitted, status_code=400)
+        return _render_profile(personal_errors=errors, form_overrides=submitted, edit_section="personal", status_code=400)
 
     ok, err, _ = save_profile_fields(current_user, current_user, cleaned, allow_locked=False)
     if not ok:
         flash(err, "danger")
-        return _render_profile(form_overrides=submitted, status_code=400)
+        return _render_profile(form_overrides=submitted, edit_section="personal", status_code=400)
 
     flash("Profile updated successfully", "success")
     return redirect(url_for("profile.index"))
@@ -155,12 +239,12 @@ def update_contact():
     cleaned, errors = validate_contact_form(submitted)
     if errors:
         flash("Please fix the highlighted contact details errors.", "danger")
-        return _render_profile(contact_errors=errors, form_overrides=submitted, status_code=400)
+        return _render_profile(contact_errors=errors, form_overrides=submitted, edit_section="contact", status_code=400)
 
     ok, err, _ = save_profile_fields(current_user, current_user, cleaned, allow_locked=False)
     if not ok:
         flash(err, "danger")
-        return _render_profile(form_overrides=submitted, status_code=400)
+        return _render_profile(form_overrides=submitted, edit_section="contact", status_code=400)
 
     flash("Profile updated successfully", "success")
     return redirect(url_for("profile.index"))
@@ -207,7 +291,6 @@ def update_password():
         flash(msg or "Please check the password fields and try again.", "danger")
         return _render_profile(password_errors=field_errors, status_code=400)
 
-    # Keep THIS session valid while all other sessions have old session_version and get logged out
     session["sv"] = int(current_user.session_version or 1)
     flash(msg, "success")
     return redirect(url_for("profile.index"))

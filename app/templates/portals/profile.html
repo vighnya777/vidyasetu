@@ -31,6 +31,39 @@
     font-weight: 600;
     margin-top: 4px;
   }
+  .vs-pf-kv {
+    padding: 0.65rem 0.85rem;
+    border-radius: 12px;
+    background: #F7F6F2;
+    border: 1px solid #E5E7EB;
+  }
+  .vs-pf-kv-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #6B7280;
+  }
+  .vs-pf-kv-val {
+    font-size: 13px;
+    font-weight: 600;
+    color: #0D3B26;
+    margin-top: 2px;
+    word-break: break-word;
+  }
+  .vs-pf-meter-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 9999px;
+    background: #E5E7EB;
+    overflow: hidden;
+  }
+  .vs-pf-meter-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #059669, #10B981);
+    transition: width 0.25s ease;
+  }
 </style>
 
 {% set u = profile.user %}
@@ -38,15 +71,37 @@
 {% set sf = profile.staff %}
 
 <div class="space-y-6 max-w-5xl mx-auto">
-  <!-- Back to Dashboard bar (portal view) -->
-  {% if base_tpl == 'base_portal.html' %}
+  <!-- Back to Dashboard + Export bar -->
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <a href="{{ dashboard_url }}" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D3B26] hover:text-emerald-700">
-      {{ ui_icon('arrow_left', 15) }} Back to Dashboard
+    {% if base_tpl == 'base_portal.html' %}
+      <a href="{{ dashboard_url }}" class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D3B26] hover:text-emerald-700">
+        {{ ui_icon('arrow_left', 15) }} Back to Dashboard
+      </a>
+    {% else %}
+      <span class="text-xs text-gray-500">All changes sync live with the school office</span>
+    {% endif %}
+    <a href="{{ url_for('profile.export_my_data') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-white text-xs font-semibold text-[#0D3B26] hover:bg-emerald-50">
+      {{ ui_icon('reports', 14) }} Download My Profile (JSON)
     </a>
-    <span class="text-xs text-gray-500">All changes sync live with the school office</span>
   </div>
-  {% endif %}
+
+  <!-- Profile Completion Progress Card -->
+  <div class="vs-card p-4 sm:p-5 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="font-bold text-[#0D3B26]">
+        Profile Completion — <span class="text-emerald-700">{{ completion.pct }}%</span>
+        <span class="text-gray-400 font-medium">({{ completion.done }}/{{ completion.total }} fields)</span>
+      </div>
+      {% if completion.missing %}
+        <span class="text-[11px] text-gray-500">Missing: {{ completion.missing[:4]|join(', ') }}{% if completion.missing|length > 4 %} +{{ completion.missing|length - 4 }} more{% endif %}</span>
+      {% else %}
+        <span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">{{ ui_icon('check_circle', 13) }} Profile Complete</span>
+      {% endif %}
+    </div>
+    <div class="vs-pf-meter-track">
+      <div class="vs-pf-meter-fill" style="width: {{ completion.pct }}%;"></div>
+    </div>
+  </div>
 
   <!-- Section (a): Profile Header + Photo Upload -->
   <div class="vs-card p-5 sm:p-6">
@@ -155,10 +210,34 @@
     </div>
   </div>
 
-  <!-- Section (b): Personal Details Form -->
+  <!-- Section (b): Personal Details (View-First + Click to Edit) -->
+  {% set personal_open = (edit_section == 'personal' or personal_errors) %}
   <div class="vs-card p-5 sm:p-6">
-    <h3 class="text-sm font-bold text-[#0D3B26] mb-4">Personal Details</h3>
-    <form method="POST" action="{{ url_for('profile.update_personal') }}" class="space-y-4 text-xs" data-pf-form>
+    <div class="flex items-center justify-between gap-2 mb-4">
+      <h3 class="text-sm font-bold text-[#0D3B26]">Personal Details</h3>
+      <button type="button" data-edit-toggle="personal" class="px-3.5 py-1.5 rounded-xl border border-[#0D3B26] text-[#0D3B26] text-xs font-bold hover:bg-emerald-50 {{ 'hidden' if personal_open }}">
+        Edit Personal Details
+      </button>
+    </div>
+
+    <!-- Read-only View -->
+    <div id="pfView-personal" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 {{ 'hidden' if personal_open }}">
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Full Name</div><div class="vs-pf-kv-val">{{ profile.full_name or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Date of Birth</div><div class="vs-pf-kv-val">{{ profile.dob or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Gender</div><div class="vs-pf-kv-val">{{ profile.gender or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Blood Group</div><div class="vs-pf-kv-val">{{ profile.blood_group or 'Not set' }}</div></div>
+      {% if st or u.role_slug == 'student' %}
+        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Father Name</div><div class="vs-pf-kv-val">{{ profile.father_name or 'Not set' }}</div></div>
+        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Mother Name</div><div class="vs-pf-kv-val">{{ profile.mother_name or 'Not set' }}</div></div>
+      {% endif %}
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Guardian Name</div><div class="vs-pf-kv-val">{{ profile.guardian_name or 'Not set' }}</div></div>
+      {% if st or u.role_slug == 'student' %}
+        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Previous School</div><div class="vs-pf-kv-val">{{ profile.previous_school or 'Not set' }}</div></div>
+      {% endif %}
+    </div>
+
+    <!-- Edit Form (shown when user clicks Edit) -->
+    <form id="pfEdit-personal" method="POST" action="{{ url_for('profile.update_personal') }}" class="space-y-4 text-xs {{ '' if personal_open else 'hidden' }}" data-pf-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
@@ -219,16 +298,36 @@
         </div>
         {% endif %}
       </div>
-      <div class="pt-1 flex justify-end">
+      <div class="pt-1 flex justify-end gap-2">
+        <button type="button" data-edit-cancel="personal" class="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Cancel</button>
         <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn>Save Personal Details</button>
       </div>
     </form>
   </div>
 
-  <!-- Section (c): Contact Details Form -->
+  <!-- Section (c): Contact Details (View-First + Click to Edit) -->
+  {% set contact_open = (edit_section == 'contact' or contact_errors) %}
   <div class="vs-card p-5 sm:p-6">
-    <h3 class="text-sm font-bold text-[#0D3B26] mb-4">Contact &amp; Emergency Details</h3>
-    <form method="POST" action="{{ url_for('profile.update_contact') }}" class="space-y-4 text-xs" data-pf-form>
+    <div class="flex items-center justify-between gap-2 mb-4">
+      <h3 class="text-sm font-bold text-[#0D3B26]">Contact &amp; Emergency Details</h3>
+      <button type="button" data-edit-toggle="contact" class="px-3.5 py-1.5 rounded-xl border border-[#0D3B26] text-[#0D3B26] text-xs font-bold hover:bg-emerald-50 {{ 'hidden' if contact_open }}">
+        Edit Contact Details
+      </button>
+    </div>
+
+    <!-- Read-only View -->
+    <div id="pfView-contact" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 {{ 'hidden' if contact_open }}">
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">{{ 'Parent WhatsApp / Mobile' if (st or u.role_slug == 'student') else 'Mobile / WhatsApp' }}</div><div class="vs-pf-kv-val">{{ profile.phone or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Alternate Mobile</div><div class="vs-pf-kv-val">{{ profile.alternate_mobile or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">City</div><div class="vs-pf-kv-val">{{ profile.city or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">PIN Code</div><div class="vs-pf-kv-val">{{ profile.pincode or 'Not set' }}</div></div>
+      <div class="vs-pf-kv sm:col-span-2"><div class="vs-pf-kv-label">Residential Address</div><div class="vs-pf-kv-val">{{ profile.address or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Emergency Contact</div><div class="vs-pf-kv-val">{{ profile.emergency_contact_name or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Emergency Mobile</div><div class="vs-pf-kv-val">{{ profile.emergency_contact_number or 'Not set' }}</div></div>
+    </div>
+
+    <!-- Edit Form (shown when user clicks Edit) -->
+    <form id="pfEdit-contact" method="POST" action="{{ url_for('profile.update_contact') }}" class="space-y-4 text-xs {{ '' if contact_open else 'hidden' }}" data-pf-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
@@ -267,7 +366,8 @@
           {% if contact_errors.get('emergency_contact_number') %}<div class="vs-pf-err">{{ contact_errors.get('emergency_contact_number') }}</div>{% endif %}
         </div>
       </div>
-      <div class="pt-1 flex justify-end">
+      <div class="pt-1 flex justify-end gap-2">
+        <button type="button" data-edit-cancel="contact" class="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Cancel</button>
         <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn>Save Contact Details</button>
       </div>
     </form>
@@ -345,7 +445,7 @@
       </form>
     </div>
 
-    <!-- Change Password Form -->
+    <!-- Change Password Form with Strength Meter + Show/Hide -->
     <div class="vs-card p-5 sm:p-6 space-y-4 text-xs">
       <div>
         <h3 class="text-sm font-bold text-[#0D3B26]">Change Password</h3>
@@ -355,17 +455,30 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Current Password *</label>
-          <input type="password" name="current_password" required autocomplete="current-password" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <div class="relative">
+            <input type="password" name="current_password" id="pfCurPwd" required autocomplete="current-password" class="w-full px-3 py-2.5 pr-14 border rounded-xl bg-white">
+            <button type="button" data-pwd-eye="pfCurPwd" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-gray-500 hover:text-[#0D3B26]">Show</button>
+          </div>
           {% if password_errors.get('current_password') %}<div class="vs-pf-err">{{ password_errors.get('current_password') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">New Password *</label>
-          <input type="password" name="new_password" required minlength="8" autocomplete="new-password" placeholder="Min 8 chars, letters + numbers" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <div class="relative">
+            <input type="password" name="new_password" id="pfNewPwd" required minlength="8" autocomplete="new-password" placeholder="Min 8 chars, letters + numbers" class="w-full px-3 py-2.5 pr-14 border rounded-xl bg-white">
+            <button type="button" data-pwd-eye="pfNewPwd" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-gray-500 hover:text-[#0D3B26]">Show</button>
+          </div>
+          <div class="mt-1.5 flex items-center gap-2">
+            <div class="vs-pf-meter-track flex-1"><div id="pfPwdBar" class="vs-pf-meter-fill" style="width: 0%;"></div></div>
+            <span id="pfPwdLabel" class="text-[10.5px] font-bold text-gray-400">Strength</span>
+          </div>
           {% if password_errors.get('new_password') %}<div class="vs-pf-err">{{ password_errors.get('new_password') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Confirm New Password *</label>
-          <input type="password" name="confirm_password" required minlength="8" autocomplete="new-password" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <div class="relative">
+            <input type="password" name="confirm_password" id="pfCfmPwd" required minlength="8" autocomplete="new-password" class="w-full px-3 py-2.5 pr-14 border rounded-xl bg-white">
+            <button type="button" data-pwd-eye="pfCfmPwd" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-gray-500 hover:text-[#0D3B26]">Show</button>
+          </div>
           {% if password_errors.get('confirm_password') %}<div class="vs-pf-err">{{ password_errors.get('confirm_password') }}</div>{% endif %}
         </div>
         <div class="pt-1 flex justify-end">
@@ -374,10 +487,59 @@
       </form>
     </div>
   </div>
+
+  <!-- Recent Profile Activity (Own Audit Timeline) -->
+  <div class="vs-card p-5 overflow-x-auto text-xs">
+    <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Profile Activity</h3>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Field</th>
+          <th class="pb-2 pr-3">Updated To</th>
+          <th class="pb-2 pr-3">Updated By</th>
+          <th class="pb-2 text-right">Date &amp; Time</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for h in my_history %}
+          <tr>
+            <td class="py-2 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">{{ h.field_name }}</td>
+            <td class="py-2 pr-3 text-gray-700">{{ h.new_value }}</td>
+            <td class="py-2 pr-3 whitespace-nowrap text-gray-500">
+              {{ 'You' if h.changed_by_user_id == u.id else (h.changed_by.full_name ~ ' (Admin)' if h.changed_by else 'School Office') }}
+            </td>
+            <td class="py-2 text-right text-gray-400 whitespace-nowrap">{{ h.created_at.strftime('%d %b %Y, %I:%M %p') }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="py-5 text-center text-gray-400">No profile updates yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 
 <script>
 (function () {
+  // Click-to-Edit toggles (View <-> Edit mode)
+  function setEditMode(sec, open) {
+    const viewEl = document.getElementById("pfView-" + sec);
+    const editEl = document.getElementById("pfEdit-" + sec);
+    const btnEl = document.querySelector('[data-edit-toggle="' + sec + '"]');
+    if (viewEl) viewEl.classList.toggle("hidden", open);
+    if (editEl) editEl.classList.toggle("hidden", !open);
+    if (btnEl) btnEl.classList.toggle("hidden", open);
+  }
+  document.querySelectorAll("[data-edit-toggle]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setEditMode(btn.getAttribute("data-edit-toggle"), true);
+    });
+  });
+  document.querySelectorAll("[data-edit-cancel]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      setEditMode(btn.getAttribute("data-edit-cancel"), false);
+    });
+  });
+
   // Instant photo preview before save
   const inp = document.getElementById("pfPhotoInput");
   const img = document.getElementById("pfAvatarPreview");
@@ -397,6 +559,38 @@
         if (init) init.classList.add("hidden");
       };
       reader.readAsDataURL(f);
+    });
+  }
+
+  // Show/Hide password toggles
+  document.querySelectorAll("[data-pwd-eye]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const target = document.getElementById(btn.getAttribute("data-pwd-eye"));
+      if (!target) return;
+      const show = target.type === "password";
+      target.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+    });
+  });
+
+  // Password strength meter
+  const newPwd = document.getElementById("pfNewPwd");
+  const bar = document.getElementById("pfPwdBar");
+  const plbl = document.getElementById("pfPwdLabel");
+  if (newPwd && bar && plbl) {
+    newPwd.addEventListener("input", function () {
+      const v = newPwd.value || "";
+      let score = 0;
+      if (v.length >= 8) score += 25;
+      if (/[A-Za-z]/.test(v)) score += 25;
+      if (/\d/.test(v)) score += 25;
+      if (/[^A-Za-z0-9]/.test(v) || v.length >= 12) score += 25;
+      bar.style.width = score + "%";
+      if (!v) { plbl.textContent = "Strength"; bar.style.background = "#E5E7EB"; }
+      else if (score <= 25) { plbl.textContent = "Weak"; bar.style.background = "#DC2626"; }
+      else if (score <= 50) { plbl.textContent = "Fair"; bar.style.background = "#F59E0B"; }
+      else if (score <= 75) { plbl.textContent = "Good"; bar.style.background = "#059669"; }
+      else { plbl.textContent = "Strong"; bar.style.background = "#0D3B26"; }
     });
   }
 
