@@ -1,6 +1,7 @@
 import html as html_lib
 import re
 import smtplib
+import threading
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import requests
@@ -238,7 +239,68 @@ def _build_vidyasetu_email_html(
     return env.get_template(tpl_name).render(**ctx)
 
 
-def send_email(school_id, to_email, subject, body, template_code="email_notice", recipient_name="", dedupe_key="", html_body=None):
+def _dispatch_email_bg(app_obj, log_id, to_email, subject, body, rendered_html):
+    with app_obj.app_context():
+        status = "Failed"
+        provider_id = "MAILSETU-LIVE"
+        error_message = ""
+        try:
+            if Config.mailsetu_live():
+                url = f"{Config.MAILSETU_API_URL}/v1/emails/send"
+                headers = {
+                    "Authorization": f"Bearer {Config.MAILSETU_API_KEY}",
+                    "Content-Type": "application/json",
+                }
+                send_mode = "smtp" if (Config.MAILSETU_SEND_MODE == "smtp" and Config.MAILSETU_SMTP_ID) else "platform"
+                payload = {
+                    "send_mode": send_mode,
+                    "to": [to_email] if isinstance(to_email, str) else list(to_email),
+                    "subject": str(subject)[:998],
+                    "text": body,
+                    "html": rendered_html,
+                }
+                if send_mode == "smtp":
+                    payload["smtp_id"] = int(Config.MAILSETU_SMTP_ID)
+                    if Config.MAILSETU_FROM_EMAIL:
+                        payload["from"] = Config.MAILSETU_FROM_EMAIL
+                elif Config.MAILSETU_FROM_EMAIL:
+                    payload["from"] = Config.MAILSETU_FROM_EMAIL
+                resp = requests.post(url, json=payload, headers=headers, timeout=8)
+                data = resp.json() if resp.content else {}
+                if resp.status_code in (200, 201, 202):
+                    status = "Sent"
+                    provider_id = str(data.get("message_id") or data.get("status") or "MAILSETU-LIVE")[:120]
+                else:
+                    status = "Failed"
+                    error_message = str(data.get("detail") or data.get("error") or resp.text)[:400]
+            elif Config.smtp_live():
+                msg = MIMEMultipart("alternative")
+                msg["Subject"] = subject
+                msg["From"] = Config.SMTP_FROM_EMAIL or Config.SMTP_USER
+                msg["To"] = to_email
+                msg.attach(MIMEText(body, "plain", "utf-8"))
+                msg.attach(MIMEText(rendered_html, "html", "utf-8"))
+                with smtplib.SMTP(Config.SMTP_HOST, Config.SMTP_PORT, timeout=8) as server:
+                    server.starttls()
+                    server.login(Config.SMTP_USER, Config.SMTP_PASSWORD)
+                    server.send_message(msg)
+                status = "Sent"
+                provider_id = "SMTP-LIVE"
+        except Exception as exc:
+            status = "Failed"
+            error_message = str(exc)[:400]
+        try:
+            row = db.session.get(MessageLog, log_id)
+            if row:
+                row.status = status
+                row.provider_id = provider_id
+                row.error_message = error_message
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+
+def send_email(school_id, to_email, subject, body, template_code="email_notice", recipient_name="", dedupe_key="", html_body=None, async_send=True):
     if not to_email:
         return None, False
     if dedupe_key:
@@ -247,6 +309,34 @@ def send_email(school_id, to_email, subject, body, template_code="email_notice",
         ).first()
         if existing:
             return existing, False
+
+    if async_send and (Config.mailsetu_live() or Config.smtp_live()):
+        from flask import current_app, has_app_context
+        if has_app_context() and not current_app.config.get("TESTING"):
+            rendered_html = html_body or _build_vidyasetu_email_html(
+                subject, body, recipient_name=recipient_name, template_code=template_code
+            )
+            log = MessageLog(
+                school_id=school_id,
+                channel="Email",
+                recipient_name=recipient_name,
+                to_address=to_email if isinstance(to_email, str) else ", ".join(to_email),
+                template_code=template_code,
+                body=_safe_log_body(f"[{subject}] {body}", template_code),
+                status="Queued",
+                provider_id="ASYNC-MAILSETU" if Config.mailsetu_live() else "ASYNC-SMTP",
+                dedupe_key=dedupe_key,
+                error_message="",
+            )
+            db.session.add(log)
+            db.session.commit()
+            app_obj = current_app._get_current_object()
+            threading.Thread(
+                target=_dispatch_email_bg,
+                args=(app_obj, log.id, to_email, subject, body, rendered_html),
+                daemon=True,
+            ).start()
+            return log, True
 
     status = "Mock Preview"
     provider_id = "MOCK-MAILSETU"
