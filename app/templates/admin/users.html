@@ -113,14 +113,25 @@
           {% set banned = u.is_currently_banned() %}
           {% set st_obj = student_map.get(u.id) %}
           <tr>
-            <td class="py-3 pr-3 min-w-[180px]">
-              <div class="font-bold text-[#0D3B26]">{{ u.full_name }}</div>
+            <td class="py-3 pr-3 min-w-[200px]">
+              <div class="flex items-center gap-2.5">
+                <a href="{{ url_for('users.detail', user_id=u.id) }}" class="shrink-0">
+                  {% if u.photo_url %}
+                    <img src="{{ u.photo_url }}" alt="{{ u.full_name }}" class="w-9 h-9 rounded-full object-cover border border-emerald-200">
+                  {% else %}
+                    <span class="w-9 h-9 rounded-full bg-[#0D3B26] text-white text-[11px] font-extrabold inline-flex items-center justify-center">{{ u.initials }}</span>
+                  {% endif %}
+                </a>
+                <div class="min-w-0">
+                  <a href="{{ url_for('users.detail', user_id=u.id) }}" class="font-bold text-[#0D3B26] hover:text-emerald-700 hover:underline block truncate">{{ u.full_name }}</a>
               <div class="text-[11px] text-gray-600">{{ u.email }}</div>
               <div class="text-[11px] text-gray-400">
                 @{{ u.username or 'user' }}{% if u.phone %} · {{ u.phone }}{% endif %}
                 {% if not u.email_verified %}
                   <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Unverified</span>
                 {% endif %}
+              </div>
+                </div>
               </div>
             </td>
             <td class="py-3 pr-3 whitespace-nowrap">
@@ -165,6 +176,7 @@
             </td>
             <td class="py-3 text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1.5">
+                <a href="{{ url_for('users.detail', user_id=u.id) }}" class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">View Details</a>
                 {% if u.id != current_user.id and (u.role_slug != 'super_admin' or current_user.role_slug == 'super_admin') %}
                   <button type="button"
                     data-open-student="{{ u.id }}"

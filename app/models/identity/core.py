@@ -76,6 +76,21 @@ class User(UserMixin, TimestampMixin, db.Model):
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     email_verified = db.Column(db.Boolean, default=True, nullable=False)
     last_login_at = db.Column(db.DateTime, nullable=True)
+    profile_photo = db.Column(db.String(255), default="")
+    dob = db.Column(db.Date, nullable=True)
+    gender = db.Column(db.String(20), default="")
+    alternate_mobile = db.Column(db.String(20), default="")
+    address = db.Column(db.Text, default="")
+    city = db.Column(db.String(100), default="")
+    pincode = db.Column(db.String(12), default="")
+    blood_group = db.Column(db.String(10), default="")
+    emergency_contact_name = db.Column(db.String(150), default="")
+    emergency_contact_number = db.Column(db.String(20), default="")
+    guardian_name = db.Column(db.String(150), default="")
+    pending_email = db.Column(db.String(150), default="")
+    profile_updated_at = db.Column(db.DateTime, nullable=True)
+    profile_updated_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    session_version = db.Column(db.Integer, default=1, nullable=False)
     is_banned = db.Column(db.Boolean, default=False, nullable=False)
     banned_until = db.Column(db.DateTime, nullable=True)
     ban_reason = db.Column(db.String(255), default="")
@@ -94,6 +109,20 @@ class User(UserMixin, TimestampMixin, db.Model):
     @property
     def role_slug(self):
         return self.role.slug if self.role else ""
+
+    @property
+    def initials(self) -> str:
+        parts = [p for p in (self.full_name or "U").strip().split() if p]
+        if len(parts) >= 2:
+            return (parts[0][0] + parts[-1][0]).upper()
+        return (parts[0][:2] if parts else "US").upper()
+
+    @property
+    def photo_url(self) -> str:
+        fn = (self.profile_photo or "").strip()
+        if not fn:
+            return ""
+        return f"/static/uploads/profiles/{fn}"
 
 
     def is_currently_banned(self) -> bool:
@@ -169,3 +198,17 @@ class OtpCode(TimestampMixin, db.Model):
     expires_at = db.Column(db.DateTime, nullable=False)
     used = db.Column(db.Boolean, default=False, nullable=False)
     attempts = db.Column(db.Integer, default=0, nullable=False)
+
+
+class ProfileAuditLog(db.Model):
+    __tablename__ = "profile_audit_log"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    changed_by_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    field_name = db.Column(db.String(80), nullable=False)
+    old_value = db.Column(db.Text, default="")
+    new_value = db.Column(db.Text, default="")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    user = db.relationship("User", foreign_keys=[user_id])
+    changed_by = db.relationship("User", foreign_keys=[changed_by_user_id])

@@ -1,0 +1,389 @@
+{% extends 'base_admin.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}User Details — {{ target.full_name }}{% endblock %}
+{% block page_title %}User Details — {{ target.full_name }}{% endblock %}
+{% block content %}
+<style>
+  .vs-ud-avatar {
+    width: 72px;
+    height: 72px;
+    border-radius: 9999px;
+    object-fit: cover;
+    border: 3px solid #D1FAE5;
+    background: #0D3B26;
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.35rem;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+</style>
+
+{% set st = profile.student %}
+{% set sf = profile.staff %}
+
+<div class="space-y-6 text-xs">
+  <!-- Breadcrumb & Live Sync Header -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <a href="{{ url_for('users.index') }}" class="inline-flex items-center gap-1.5 font-semibold text-[#0D3B26] hover:text-emerald-700">
+      {{ ui_icon('arrow_left', 15) }} Back to User Management
+    </a>
+    {% if target.profile_updated_at %}
+      <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
+        Last updated by {{ profile.updated_by_label or 'user' }} on {{ target.profile_updated_at.strftime('%d %b %Y, %I:%M %p') }}
+      </span>
+    {% endif %}
+  </div>
+
+  <!-- User Identity & Photo Card -->
+  <div class="vs-card p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+    <div class="flex items-center gap-4 min-w-0">
+      {% if target.photo_url %}
+        <img src="{{ target.photo_url }}" alt="{{ target.full_name }}" class="vs-ud-avatar">
+      {% else %}
+        <div class="vs-ud-avatar">{{ target.initials }}</div>
+      {% endif %}
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-xl font-extrabold text-[#0D3B26] truncate">{{ target.full_name }}</h2>
+          <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">{{ target.role.name if target.role else 'User' }}</span>
+          {% if target.is_currently_banned() %}
+            <span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">Banned</span>
+          {% elif not target.is_active %}
+            <span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-700 font-bold">Inactive</span>
+          {% else %}
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">Active</span>
+          {% endif %}
+          {% if target.email_verified %}
+            <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">Email Verified</span>
+          {% else %}
+            <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Email Unverified</span>
+          {% endif %}
+        </div>
+        <p class="text-gray-600 mt-1">
+          {{ target.email }} · @{{ target.username or 'user' }}
+          {% if profile.phone %} · {{ profile.phone }}{% endif %}
+        </p>
+        <p class="text-[11px] text-gray-400 mt-0.5">
+          {% if st %}
+            {{ st.class_section }} · Roll {{ st.roll_number }} · Adm {{ st.admission_no }}{% if st.gr_number %} · GR {{ st.gr_number }}{% endif %} ·
+          {% endif %}
+          Last login: {{ target.last_login_at.strftime('%d %b %Y, %I:%M %p') if target.last_login_at else 'Never' }}
+        </p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="POST" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="upload_photo">
+        <input type="file" name="profile_photo" accept=".jpg,.jpeg,.png,.webp" required class="text-[11px] max-w-[180px]">
+        <button type="submit" class="vs-btn-primary px-3 py-1.5 font-bold">Update Photo</button>
+      </form>
+      {% if target.photo_url %}
+        <form method="POST" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="remove_photo">
+          <button type="submit" class="px-3 py-1.5 rounded-xl border border-red-200 text-red-700 font-semibold hover:bg-red-50">Remove Photo</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Live Two-Way Profile Editor (Includes Locked Institutional Fields) -->
+  <div class="vs-card p-5 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <h3 class="text-sm font-bold text-[#0D3B26]">Complete Live Profile (Two-Way Sync)</h3>
+      <span class="text-[11px] text-gray-500">Admin edits here reflect immediately on the user's My Profile page</span>
+    </div>
+
+    <form method="POST" class="space-y-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="save_all">
+
+      <!-- Account & Institutional (Locked for User, Editable by Admin) -->
+      <div class="p-4 rounded-xl bg-[#F7F6F2] border border-gray-200 space-y-3">
+        <div class="font-bold text-[#0D3B26] inline-flex items-center gap-1.5">{{ ui_icon('lock', 14) }} Account &amp; Institutional Fields (Admin Editable)</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label class="block font-semibold text-gray-700 mb-1">Username</label>
+            <input type="text" name="username" value="{{ target.username or '' }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-700 mb-1">Email Address</label>
+            <input type="email" name="email" value="{{ target.email or '' }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-700 mb-1">Role</label>
+            <select name="role_id" class="w-full px-3 py-2 border rounded-xl bg-white">
+              {% for r in roles %}
+                <option value="{{ r.id }}" {{ 'selected' if r.id == target.role_id }}>{{ r.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-700 mb-1">Account Status</label>
+            <select name="is_active" class="w-full px-3 py-2 border rounded-xl bg-white" {% if target.id == current_user.id %}disabled{% endif %}>
+              <option value="1" {{ 'selected' if target.is_active }}>Active</option>
+              <option value="0" {{ 'selected' if not target.is_active }}>Inactive</option>
+            </select>
+          </div>
+
+          {% if st %}
+            <div>
+              <label class="block font-semibold text-gray-700 mb-1">Class</label>
+              <select name="class_id" id="udClassSelect" class="w-full px-3 py-2 border rounded-xl bg-white">
+                {% for c in classes %}
+                  <option value="{{ c.id }}" {{ 'selected' if c.id == st.class_id }}>{{ c.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-700 mb-1">Section</label>
+              <select name="section_id" id="udSectionSelect" class="w-full px-3 py-2 border rounded-xl bg-white">
+                {% for s in sections %}
+                  <option value="{{ s.id }}" data-class-id="{{ s.class_id }}" {{ 'selected' if s.id == st.section_id }}>{{ s.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-700 mb-1">Roll Number</label>
+              <input type="text" name="roll_number" value="{{ st.roll_number or '' }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-700 mb-1">Admission Number</label>
+              <input type="text" name="admission_no" value="{{ st.admission_no or '' }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-700 mb-1">GR Number</label>
+              <input type="text" name="gr_number" value="{{ st.gr_number or '' }}" placeholder="General Register No." class="w-full px-3 py-2 border rounded-xl bg-white">
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-700 mb-1">Student Status</label>
+              <select name="student_status" class="w-full px-3 py-2 border rounded-xl bg-white">
+                {% for sopt in ['Active', 'Transferred', 'Alumni', 'Inactive'] %}
+                  <option value="{{ sopt }}" {{ 'selected' if st.status == sopt }}>{{ sopt }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Personal & Family Details -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Full Name *</label>
+          <input type="text" name="full_name" value="{{ profile.full_name }}" required class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Date of Birth</label>
+          <input type="date" name="dob" value="{{ profile.dob }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Gender</label>
+          <select name="gender" class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">Not specified</option>
+            {% for g in genders if g %}
+              <option value="{{ g }}" {{ 'selected' if profile.gender == g }}>{{ g }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Blood Group</label>
+          <select name="blood_group" class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">Not specified</option>
+            {% for bg in blood_groups if bg %}
+              <option value="{{ bg }}" {{ 'selected' if profile.blood_group == bg }}>{{ bg }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Father Name</label>
+          <input type="text" name="father_name" value="{{ profile.father_name }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Mother Name</label>
+          <input type="text" name="mother_name" value="{{ profile.mother_name }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Guardian Name</label>
+          <input type="text" name="guardian_name" value="{{ profile.guardian_name }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Previous School</label>
+          <input type="text" name="previous_school" value="{{ profile.previous_school }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+      </div>
+
+      <!-- Contact & Emergency Details -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Mobile / WhatsApp</label>
+          <input type="tel" name="phone" value="{{ profile.phone }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Alternate Mobile</label>
+          <input type="tel" name="alternate_mobile" value="{{ profile.alternate_mobile }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">City</label>
+          <input type="text" name="city" value="{{ profile.city }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">PIN Code</label>
+          <input type="text" name="pincode" value="{{ profile.pincode }}" maxlength="6" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block font-semibold text-[#0D3B26] mb-1">Residential Address</label>
+          <input type="text" name="address" value="{{ profile.address }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Emergency Contact Name</label>
+          <input type="text" name="emergency_contact_name" value="{{ profile.emergency_contact_name }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Emergency Contact Number</label>
+          <input type="tel" name="emergency_contact_number" value="{{ profile.emergency_contact_number }}" class="w-full px-3 py-2 border rounded-xl bg-white">
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-2">
+        <button type="submit" class="vs-btn-primary px-6 py-2.5 font-bold">Save All Changes</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Live Academic, Admission, Documents, Fees, Attendance & Exams -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="vs-card p-5 space-y-2">
+      <h4 class="font-bold text-sm text-[#0D3B26]">Attendance &amp; Fee Summary</h4>
+      {% if st %}
+        <div class="flex justify-between py-1 border-b">
+          <span class="text-gray-500">Attendance</span>
+          <span class="font-bold text-[#0D3B26]">{{ att_summary.pct }}% ({{ att_summary.present }}/{{ att_summary.total }})</span>
+        </div>
+        <div class="flex justify-between py-1 border-b">
+          <span class="text-gray-500">Total Billed</span>
+          <span class="font-semibold">₹{{ "%.0f"|format(fee_summary.billed) }}</span>
+        </div>
+        <div class="flex justify-between py-1 border-b">
+          <span class="text-gray-500">Total Paid</span>
+          <span class="font-semibold text-emerald-700">₹{{ "%.0f"|format(fee_summary.paid) }}</span>
+        </div>
+        <div class="flex justify-between py-1">
+          <span class="text-gray-500">Balance Due</span>
+          <span class="font-bold {{ 'text-red-600' if fee_summary.due > 0 else 'text-emerald-700' }}">₹{{ "%.0f"|format(fee_summary.due) }}</span>
+        </div>
+      {% else %}
+        <p class="text-gray-400">Not enrolled as a student.</p>
+      {% endif %}
+    </div>
+
+    <div class="vs-card p-5 space-y-2">
+      <h4 class="font-bold text-sm text-[#0D3B26]">Admission &amp; Documents</h4>
+      {% if admission %}
+        <div class="text-gray-700">Application: <strong>{{ admission.application_no }}</strong> ({{ admission.status }})</div>
+        <div class="text-gray-500">Applied Class: {{ admission.class_applying }}</div>
+      {% else %}
+        <p class="text-gray-400">No linked admission application.</p>
+      {% endif %}
+      <div class="pt-1 border-t">
+        <div class="font-semibold text-gray-600 mb-1">Uploaded Documents ({{ documents|length }})</div>
+        {% for doc in documents %}
+          <div class="flex items-center justify-between py-1">
+            <span class="truncate">{{ doc.doc_type }} — {{ doc.file_name }}</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold {{ 'bg-emerald-100 text-emerald-800' if doc.verified else 'bg-gray-100 text-gray-600' }}">
+              {{ 'Verified' if doc.verified else 'Pending' }}
+            </span>
+          </div>
+        {% else %}
+          <p class="text-gray-400">No documents uploaded.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="vs-card p-5 space-y-2">
+      <h4 class="font-bold text-sm text-[#0D3B26]">Exam Results</h4>
+      {% if quiz_attempts or report_cards %}
+        {% for qa in quiz_attempts[:5] %}
+          <div class="flex justify-between py-1 border-b">
+            <span class="truncate pr-2">{{ qa.quiz.title if qa.quiz else 'MCQ Exam' }}</span>
+            <span class="font-bold text-[#0D3B26] whitespace-nowrap">{{ qa.score }}/{{ qa.total_marks }}</span>
+          </div>
+        {% endfor %}
+        {% for rc in report_cards[:3] %}
+          <div class="flex justify-between py-1 border-b">
+            <span class="truncate pr-2">{{ rc.exam.name if rc.exam else 'Report Card' }}</span>
+            <span class="font-bold text-emerald-700 whitespace-nowrap">{{ rc.percentage }}% ({{ rc.grade }})</span>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="text-gray-400">No exam attempts or report cards yet.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Profile Change History -->
+  <div class="vs-card p-5 overflow-x-auto">
+    <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Profile Change History</h3>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Field</th>
+          <th class="pb-2 pr-3">Old Value</th>
+          <th class="pb-2 pr-3">New Value</th>
+          <th class="pb-2 pr-3">Changed By</th>
+          <th class="pb-2 text-right">Date &amp; Time</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for h in history %}
+          <tr>
+            <td class="py-2 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">{{ h.field_name }}</td>
+            <td class="py-2 pr-3 text-gray-500">{{ h.old_value }}</td>
+            <td class="py-2 pr-3 text-emerald-800 font-semibold">{{ h.new_value }}</td>
+            <td class="py-2 pr-3 whitespace-nowrap text-gray-700">
+              {% if h.changed_by_user_id == target.id %}
+                User (Self)
+              {% elif h.changed_by %}
+                {{ h.changed_by.full_name }} (Admin)
+              {% else %}
+                System
+              {% endif %}
+            </td>
+            <td class="py-2 text-right text-gray-400 whitespace-nowrap">{{ h.created_at.strftime('%d %b %Y, %I:%M %p') }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="py-6 text-center text-gray-400">No profile changes recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(function () {
+  const clsSel = document.getElementById("udClassSelect");
+  const secSel = document.getElementById("udSectionSelect");
+  if (!clsSel || !secSel) return;
+  function syncSec() {
+    const cid = clsSel.value;
+    let firstVis = null;
+    let curOk = false;
+    Array.from(secSel.options).forEach(opt => {
+      const m = opt.getAttribute("data-class-id") === cid;
+      opt.hidden = !m;
+      opt.disabled = !m;
+      if (m && !firstVis) firstVis = opt;
+      if (m && opt.value === secSel.value) curOk = true;
+    });
+    if (!curOk && firstVis) secSel.value = firstVis.value;
+  }
+  syncSec();
+  clsSel.addEventListener("change", syncSec);
+})();
+</script>
+{% endblock %}

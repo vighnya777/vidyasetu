@@ -20,9 +20,18 @@
           <div class="text-[11px] text-emerald-200">{% block portal_subtitle %}Portal{% endblock %} • Powered by VidyaSetu</div>
         </div>
       </div>
-      <div class="flex items-center gap-3 text-xs">
-        <span class="hidden sm:inline text-emerald-200">{{ current_user.full_name }}</span>
-        <a href="{{ url_for('public.home') }}" class="px-3 py-1.5 rounded-lg bg-emerald-900 hover:bg-emerald-800">Website</a>
+      <div class="flex items-center gap-2 sm:gap-3 text-xs">
+        <a href="{{ url_for('profile.index') }}" class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 font-semibold">
+          {% if current_user.photo_url %}
+            <img src="{{ current_user.photo_url }}" alt="{{ current_user.full_name }}" class="w-5 h-5 rounded-full object-cover border border-emerald-400/50">
+          {% else %}
+            <span class="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold inline-flex items-center justify-center">{{ current_user.initials }}</span>
+          {% endif %}
+          <span class="hidden sm:inline">{{ current_user.full_name }}</span>
+          <span class="sm:hidden">My Profile</span>
+        </a>
+        <a href="{{ url_for('profile.index') }}" class="hidden sm:inline-block px-3 py-1.5 rounded-lg bg-emerald-900 hover:bg-emerald-800 font-semibold">My Profile</a>
+        <a href="{{ url_for('public.home') }}" class="hidden md:inline-block px-3 py-1.5 rounded-lg bg-emerald-900 hover:bg-emerald-800">Website</a>
         <a href="{{ url_for('auth.logout') }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold">Logout</a>
       </div>
     </div>

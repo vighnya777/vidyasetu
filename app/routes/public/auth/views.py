@@ -143,6 +143,7 @@ def login():
                 session.clear()
                 session["privileged_verified"] = False
                 login_user(user)
+                session["sv"] = int(getattr(user, "session_version", 1) or 1)
                 user.last_login_at = datetime.utcnow()
                 db.session.commit()
                 log_audit("LOGIN", "User", user.id, f"{user.email} signed in via unified login", school_id=user.school_id)
@@ -232,6 +233,7 @@ def login():
                     session.clear()
                     session["privileged_verified"] = False
                     login_user(target_user)
+                    session["sv"] = int(getattr(target_user, "session_version", 1) or 1)
                     target_user.last_login_at = datetime.utcnow()
                     db.session.commit()
                     log_audit("LOGIN", "User", target_user.id, f"OTP login ({phone})", school_id=sid)

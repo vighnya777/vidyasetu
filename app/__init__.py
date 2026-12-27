@@ -45,6 +45,22 @@ def create_app(config_class=Config):
         g.school = school
 
     @app.before_request
+    def enforce_session_version():
+        if request.endpoint == "static" or (request.path or "").startswith(("/static/", "/favicon.ico", "/auth/logout")):
+            return
+        if not current_user.is_authenticated:
+            return
+        cur_sv = int(getattr(current_user, "session_version", 1) or 1)
+        sess_sv = session.get("sv")
+        if sess_sv is not None and int(sess_sv) != cur_sv:
+            logout_user()
+            session.clear()
+            flash("Your password was changed on another device. Please sign in again.", "warning")
+            return redirect(url_for("auth.login"))
+        if sess_sv is None:
+            session["sv"] = cur_sv
+
+    @app.before_request
     def enforce_user_ban():
         if request.endpoint == "static" or (request.path or "").startswith(("/static/", "/favicon.ico", "/auth/logout")):
             return
@@ -94,6 +110,7 @@ def create_app(config_class=Config):
 
     @app.after_request
     def apply_security_headers(response):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -103,11 +120,11 @@ def create_app(config_class=Config):
             response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'self';",
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'self';",
         )
         if request.path.startswith("/static/"):
             response.headers["Cache-Control"] = "public, max-age=86400"
-        elif request.path.startswith(("/admin", "/auth", "/parent", "/student", "/teacher", "/superadmin")):
+        elif request.path.startswith(("/admin", "/auth", "/parent", "/student", "/teacher", "/superadmin", "/profile")):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         return response
 
@@ -153,6 +170,7 @@ def create_app(config_class=Config):
     from app.routes.public.site.views import public_bp
     from app.routes.public.auth.views import auth_bp
     from app.routes.public.portals.views import portals_bp
+    from app.routes.public.profile.views import profile_bp
     from app.routes.admin.overview.dashboard import dashboard_bp
     from app.routes.admin.enrollment.admissions import admissions_bp
     from app.routes.admin.enrollment.students import students_bp
@@ -171,6 +189,7 @@ def create_app(config_class=Config):
         public_bp,
         auth_bp,
         portals_bp,
+        profile_bp,
         dashboard_bp,
         admissions_bp,
         students_bp,

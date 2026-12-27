@@ -5,7 +5,31 @@ from flask_login import current_user
 from sqlalchemy import func
 from app.core.runtime.extensions import db
 from app.core.security.decorators import current_school_id, roles_required
-from app.models import AuditLog, Role, SchoolClass, Section, Student, User
+from app.models import (
+    Admission,
+    AttendanceStudent,
+    AuditLog,
+    Document,
+    Invoice,
+    ProfileAuditLog,
+    QuizAttempt,
+    ReportCard,
+    Role,
+    SchoolClass,
+    Section,
+    Student,
+    User,
+)
+from app.services.identity.profile_service import (
+    BLOOD_GROUPS,
+    GENDERS,
+    get_user_profile_data,
+    remove_profile_photo,
+    save_profile_fields,
+    save_profile_photo,
+    validate_contact_form,
+    validate_personal_form,
+)
 from app.services.system.audit_service import log_audit
 
 users_bp = Blueprint("users", __name__, url_prefix="/admin/users")
@@ -427,4 +451,174 @@ def index():
         enrolled_student_count=enrolled_student_count,
         recent_audit=recent_audit,
         preset_durations=PRESET_DURATIONS,
+    )
+
+
+@users_bp.route("/<int:user_id>", methods=["GET", "POST"])
+@roles_required("super_admin", "school_admin")
+def detail(user_id):
+    sid = current_school_id()
+    tq = User.query.filter_by(id=user_id)
+    if current_user.role_slug != "super_admin":
+        tq = tq.filter_by(school_id=sid)
+    target = tq.first()
+    if not target:
+        flash("User not found.", "danger")
+        return redirect(url_for("users.index"))
+
+    roles_q = Role.query
+    if current_user.role_slug != "super_admin":
+        roles_q = roles_q.filter_by(school_id=sid)
+    roles = roles_q.order_by(Role.name.asc()).all() or Role.query.order_by(Role.name.asc()).all()
+    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order.asc()).all()
+    sections = Section.query.filter_by(school_id=sid).order_by(Section.name.asc()).all()
+
+    if request.method == "POST":
+        action = (request.form.get("action") or "save_all").strip()
+        if target.role_slug == "super_admin" and current_user.role_slug != "super_admin":
+            flash("Only a Super Admin can modify a Super Admin account.", "danger")
+            return redirect(url_for("users.detail", user_id=target.id))
+
+        if action == "upload_photo":
+            ok, msg = save_profile_photo(target, current_user, request.files.get("profile_photo"))
+            flash(msg, "success" if ok else "danger")
+            return redirect(url_for("users.detail", user_id=target.id))
+
+        if action == "remove_photo":
+            ok, msg = remove_profile_photo(target, current_user)
+            flash(msg, "success" if ok else "danger")
+            return redirect(url_for("users.detail", user_id=target.id))
+
+        # Full two-way admin profile update (including locked fields)
+        p_clean, p_err = validate_personal_form(request.form, is_student=True)
+        c_clean, c_err = validate_contact_form(request.form)
+        all_err = {**p_err, **c_err}
+        if all_err:
+            for msg in all_err.values():
+                flash(msg, "danger")
+            return redirect(url_for("users.detail", user_id=target.id))
+
+        updates = {**p_clean, **c_clean}
+        updates["username"] = (request.form.get("username") or "").strip()
+        updates["email"] = (request.form.get("email") or "").strip()
+        if request.form.get("role_id", type=int):
+            updates["role_id"] = request.form.get("role_id", type=int)
+        if target.id != current_user.id:
+            updates["is_active"] = request.form.get("is_active") == "1"
+        if request.form.get("class_id", type=int):
+            updates["class_id"] = request.form.get("class_id", type=int)
+        if request.form.get("section_id", type=int):
+            updates["section_id"] = request.form.get("section_id", type=int)
+        if "roll_number" in request.form:
+            updates["roll_number"] = (request.form.get("roll_number") or "").strip()
+        if "admission_no" in request.form:
+            updates["admission_no"] = (request.form.get("admission_no") or "").strip()
+        if "gr_number" in request.form:
+            updates["gr_number"] = (request.form.get("gr_number") or "").strip()
+        if "student_status" in request.form:
+            updates["student_status"] = (request.form.get("student_status") or "").strip()
+
+        ok, err, count = save_profile_fields(target, current_user, updates, allow_locked=True)
+        if not ok:
+            flash(err, "danger")
+        else:
+            flash("User profile updated successfully.", "success")
+        return redirect(url_for("users.detail", user_id=target.id))
+
+    profile = get_user_profile_data(target)
+    st = profile["student"]
+
+    # Live academic, admission, document, fee, attendance & exam summaries
+    admission = None
+    documents = []
+    invoices = []
+    fee_summary = {"billed": 0.0, "paid": 0.0, "due": 0.0}
+    att_summary = {"total": 0, "present": 0, "pct": 0.0}
+    quiz_attempts = []
+    report_cards = []
+
+    if st:
+        admission = (
+            Admission.query.filter_by(school_id=sid, approved_student_id=st.id)
+            .order_by(Admission.id.desc())
+            .first()
+        )
+        documents = (
+            Document.query.filter_by(school_id=sid, entity_type="student", entity_id=st.id)
+            .order_by(Document.created_at.desc())
+            .all()
+        )
+        if admission:
+            adm_docs = (
+                Document.query.filter_by(school_id=sid, entity_type="admission", entity_id=admission.id)
+                .order_by(Document.created_at.desc())
+                .all()
+            )
+            documents.extend(adm_docs)
+        invoices = (
+            Invoice.query.filter_by(school_id=sid, student_id=st.id)
+            .order_by(Invoice.created_at.desc())
+            .all()
+        )
+        fee_summary["billed"] = sum(float(i.total_amount or 0) for i in invoices)
+        fee_summary["paid"] = sum(float(i.paid_amount or 0) for i in invoices)
+        fee_summary["due"] = sum(float(i.balance_due or 0) for i in invoices)
+
+        att_rows = AttendanceStudent.query.filter_by(school_id=sid, student_id=st.id).all()
+        att_summary["total"] = len(att_rows)
+        att_summary["present"] = sum(1 for a in att_rows if (a.status or "").lower() in ("present", "late"))
+        att_summary["pct"] = round((att_summary["present"] / att_summary["total"]) * 100, 1) if att_summary["total"] else 0.0
+
+        quiz_attempts = (
+            QuizAttempt.query.filter_by(school_id=sid, student_id=st.id)
+            .order_by(QuizAttempt.created_at.desc())
+            .limit(15)
+            .all()
+        )
+        report_cards = (
+            ReportCard.query.filter_by(school_id=sid, student_id=st.id)
+            .order_by(ReportCard.created_at.desc())
+            .limit(10)
+            .all()
+        )
+    else:
+        admission = (
+            Admission.query.filter(
+                Admission.school_id == sid,
+                func.lower(Admission.parent_email) == (target.email or "").lower(),
+            )
+            .order_by(Admission.id.desc())
+            .first()
+        )
+        if admission:
+            documents = (
+                Document.query.filter_by(school_id=sid, entity_type="admission", entity_id=admission.id)
+                .order_by(Document.created_at.desc())
+                .all()
+            )
+
+    history = (
+        ProfileAuditLog.query.filter_by(user_id=target.id)
+        .order_by(ProfileAuditLog.created_at.desc())
+        .limit(50)
+        .all()
+    )
+
+    return render_template(
+        "admin/user_detail.html",
+        profile=profile,
+        target=target,
+        roles=roles,
+        classes=classes,
+        sections=sections,
+        blood_groups=BLOOD_GROUPS,
+        genders=GENDERS,
+        admission=admission,
+        documents=documents,
+        invoices=invoices,
+        fee_summary=fee_summary,
+        att_summary=att_summary,
+        quiz_attempts=quiz_attempts,
+        report_cards=report_cards,
+        history=history,
     )
