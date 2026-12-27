@@ -630,3 +630,17 @@ main {
   from { transform: scaleX(1); }
   to   { transform: scaleX(0); }
 }
+
+/* Prevent alt text or font metrics from ever overlapping circular avatar images */
+img.vs-avatar-topbar,
+img.vs-avatar-sidebar,
+img.vs-avatar-list,
+img.vs-avatar-hero,
+img.vs-pf-avatar,
+img.vs-ud-avatar {
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: transparent !important;
+  text-indent: -9999px;
+  display: block;
+}
