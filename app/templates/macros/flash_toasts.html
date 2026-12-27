@@ -1,7 +1,8 @@
 {% macro render_flash_toasts() %}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% if messages %}
-    <div id="vs-flash-stack" aria-live="polite" style="position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column-reverse;gap:10px;max-width:410px;width:calc(100vw - 36px);pointer-events:none;">
+    <style>@keyframes vsToastIn{from{opacity:0;transform:translateY(-10px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}@keyframes vsToastOut{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-8px)}}@keyframes vsToastProgress{from{transform:scaleX(1)}to{transform:scaleX(0)}}</style>
+    <div id="vs-flash-stack" aria-live="polite" style="position:fixed;top:74px;right:20px;z-index:99999;display:flex;flex-direction:column-reverse;gap:10px;max-width:410px;width:calc(100vw - 36px);pointer-events:none;">
       {% for category, msg in messages %}
         {% if category == 'success' %}
           {% set border_col = '#059669' %}

@@ -10,7 +10,7 @@
     height: 84px;
     border-radius: 9999px;
     object-fit: cover;
-    border: 3px solid #D1FAE5;
+    border: 2px solid #A7F3D0;
     background: #0D3B26;
     color: #FFFFFF;
     display: inline-flex;
@@ -109,9 +109,9 @@
       <div class="flex items-center gap-4 min-w-0">
         <div class="relative shrink-0">
           {% if u.photo_url %}
-            <img id="pfAvatarPreview" src="{{ u.photo_url }}" alt="{{ u.full_name }}" class="vs-pf-avatar">
+            <img id="pfAvatarPreview" src="{{ u.photo_url }}" alt="{{ u.full_name }}" class="vs-pf-avatar vs-avatar-hero" style="width:104px;height:104px;border-radius:9999px;object-fit:cover;">
           {% else %}
-            <div id="pfAvatarInitials" class="vs-pf-avatar">{{ u.initials }}</div>
+            <div id="pfAvatarInitials" class="vs-pf-avatar vs-avatar-hero" style="width:104px;height:104px;border-radius:9999px;object-fit:cover;">{{ u.initials }}</div>
             <img id="pfAvatarPreview" src="" alt="{{ u.full_name }}" class="vs-pf-avatar hidden">
           {% endif %}
         </div>
