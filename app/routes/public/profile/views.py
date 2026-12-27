@@ -1,6 +1,7 @@
 import json
 from flask import Blueprint, Response, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.orm import joinedload
 from app.core.security.decorators import ADMIN_ROLES
 from app.models import ProfileAuditLog
 from app.services.identity.profile_service import (
@@ -63,8 +64,9 @@ def _render_profile(
     edit_section="",
     status_code=200,
 ):
-    ctx = get_user_profile_data(current_user)
-    completion = _compute_profile_completion(ctx)
+    saved_ctx = get_user_profile_data(current_user)
+    completion = _compute_profile_completion(saved_ctx)
+    ctx = dict(saved_ctx)
     if form_overrides:
         for k, v in form_overrides.items():
             ctx[k] = v
@@ -75,7 +77,8 @@ def _render_profile(
     base_tpl = "base_admin.html" if use_admin_layout else "base_portal.html"
 
     my_history = (
-        ProfileAuditLog.query.filter_by(user_id=current_user.id)
+        ProfileAuditLog.query.options(joinedload(ProfileAuditLog.changed_by))
+        .filter_by(user_id=current_user.id)
         .order_by(ProfileAuditLog.created_at.desc())
         .limit(10)
         .all()
@@ -86,6 +89,7 @@ def _render_profile(
             "portals/profile.html",
             base_tpl=base_tpl,
             profile=ctx,
+            saved_profile=saved_ctx,
             completion=completion,
             my_history=my_history,
             edit_section=edit_section,

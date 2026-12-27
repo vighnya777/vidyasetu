@@ -67,6 +67,7 @@
 </style>
 
 {% set u = profile.user %}
+{% set sp = saved_profile or profile %}
 {% set st = profile.student %}
 {% set sf = profile.staff %}
 
@@ -109,10 +110,11 @@
       <div class="flex items-center gap-4 min-w-0">
         <div class="relative shrink-0">
           {% if u.photo_url %}
-            <img id="pfAvatarPreview" src="{{ u.photo_url }}" alt="{{ u.full_name }}" class="vs-pf-avatar vs-avatar-hero" style="width:104px;height:104px;border-radius:9999px;object-fit:cover;">
+            <img id="pfAvatarPreview" src="{{ u.photo_url }}" alt="" aria-hidden="true" class="vs-pf-avatar vs-avatar-hero" style="width:104px;height:104px;border-radius:9999px;object-fit:cover;" onerror="this.classList.add('hidden');var ini=document.getElementById('pfAvatarInitials');if(ini)ini.classList.remove('hidden');">
+            <div id="pfAvatarInitials" class="vs-pf-avatar vs-avatar-hero hidden" style="width:104px;height:104px;border-radius:9999px;">{{ u.initials }}</div>
           {% else %}
-            <div id="pfAvatarInitials" class="vs-pf-avatar vs-avatar-hero" style="width:104px;height:104px;border-radius:9999px;object-fit:cover;">{{ u.initials }}</div>
-            <img id="pfAvatarPreview" src="" alt="{{ u.full_name }}" class="vs-pf-avatar hidden">
+            <div id="pfAvatarInitials" class="vs-pf-avatar vs-avatar-hero" style="width:104px;height:104px;border-radius:9999px;">{{ u.initials }}</div>
+            <img id="pfAvatarPreview" src="" alt="" aria-hidden="true" class="vs-pf-avatar vs-avatar-hero hidden" style="width:104px;height:104px;border-radius:9999px;object-fit:cover;">
           {% endif %}
         </div>
         <div class="min-w-0">
@@ -148,7 +150,7 @@
             <span>Choose Photo</span>
             <input type="file" name="profile_photo" id="pfPhotoInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="hidden" required>
           </label>
-          <button type="submit" class="vs-btn-primary px-4 py-2 text-xs font-bold" data-save-btn>Upload Photo</button>
+          <button type="submit" class="vs-btn-primary px-4 py-2 text-xs font-bold" data-save-btn data-loading-text="Uploading...">Upload Photo</button>
         </form>
         <div class="flex items-center gap-3">
           <span id="pfPhotoFileName" class="text-[11px] text-gray-500">JPG, PNG or WebP (max 2 MB)</span>
@@ -222,17 +224,17 @@
 
     <!-- Read-only View -->
     <div id="pfView-personal" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 {{ 'hidden' if personal_open }}">
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Full Name</div><div class="vs-pf-kv-val">{{ profile.full_name or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Date of Birth</div><div class="vs-pf-kv-val">{{ profile.dob or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Gender</div><div class="vs-pf-kv-val">{{ profile.gender or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Blood Group</div><div class="vs-pf-kv-val">{{ profile.blood_group or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Full Name</div><div class="vs-pf-kv-val">{{ sp.full_name or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Date of Birth</div><div class="vs-pf-kv-val">{{ sp.dob or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Gender</div><div class="vs-pf-kv-val">{{ sp.gender or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Blood Group</div><div class="vs-pf-kv-val">{{ sp.blood_group or 'Not set' }}</div></div>
       {% if st or u.role_slug == 'student' %}
-        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Father Name</div><div class="vs-pf-kv-val">{{ profile.father_name or 'Not set' }}</div></div>
-        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Mother Name</div><div class="vs-pf-kv-val">{{ profile.mother_name or 'Not set' }}</div></div>
+        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Father Name</div><div class="vs-pf-kv-val">{{ sp.father_name or 'Not set' }}</div></div>
+        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Mother Name</div><div class="vs-pf-kv-val">{{ sp.mother_name or 'Not set' }}</div></div>
       {% endif %}
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Guardian Name</div><div class="vs-pf-kv-val">{{ profile.guardian_name or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Guardian Name</div><div class="vs-pf-kv-val">{{ sp.guardian_name or 'Not set' }}</div></div>
       {% if st or u.role_slug == 'student' %}
-        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Previous School</div><div class="vs-pf-kv-val">{{ profile.previous_school or 'Not set' }}</div></div>
+        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Previous School</div><div class="vs-pf-kv-val">{{ sp.previous_school or 'Not set' }}</div></div>
       {% endif %}
     </div>
 
@@ -242,17 +244,17 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Full Name *</label>
-          <input type="text" name="full_name" value="{{ profile.full_name }}" required maxlength="120" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="full_name" value="{{ profile.full_name }}" data-saved-value="{{ sp.full_name }}" required maxlength="120" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if personal_errors.get('full_name') %}<div class="vs-pf-err">{{ personal_errors.get('full_name') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Date of Birth</label>
-          <input type="date" name="dob" value="{{ profile.dob }}" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="date" name="dob" value="{{ profile.dob }}" data-saved-value="{{ sp.dob }}" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if personal_errors.get('dob') %}<div class="vs-pf-err">{{ personal_errors.get('dob') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Gender</label>
-          <select name="gender" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <select name="gender" data-saved-value="{{ sp.gender }}" class="w-full px-3 py-2.5 border rounded-xl bg-white">
             <option value="">Select gender</option>
             {% for g in genders if g %}
               <option value="{{ g }}" {{ 'selected' if profile.gender == g }}>{{ g }}</option>
@@ -262,7 +264,7 @@
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Blood Group</label>
-          <select name="blood_group" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <select name="blood_group" data-saved-value="{{ sp.blood_group }}" class="w-full px-3 py-2.5 border rounded-xl bg-white">
             <option value="">Not specified</option>
             {% for bg in blood_groups if bg %}
               <option value="{{ bg }}" {{ 'selected' if profile.blood_group == bg }}>{{ bg }}</option>
@@ -274,33 +276,33 @@
         {% if st or u.role_slug == 'student' %}
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Father Name</label>
-          <input type="text" name="father_name" value="{{ profile.father_name }}" maxlength="120" placeholder="Enter father's full name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="father_name" value="{{ profile.father_name }}" data-saved-value="{{ sp.father_name }}" maxlength="120" placeholder="Enter father's full name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if personal_errors.get('father_name') %}<div class="vs-pf-err">{{ personal_errors.get('father_name') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Mother Name</label>
-          <input type="text" name="mother_name" value="{{ profile.mother_name }}" maxlength="120" placeholder="Enter mother's full name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="mother_name" value="{{ profile.mother_name }}" data-saved-value="{{ sp.mother_name }}" maxlength="120" placeholder="Enter mother's full name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if personal_errors.get('mother_name') %}<div class="vs-pf-err">{{ personal_errors.get('mother_name') }}</div>{% endif %}
         </div>
         {% endif %}
 
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Guardian Name</label>
-          <input type="text" name="guardian_name" value="{{ profile.guardian_name }}" maxlength="120" placeholder="Optional guardian name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="guardian_name" value="{{ profile.guardian_name }}" data-saved-value="{{ sp.guardian_name }}" maxlength="120" placeholder="Optional guardian name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if personal_errors.get('guardian_name') %}<div class="vs-pf-err">{{ personal_errors.get('guardian_name') }}</div>{% endif %}
         </div>
 
         {% if st or u.role_slug == 'student' %}
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Previous School</label>
-          <input type="text" name="previous_school" value="{{ profile.previous_school }}" maxlength="200" placeholder="Previous school name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="previous_school" value="{{ profile.previous_school }}" data-saved-value="{{ sp.previous_school }}" maxlength="200" placeholder="Previous school name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if personal_errors.get('previous_school') %}<div class="vs-pf-err">{{ personal_errors.get('previous_school') }}</div>{% endif %}
         </div>
         {% endif %}
       </div>
       <div class="pt-1 flex justify-end gap-2">
         <button type="button" data-edit-cancel="personal" class="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Cancel</button>
-        <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn>Save Personal Details</button>
+        <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn data-loading-text="Saving...">Save Personal Details</button>
       </div>
     </form>
   </div>
@@ -317,13 +319,13 @@
 
     <!-- Read-only View -->
     <div id="pfView-contact" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 {{ 'hidden' if contact_open }}">
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">{{ 'Parent WhatsApp / Mobile' if (st or u.role_slug == 'student') else 'Mobile / WhatsApp' }}</div><div class="vs-pf-kv-val">{{ profile.phone or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Alternate Mobile</div><div class="vs-pf-kv-val">{{ profile.alternate_mobile or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">City</div><div class="vs-pf-kv-val">{{ profile.city or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">PIN Code</div><div class="vs-pf-kv-val">{{ profile.pincode or 'Not set' }}</div></div>
-      <div class="vs-pf-kv sm:col-span-2"><div class="vs-pf-kv-label">Residential Address</div><div class="vs-pf-kv-val">{{ profile.address or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Emergency Contact</div><div class="vs-pf-kv-val">{{ profile.emergency_contact_name or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Emergency Mobile</div><div class="vs-pf-kv-val">{{ profile.emergency_contact_number or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">{{ 'Parent WhatsApp / Mobile' if (st or u.role_slug == 'student') else 'Mobile / WhatsApp' }}</div><div class="vs-pf-kv-val">{{ sp.phone or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Alternate Mobile</div><div class="vs-pf-kv-val">{{ sp.alternate_mobile or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">City</div><div class="vs-pf-kv-val">{{ sp.city or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">PIN Code</div><div class="vs-pf-kv-val">{{ sp.pincode or 'Not set' }}</div></div>
+      <div class="vs-pf-kv sm:col-span-2"><div class="vs-pf-kv-label">Residential Address</div><div class="vs-pf-kv-val">{{ sp.address or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Emergency Contact</div><div class="vs-pf-kv-val">{{ sp.emergency_contact_name or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Emergency Mobile</div><div class="vs-pf-kv-val">{{ sp.emergency_contact_number or 'Not set' }}</div></div>
     </div>
 
     <!-- Edit Form (shown when user clicks Edit) -->
@@ -332,43 +334,43 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">{{ 'Parent WhatsApp / Mobile Number' if (st or u.role_slug == 'student') else 'Mobile / WhatsApp Number' }}</label>
-          <input type="tel" name="phone" value="{{ profile.phone }}" placeholder="10-digit mobile (e.g. 9876543210)" maxlength="15" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="tel" name="phone" value="{{ profile.phone }}" data-saved-value="{{ sp.phone }}" placeholder="10-digit mobile (e.g. 9876543210)" maxlength="15" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('phone') %}<div class="vs-pf-err">{{ contact_errors.get('phone') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Alternate Mobile Number</label>
-          <input type="tel" name="alternate_mobile" value="{{ profile.alternate_mobile }}" placeholder="Optional 10-digit mobile" maxlength="15" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="tel" name="alternate_mobile" value="{{ profile.alternate_mobile }}" data-saved-value="{{ sp.alternate_mobile }}" placeholder="Optional 10-digit mobile" maxlength="15" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('alternate_mobile') %}<div class="vs-pf-err">{{ contact_errors.get('alternate_mobile') }}</div>{% endif %}
         </div>
         <div class="sm:col-span-2">
           <label class="block font-semibold text-[#0D3B26] mb-1">Residential Address</label>
-          <textarea name="address" rows="2" maxlength="500" placeholder="House / Street / Area" class="w-full px-3 py-2.5 border rounded-xl bg-white">{{ profile.address }}</textarea>
+          <textarea name="address" rows="2" data-saved-value="{{ sp.address }}" maxlength="500" placeholder="House / Street / Area" class="w-full px-3 py-2.5 border rounded-xl bg-white">{{ profile.address }}</textarea>
           {% if contact_errors.get('address') %}<div class="vs-pf-err">{{ contact_errors.get('address') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">City</label>
-          <input type="text" name="city" value="{{ profile.city }}" maxlength="100" placeholder="e.g. Pune" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="city" value="{{ profile.city }}" data-saved-value="{{ sp.city }}" maxlength="100" placeholder="e.g. Pune" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('city') %}<div class="vs-pf-err">{{ contact_errors.get('city') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">PIN Code</label>
-          <input type="text" name="pincode" value="{{ profile.pincode }}" maxlength="6" placeholder="6-digit PIN code" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="pincode" value="{{ profile.pincode }}" data-saved-value="{{ sp.pincode }}" maxlength="6" placeholder="6-digit PIN code" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('pincode') %}<div class="vs-pf-err">{{ contact_errors.get('pincode') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Emergency Contact Name</label>
-          <input type="text" name="emergency_contact_name" value="{{ profile.emergency_contact_name }}" maxlength="120" placeholder="Relative or guardian name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="emergency_contact_name" value="{{ profile.emergency_contact_name }}" data-saved-value="{{ sp.emergency_contact_name }}" maxlength="120" placeholder="Relative or guardian name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('emergency_contact_name') %}<div class="vs-pf-err">{{ contact_errors.get('emergency_contact_name') }}</div>{% endif %}
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Emergency Contact Number</label>
-          <input type="tel" name="emergency_contact_number" value="{{ profile.emergency_contact_number }}" maxlength="15" placeholder="10-digit mobile" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="tel" name="emergency_contact_number" value="{{ profile.emergency_contact_number }}" data-saved-value="{{ sp.emergency_contact_number }}" maxlength="15" placeholder="10-digit mobile" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('emergency_contact_number') %}<div class="vs-pf-err">{{ contact_errors.get('emergency_contact_number') }}</div>{% endif %}
         </div>
       </div>
       <div class="pt-1 flex justify-end gap-2">
         <button type="button" data-edit-cancel="contact" class="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Cancel</button>
-        <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn>Save Contact Details</button>
+        <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn data-loading-text="Saving...">Save Contact Details</button>
       </div>
     </form>
   </div>
@@ -482,7 +484,7 @@
           {% if password_errors.get('confirm_password') %}<div class="vs-pf-err">{{ password_errors.get('confirm_password') }}</div>{% endif %}
         </div>
         <div class="pt-1 flex justify-end">
-          <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn>Update Password</button>
+          <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn data-loading-text="Updating...">Update Password</button>
         </div>
       </form>
     </div>
@@ -520,6 +522,19 @@
 
 <script>
 (function () {
+  // Restore a section form back to its exact server-saved values
+  function resetSectionForm(sec) {
+    const editEl = document.getElementById("pfEdit-" + sec);
+    if (!editEl) return;
+    if (typeof editEl.reset === "function") editEl.reset();
+    editEl.querySelectorAll("[data-saved-value]").forEach(function (field) {
+      field.value = field.getAttribute("data-saved-value") || "";
+    });
+    editEl.querySelectorAll(".vs-pf-err").forEach(function (errEl) {
+      errEl.remove();
+    });
+  }
+
   // Click-to-Edit toggles (View <-> Edit mode)
   function setEditMode(sec, open) {
     const viewEl = document.getElementById("pfView-" + sec);
@@ -531,12 +546,16 @@
   }
   document.querySelectorAll("[data-edit-toggle]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      setEditMode(btn.getAttribute("data-edit-toggle"), true);
+      const sec = btn.getAttribute("data-edit-toggle");
+      resetSectionForm(sec);
+      setEditMode(sec, true);
     });
   });
   document.querySelectorAll("[data-edit-cancel]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      setEditMode(btn.getAttribute("data-edit-cancel"), false);
+      const sec = btn.getAttribute("data-edit-cancel");
+      resetSectionForm(sec);
+      setEditMode(sec, false);
     });
   });
 
@@ -594,17 +613,7 @@
     });
   }
 
-  // Prevent double-submit with loading state
-  document.querySelectorAll("form[data-pf-form]").forEach(function (form) {
-    form.addEventListener("submit", function () {
-      const btn = form.querySelector("[data-save-btn]");
-      if (btn && !btn.disabled) {
-        btn.disabled = true;
-        btn.dataset.origText = btn.textContent;
-        btn.textContent = "Saving...";
-      }
-    });
-  });
+  // Submit loading state & double-click prevention handled by form_ux.html
 })();
 </script>
 {% endblock %}
