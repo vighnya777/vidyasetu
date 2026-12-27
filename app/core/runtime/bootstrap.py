@@ -242,11 +242,139 @@ def _sync_env_admins(school):
         db.session.commit()
 
 
+
+def _audit_and_fix_fourier_quiz_keys():
+    """Idempotent audit & auto-repair for known Fourier series MCQ answer-key errors (e.g. Unit Test 1 Q3).
+
+    - Odd function Fourier series contains ONLY b_n (a_0 = 0, a_n = 0).
+    - Even function Fourier series contains a_0 and a_n (b_n = 0).
+    Automatically re-grades affected submitted attempts and writes a QuizAdminAuditLog entry.
+    """
+    import json
+    import re
+    from app.models.smart.smart_suite import OnlineQuiz, QuizAdminAuditLog, QuizAttempt, QuizQuestion
+
+    def _norm_opt(text: str) -> str:
+        s = (text or "").lower()
+        s = s.replace("₀", "0").replace("ₙ", "n").replace("$", "").replace("\\", "")
+        s = re.sub(r"[_{}\s]+", "", s)
+        return s
+
+    try:
+        questions = QuizQuestion.query.filter(
+            QuizQuestion.question_text.ilike("%fourier%")
+        ).all()
+        if not questions:
+            return
+
+        fixed_quizzes = {}  # quiz_id -> list of change summaries
+        for q in questions:
+            qt = (q.question_text or "").lower()
+            is_odd = bool(re.search(r"\bodd\b", qt)) and not bool(re.search(r"\beven\b", qt))
+            is_even = bool(re.search(r"\beven\b", qt)) and not bool(re.search(r"\bodd\b", qt))
+            if not (is_odd or is_even):
+                continue
+
+            asks_zero = any(k in qt for k in ("vanish", "zero", "= 0", "=0", "absent", "not present", "missing"))
+            opts = {
+                "A": _norm_opt(q.option_a),
+                "B": _norm_opt(q.option_b),
+                "C": _norm_opt(q.option_c),
+                "D": _norm_opt(q.option_d),
+            }
+
+            only_bn_letters = [
+                k for k, v in opts.items()
+                if "bn" in v and "a0" not in v and "an" not in v
+            ]
+            a0_an_letters = [
+                k for k, v in opts.items()
+                if "a0" in v and "an" in v and "bn" not in v
+            ]
+
+            target_letter = None
+            if is_odd:
+                if asks_zero and len(a0_an_letters) == 1:
+                    target_letter = a0_an_letters[0]
+                elif not asks_zero and len(only_bn_letters) == 1:
+                    target_letter = only_bn_letters[0]
+            elif is_even:
+                if asks_zero and len(only_bn_letters) == 1:
+                    target_letter = only_bn_letters[0]
+                elif not asks_zero and len(a0_an_letters) == 1:
+                    target_letter = a0_an_letters[0]
+
+            if target_letter and (q.correct_option or "").strip().upper() != target_letter:
+                old_opt = (q.correct_option or "").strip().upper()
+                q.correct_option = target_letter
+                if is_odd and not asks_zero:
+                    q.explanation = "For an odd function f(-x) = -f(x), a_0 = 0 and a_n = 0, so its Fourier series contains only b_n (sine) terms."
+                elif is_even and not asks_zero:
+                    q.explanation = "For an even function f(-x) = f(x), b_n = 0, so its Fourier series contains only a_0 and a_n (cosine) terms."
+                fixed_quizzes.setdefault(q.quiz_id, []).append(
+                    f"Q#{q.id}: {old_opt}->{target_letter} ({q.option_text(target_letter)})"
+                )
+
+        if not fixed_quizzes:
+            return
+
+        for quiz_id, changes in fixed_quizzes.items():
+            quiz = db.session.get(OnlineQuiz, quiz_id)
+            if not quiz:
+                continue
+            neg = float(quiz.negative_marking or 0.0)
+            regraded_count = 0
+            attempts = QuizAttempt.query.filter(
+                QuizAttempt.quiz_id == quiz.id,
+                QuizAttempt.status.in_(("Submitted", "Auto-Submitted", "Superseded")),
+            ).all()
+            for att in attempts:
+                ans_map = att.answers_map
+                score = 0.0
+                max_score = 0.0
+                correct_c = 0
+                wrong_c = 0
+                unans_c = 0
+                for qq in quiz.questions:
+                    max_score += float(qq.marks or 1.0)
+                    chosen = (ans_map.get(str(qq.id)) or "").strip().upper()[:1]
+                    if chosen in ("A", "B", "C", "D"):
+                        if chosen == (qq.correct_option or "").strip().upper():
+                            score += float(qq.marks or 1.0)
+                            correct_c += 1
+                        else:
+                            score -= neg
+                            wrong_c += 1
+                    else:
+                        unans_c += 1
+                att.score = max(0.0, round(score, 2))
+                att.max_score = round(max_score, 2)
+                att.percentage = round((att.score / att.max_score) * 100.0, 1) if att.max_score else 0.0
+                att.correct_count = correct_c
+                att.wrong_count = wrong_c
+                att.unanswered_count = unans_c
+                regraded_count += 1
+
+            db.session.add(QuizAdminAuditLog(
+                school_id=quiz.school_id,
+                quiz_id=quiz.id,
+                admin_user_id=None,
+                action="answer_key_audit_fix",
+                reason=f"Auto-fixed Fourier answer key ({'; '.join(changes)}) and re-graded {regraded_count} attempt(s).",
+                details=json.dumps({"changes": changes, "regraded_attempts": regraded_count}),
+            ))
+
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 def ensure_database_ready(app):
     """Initialize schema and minimal institutional setup (zero demo students)."""
     with app.app_context():
         db.create_all()
         _apply_safe_migrations()
+        _audit_and_fix_fourier_quiz_keys()
 
         existing_school = School.query.first()
         if existing_school:
