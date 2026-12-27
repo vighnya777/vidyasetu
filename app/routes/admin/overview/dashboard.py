@@ -8,6 +8,7 @@ from app.models import (
     Enquiry,
     Invoice,
     MessageLog,
+    OnlineQuiz,
     Payment,
     Receipt,
     SchoolClass,
@@ -102,8 +103,21 @@ def index():
                 Student.school_id == sid,
                 (Student.first_name.ilike(f"%{q}%"))
                 | (Student.last_name.ilike(f"%{q}%"))
-                | (Student.roll_number.ilike(f"%{q}%")),
-            ).limit(5).all(),
+                | (Student.roll_number.ilike(f"%{q}%"))
+                | (Student.admission_no.ilike(f"%{q}%")),
+            ).limit(6).all(),
+            "quizzes": OnlineQuiz.query.filter(
+                OnlineQuiz.school_id == sid,
+                (OnlineQuiz.title.ilike(f"%{q}%"))
+                | (OnlineQuiz.description.ilike(f"%{q}%")),
+            ).order_by(OnlineQuiz.created_at.desc()).limit(6).all(),
+            "invoices": Invoice.query.join(Student, Invoice.student_id == Student.id).filter(
+                Invoice.school_id == sid,
+                (Invoice.invoice_no.ilike(f"%{q}%"))
+                | (Invoice.fee_label.ilike(f"%{q}%"))
+                | (Student.first_name.ilike(f"%{q}%"))
+                | (Student.last_name.ilike(f"%{q}%")),
+            ).order_by(Invoice.due_date.desc()).limit(6).all(),
             "admissions": Admission.query.filter(
                 Admission.school_id == sid,
                 (Admission.student_name.ilike(f"%{q}%"))

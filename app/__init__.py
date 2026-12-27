@@ -67,7 +67,7 @@ def create_app(config_class=Config):
         if not current_user.is_authenticated:
             return
         if getattr(current_user, "is_banned", False):
-            from datetime import datetime
+            from datetime import datetime, timedelta
             if current_user.banned_until and current_user.banned_until <= datetime.utcnow():
                 current_user.is_banned = False
                 current_user.banned_until = None
@@ -77,7 +77,7 @@ def create_app(config_class=Config):
                 return
             reason = current_user.ban_reason or "Policy violation"
             if current_user.banned_until:
-                until_str = current_user.banned_until.strftime("%d %b %Y, %H:%M UTC")
+                until_str = (current_user.banned_until + timedelta(hours=5, minutes=30)).strftime("%d %b %Y, %I:%M %p IST")
                 msg = f"Your account is temporarily suspended until {until_str}. Reason: {reason}"
             else:
                 msg = f"Your account has been permanently suspended. Reason: {reason}"
@@ -142,6 +142,52 @@ def create_app(config_class=Config):
         s = s.replace("a1/a2", "a₁/a₂").replace("b1/b2", "b₁/b₂").replace("c1/c2", "c₁/c₂")
         return s
 
+    def _to_ist_dt(val):
+        from datetime import datetime, timedelta
+        if val is None or val == "":
+            return None
+        if isinstance(val, str):
+            raw = val.strip()
+            if not raw:
+                return None
+            # Handle ISO strings like 2026-12-27T10:15:00Z or 2026-12-27 10:15:00
+            cleaned = raw.replace("Z", "").split("+")[0].strip()
+            for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"):
+                try:
+                    val = datetime.strptime(cleaned, fmt)
+                    break
+                except ValueError:
+                    continue
+            else:
+                return None
+        if hasattr(val, "hour"):
+            return val + timedelta(hours=5, minutes=30)
+        return val
+
+    @app.template_filter("ist_dt")
+    def ist_dt_filter(val, fmt="%d %b %Y, %I:%M %p IST"):
+        dt = _to_ist_dt(val)
+        if dt is None:
+            return "—" if not val else str(val)
+        try:
+            return dt.strftime(fmt)
+        except Exception:
+            return str(val)
+
+    @app.template_filter("ist_short")
+    def ist_short_filter(val):
+        dt = _to_ist_dt(val)
+        if dt is None:
+            return "—" if not val else str(val)
+        return dt.strftime("%d %b, %I:%M %p IST")
+
+    @app.template_filter("ist_time")
+    def ist_time_filter(val):
+        dt = _to_ist_dt(val)
+        if dt is None:
+            return "—" if not val else str(val)
+        return dt.strftime("%I:%M %p IST")
+
     @app.template_filter("redact_otp")
     def redact_otp_filter(text, template_code=""):
         import re
@@ -165,6 +211,15 @@ def create_app(config_class=Config):
             "mock_mode": not Config.whatsapp_live(),
             "whatsapp_live": Config.whatsapp_live(),
             "upi_gateway_live": Config.upi_gateway_live(),
+            "ist_greeting": (
+                "Good morning"
+                if 5 <= ((__import__("datetime").datetime.utcnow() + __import__("datetime").timedelta(hours=5, minutes=30)).hour) < 12
+                else (
+                    "Good afternoon"
+                    if 12 <= ((__import__("datetime").datetime.utcnow() + __import__("datetime").timedelta(hours=5, minutes=30)).hour) < 17
+                    else "Good evening"
+                )
+            ),
         }
 
     from app.routes.public.site.views import public_bp

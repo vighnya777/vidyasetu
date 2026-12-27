@@ -44,6 +44,33 @@ def index():
     total_due = sum(i.balance_due for i in invoices if i.status in ("Due", "Partial"))
     total_expenses = sum(e.amount for e in Expense.query.filter_by(school_id=sid).all())
 
+    if request.args.get("export") == "csv":
+        import csv as _csv
+        import io as _io
+        from flask import Response as _Resp
+        buf = _io.StringIO()
+        w = _csv.writer(buf)
+        w.writerow(["Invoice No", "Student", "Roll No", "Fee Label", "Total Amount", "Paid Amount", "Balance Due", "Due Date", "Status"])
+        for inv in invoices:
+            st = inv.student
+            paid_amt = max(0.0, float(inv.total_amount or 0) - float(inv.balance_due or 0))
+            w.writerow([
+                inv.invoice_no,
+                st.full_name if st else "",
+                st.roll_number if st else "",
+                inv.fee_label,
+                f"{inv.total_amount:.2f}",
+                f"{paid_amt:.2f}",
+                f"{inv.balance_due:.2f}",
+                inv.due_date.isoformat() if inv.due_date else "",
+                inv.status,
+            ])
+        return _Resp(
+            buf.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="vidyasetu-invoices.csv"'},
+        )
+
     return render_template(
         "admin/finance.html",
         fee_structures=fee_structures,

@@ -432,6 +432,34 @@ def index():
             continue
         filtered.append(u)
 
+    if request.args.get("export") == "csv":
+        import csv as _csv
+        import io as _io
+        from flask import Response as _Resp
+        buf = _io.StringIO()
+        w = _csv.writer(buf)
+        w.writerow([
+            "Full Name", "Email", "Username", "Phone", "Role",
+            "Enrollment", "Status", "Ban Info", "Email Verified", "Last Login (IST)",
+        ])
+        for u in filtered:
+            st_obj = student_map.get(u.id)
+            enroll = f"{st_obj.school_class.name if st_obj.school_class else ''}-{st_obj.section.name if st_obj.section else ''} (Roll {st_obj.roll_number})" if st_obj else ""
+            banned = u.is_currently_banned()
+            status_lbl = "Banned" if banned else ("Active" if u.is_active else "Inactive")
+            ban_lbl = f"{u.ban_type}: {u.ban_reason}" if banned else ""
+            ll_ist = (u.last_login_at + timedelta(hours=5, minutes=30)).strftime("%d %b %Y %I:%M %p IST") if u.last_login_at else "Never"
+            w.writerow([
+                u.full_name, u.email, u.username or "", u.phone or "",
+                u.role.name if u.role else "", enroll, status_lbl, ban_lbl,
+                "Yes" if u.email_verified else "No", ll_ist,
+            ])
+        return _Resp(
+            buf.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="vidyasetu-users.csv"'},
+        )
+
     recent_audit = (
         AuditLog.query.filter(
             AuditLog.entity == "User",

@@ -632,11 +632,94 @@ def quiz_attempts(quiz_id):
 
         return redirect(url_for("smart.quiz_attempts", quiz_id=quiz.id))
 
-    attempts = (
+    all_attempts = (
         QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id)
         .order_by(QuizAttempt.updated_at.desc(), QuizAttempt.id.desc())
         .all()
     )
+
+    # Compute the actual best submitted attempt per student so only the real best attempt gets the "Best" badge
+    best_attempt_ids = set()
+    by_student_submitted = {}
+    for att in all_attempts:
+        if att.status in ("Submitted", "Auto-Submitted"):
+            by_student_submitted.setdefault(att.student_id, []).append(att)
+    for _st_id, st_atts in by_student_submitted.items():
+        best_att = max(
+            st_atts,
+            key=lambda x: (
+                float(x.score or 0.0),
+                float(x.percentage or 0.0),
+                x.submitted_at or datetime.min,
+                x.id or 0,
+            ),
+        )
+        best_attempt_ids.add(best_att.id)
+
+    # Search & filter params
+    q_text = (request.args.get("q") or "").strip()
+    status_filter = (request.args.get("status") or "all").strip()
+    trust_filter = (request.args.get("trust") or "all").strip()
+    q_low = q_text.lower()
+
+    attempts = []
+    for att in all_attempts:
+        st = att.student
+        if q_low:
+            hay = f"{st.full_name if st else ''} {st.roll_number if st else ''} {st.admission_no if st else ''} {att.client_ip or ''}".lower()
+            if q_low not in hay:
+                continue
+        if status_filter != "all" and att.status != status_filter:
+            continue
+        trust_val = att.trust_score if att.trust_score is not None else 100
+        if trust_filter == "low" and trust_val >= 50:
+            continue
+        elif trust_filter == "medium" and not (50 <= trust_val < 85):
+            continue
+        elif trust_filter == "high" and trust_val < 85:
+            continue
+        attempts.append(att)
+
+    if request.args.get("export") == "csv":
+        import csv as _csv
+        import io as _io
+        buf = _io.StringIO()
+        w = _csv.writer(buf)
+        w.writerow([
+            "Student Name", "Roll No", "Class", "Attempt #", "Status",
+            "Is Best Attempt", "Score", "Max Score", "Percentage",
+            "Warnings", "Trust Score (%)", "Save Errors", "Refreshes",
+            "Started (IST)", "Submitted (IST)", "Client IP",
+        ])
+        for att in attempts:
+            st = att.student
+            s_ist = (att.started_at + timedelta(hours=5, minutes=30)).strftime("%d %b %Y %I:%M %p IST") if att.started_at else ""
+            sub_ist = (att.submitted_at + timedelta(hours=5, minutes=30)).strftime("%d %b %Y %I:%M %p IST") if att.submitted_at else ""
+            w.writerow([
+                st.full_name if st else "Unknown",
+                st.roll_number if st else "",
+                st.class_section if st else "",
+                att.attempt_number or 1,
+                att.status,
+                "Yes" if att.id in best_attempt_ids else "No",
+                att.score,
+                att.max_score,
+                att.percentage,
+                att.violation_count or 0,
+                att.trust_score if att.trust_score is not None else 100,
+                att.save_failures_count or 0,
+                att.refresh_events_count or 0,
+                s_ist,
+                sub_ist,
+                att.client_ip or "",
+            ])
+        from flask import Response as _Resp
+        return _Resp(
+            buf.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="quiz-{quiz.id}-attempts.csv"'},
+        )
+
     enrolled_students = (
         Student.query.filter_by(school_id=sid, class_id=quiz.class_id, status="Active")
         .order_by(Student.roll_number.asc())
@@ -657,6 +740,11 @@ def quiz_attempts(quiz_id):
         "admin/smart/quiz_attempts.html",
         quiz=quiz,
         attempts=attempts,
+        total_attempts_count=len(all_attempts),
+        best_attempt_ids=best_attempt_ids,
+        q_text=q_text,
+        status_filter=status_filter,
+        trust_filter=trust_filter,
         enrolled_students=enrolled_students,
         sections=sections,
         active_grants=active_grants,
