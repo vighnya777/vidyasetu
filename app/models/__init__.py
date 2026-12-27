@@ -91,3 +91,10 @@ from app.models.smart.smart_suite import (
     TransportTripAlert,
     ActivityFee,
 )
+from app.models.results import (
+    ResultAuditLog,
+    ResultSession,
+    ResultSubject,
+    StudentResultRecord,
+    StudentSubjectMark,
+)
