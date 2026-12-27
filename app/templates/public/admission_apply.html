@@ -180,7 +180,7 @@
         <!-- Consent -->
         <div class="sm:col-span-2 pt-1">
           <label class="flex items-start gap-2.5 text-xs text-gray-600 cursor-pointer">
-            <input id="f_consent" type="checkbox" name="consent" required {{ 'checked' if fd.get('consent', True) }} class="mt-0.5 w-4 h-4 accent-emerald-600">
+            <input id="f_consent" type="checkbox" name="consent" required {{ 'checked' if fd.get('consent', False) }} class="mt-0.5 w-4 h-4 accent-emerald-600">
             <span>I consent to {{ school.name }} processing this application and sending admission updates via WhatsApp/SMS/Email (DPDP compliant).</span>
           </label>
           <div id="err_consent" class="{{ 'vs-hint-err' if errs.get('consent') else 'hidden' }}">{{ errs.get('consent', '') }}</div>

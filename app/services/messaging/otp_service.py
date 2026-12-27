@@ -28,13 +28,35 @@ def _mask_contact(phone: str, email: str, whatsapp_sent: bool = False, email_sen
     return " & ".join(parts) or "Registered Contact"
 
 
-def request_email_otp(school_id: int, email: str, purpose: str = "email_verify", recipient_name: str = "User"):
+def request_email_otp(school_id: int, email: str, purpose: str = "email_verify", recipient_name: str = "User", force_new: bool = False):
     clean_email = (email or "").strip().lower()
     if not clean_email or "@" not in clean_email:
         return None, "Please enter a valid email address."
 
     key = f"email:{clean_email}"
-    since = datetime.utcnow() - timedelta(minutes=15)
+    now = datetime.utcnow()
+    active_existing = (
+        OtpCode.query.filter(
+            OtpCode.phone == key,
+            OtpCode.purpose == purpose,
+            OtpCode.used.is_(False),
+            OtpCode.expires_at > now,
+            OtpCode.attempts < 5,
+        )
+        .order_by(OtpCode.id.desc())
+        .first()
+    )
+    if active_existing and not force_new:
+        return active_existing, None
+    if active_existing and force_new:
+        elapsed = (now - (active_existing.created_at or now)).total_seconds()
+        if elapsed < 45:
+            wait_s = max(1, int(45 - elapsed))
+            return None, f"Please wait {wait_s} seconds before requesting a new OTP."
+        # Expire previous unused OTPs only when explicitly resending
+        OtpCode.query.filter_by(phone=key, purpose=purpose, used=False).update({"used": True})
+
+    since = now - timedelta(minutes=15)
     recent_count = OtpCode.query.filter(
         OtpCode.phone == key,
         OtpCode.purpose == purpose,
@@ -92,7 +114,7 @@ def verify_email_otp(email: str, purpose: str, code: str) -> tuple[bool, str]:
     return True, "Verified"
 
 
-def request_otp(school_id: int, phone: str, purpose: str, fallback_email: str = "", recipient_name: str = "User"):
+def request_otp(school_id: int, phone: str, purpose: str, fallback_email: str = "", recipient_name: str = "User", force_new: bool = False):
     """
     Real production OTP delivery:
     - If target is an email, or mobile number is missing/invalid, or WhatsApp gateway is unavailable
@@ -101,21 +123,42 @@ def request_otp(school_id: int, phone: str, purpose: str, fallback_email: str = 
     """
     raw = (phone or "").strip()
     if "@" in raw:
-        return request_email_otp(school_id, raw, purpose=purpose, recipient_name=recipient_name)
+        return request_email_otp(school_id, raw, purpose=purpose, recipient_name=recipient_name, force_new=force_new)
 
     normalized = normalize_indian_mobile(raw)
     clean_fallback = (fallback_email or "").strip().lower()
 
     if not normalized:
         if clean_fallback and "@" in clean_fallback:
-            return request_email_otp(school_id, clean_fallback, purpose=purpose, recipient_name=recipient_name)
+            return request_email_otp(school_id, clean_fallback, purpose=purpose, recipient_name=recipient_name, force_new=force_new)
         return None, "Mobile number not available. Please provide your registered email address to receive the OTP."
 
     # If WhatsApp gateway is not connected/live and user has an email, automatically deliver via Email
     if not Config.whatsapp_live() and clean_fallback and "@" in clean_fallback:
-        return request_email_otp(school_id, clean_fallback, purpose=purpose, recipient_name=recipient_name)
+        return request_email_otp(school_id, clean_fallback, purpose=purpose, recipient_name=recipient_name, force_new=force_new)
 
-    since = datetime.utcnow() - timedelta(minutes=15)
+    now = datetime.utcnow()
+    active_existing = (
+        OtpCode.query.filter(
+            OtpCode.phone == normalized,
+            OtpCode.purpose == purpose,
+            OtpCode.used.is_(False),
+            OtpCode.expires_at > now,
+            OtpCode.attempts < 5,
+        )
+        .order_by(OtpCode.id.desc())
+        .first()
+    )
+    if active_existing and not force_new:
+        return active_existing, None
+    if active_existing and force_new:
+        elapsed = (now - (active_existing.created_at or now)).total_seconds()
+        if elapsed < 45:
+            wait_s = max(1, int(45 - elapsed))
+            return None, f"Please wait {wait_s} seconds before requesting a new OTP."
+        OtpCode.query.filter_by(phone=normalized, purpose=purpose, used=False).update({"used": True})
+
+    since = now - timedelta(minutes=15)
     recent_count = OtpCode.query.filter(
         OtpCode.phone == normalized,
         OtpCode.purpose == purpose,
@@ -188,13 +231,34 @@ def verify_otp(phone: str, purpose: str, code: str, fallback_email: str = "") ->
     return True, "Verified"
 
 
-def request_privilege_otp(school_id: int, user):
+def request_privilege_otp(school_id: int, user, force_new: bool = False):
     """
     Real production 2FA OTP for Admin / Staff Dashboard elevation.
     Automatically delivers to Email via MailSetu whenever mobile number is unavailable or WhatsApp is offline.
     """
     key = f"user:{user.id}"
-    since = datetime.utcnow() - timedelta(minutes=15)
+    now = datetime.utcnow()
+    active_existing = (
+        OtpCode.query.filter(
+            OtpCode.phone == key,
+            OtpCode.purpose == "privilege_elevation",
+            OtpCode.used.is_(False),
+            OtpCode.expires_at > now,
+            OtpCode.attempts < 5,
+        )
+        .order_by(OtpCode.id.desc())
+        .first()
+    )
+    if active_existing and not force_new:
+        return active_existing, _mask_contact(user.phone, user.email, email_sent=bool(user.email)), None
+    if active_existing and force_new:
+        elapsed = (now - (active_existing.created_at or now)).total_seconds()
+        if elapsed < 45:
+            wait_s = max(1, int(45 - elapsed))
+            return None, _mask_contact(user.phone, user.email), f"Please wait {wait_s} seconds before requesting a new OTP."
+        OtpCode.query.filter_by(phone=key, purpose="privilege_elevation", used=False).update({"used": True})
+
+    since = now - timedelta(minutes=15)
     recent_count = OtpCode.query.filter(
         OtpCode.phone == key,
         OtpCode.purpose == "privilege_elevation",

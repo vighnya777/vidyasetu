@@ -25,7 +25,7 @@ _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{3,30}$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def _is_rate_limited(key, limit=10, window_minutes=15):
+def _is_rate_limited(key, limit=5, window_minutes=15):
     cutoff = datetime.utcnow() - timedelta(minutes=window_minutes)
     attempts = [t for t in _FAILED_LOGINS[key] if t > cutoff]
     _FAILED_LOGINS[key] = attempts
@@ -121,7 +121,7 @@ def login():
                 flash("Please enter both your Username/Email/Roll Number and password.", "danger")
                 return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 400
             rk = f"unified:{request.remote_addr}:{identifier.lower()}"
-            if _is_rate_limited(rk):
+            if _is_rate_limited(rk, limit=5, window_minutes=15):
                 flash("Too many failed attempts. Please wait 15 minutes before trying again.", "danger")
                 return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             user = _resolve_user_by_identifier(identifier)
@@ -208,8 +208,14 @@ def login():
         elif action == "verify_otp":
             mode = "otp"
             sid = g.school.id if getattr(g, "school", None) else 1
+            vrk = f"otpverify:{request.remote_addr}:{phone.lower()}"
+            if _is_rate_limited(vrk, limit=6, window_minutes=15):
+                flash("Too many OTP verification attempts. Please wait 15 minutes.", "danger")
+                return render_template("auth/login.html", mode="otp", step="verify", phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_otp(phone, "parent_login", code)
+            if not ok:
+                _record_failure(vrk)
             if not ok:
                 flash(msg, "danger")
                 step = "verify"
@@ -268,8 +274,8 @@ def register():
         elif User.query.filter(func.lower(User.email) == email).first():
             errors["email"] = "This email is already registered."
 
-        if len(password) < 6:
-            errors["password"] = "Password must be at least 6 characters."
+        if len(password) < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+            errors["password"] = "Password must be at least 8 characters and include both letters and numbers."
 
         if confirm_password != password:
             errors["confirm_password"] = "Passwords do not match."
@@ -338,7 +344,7 @@ def verify_email():
                 flash("Your email is already verified. Please sign in.", "success")
                 return redirect(url_for("auth.login"))
             else:
-                otp, err = request_email_otp(sid, user.email, purpose="email_verify", recipient_name=user.full_name)
+                otp, err = request_email_otp(sid, user.email, purpose="email_verify", recipient_name=user.full_name, force_new=True)
                 if err:
                     flash(err, "danger")
                 else:
@@ -365,6 +371,10 @@ def verify_email():
 
 @auth_bp.route("/check-availability", methods=["POST"])
 def check_availability():
+    rk = f"chkavail:{request.remote_addr}"
+    if _is_rate_limited(rk, limit=20, window_minutes=15):
+        return jsonify({"error": "Too many requests. Please wait a moment."}), 429
+    _record_failure(rk)
     data = request.get_json(silent=True) or request.form
     username = (data.get("username") or "").strip()
     email = (data.get("email") or "").strip().lower()
@@ -416,7 +426,7 @@ def elevate():
     if request.method == "POST":
         action = request.form.get("action", "verify_otp")
         if action == "resend_otp":
-            otp, masked_contact, err = request_privilege_otp(sid, current_user)
+            otp, masked_contact, err = request_privilege_otp(sid, current_user, force_new=True)
             if err:
                 flash(err, "danger")
             else:
@@ -531,14 +541,23 @@ def forgot_password():
             user = _resolve_user_by_identifier(identifier)
             if not user:
                 _record_failure(rk)
-                field_error = "No active account found matching that email, username, roll number, or mobile."
-                return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 404
+                session["pw_reset_uid"] = -1
+                session["pw_reset_target"] = identifier.lower()
+                session["pw_reset_masked"] = "your registered contact"
+                session["pw_reset_verified"] = False
+                flash("If an active account matches the details provided, a 6-digit password reset OTP has been sent.", "info")
+                return redirect(url_for("auth.forgot_password"))
 
             norm_phone = normalize_indian_mobile(user.phone)
             send_target = norm_phone if norm_phone else (user.email or "").strip().lower()
             if not send_target:
-                field_error = "This account has no registered email or mobile number. Please contact your school admin."
-                return render_template("auth/forgot_password.html", step=step, identifier=identifier, masked_contact="", field_error=field_error), 400
+                _record_failure(rk)
+                session["pw_reset_uid"] = -1
+                session["pw_reset_target"] = identifier.lower()
+                session["pw_reset_masked"] = "your registered contact"
+                session["pw_reset_verified"] = False
+                flash("If an active account matches the details provided, a 6-digit password reset OTP has been sent.", "info")
+                return redirect(url_for("auth.forgot_password"))
 
             otp, err = request_otp(
                 user.school_id or sid,
@@ -565,7 +584,7 @@ def forgot_password():
             session["pw_reset_verified"] = False
             session.pop("pw_reset_verified_at", None)
             _clear_failures(rk)
-            flash(f"A 6-digit password reset OTP has been sent to {masked}.", "info")
+            flash("If an active account matches the details provided, a 6-digit password reset OTP has been sent.", "info")
             return redirect(url_for("auth.forgot_password"))
 
         elif action == "resend_otp":
@@ -581,6 +600,7 @@ def forgot_password():
                 "password_reset",
                 fallback_email=user.email or "",
                 recipient_name=user.full_name or user.email or "User",
+                force_new=True,
             )
             if err:
                 field_error = err
@@ -589,6 +609,14 @@ def forgot_password():
             return redirect(url_for("auth.forgot_password"))
 
         elif action == "verify_otp":
+            vrk = f"fpverify:{request.remote_addr}:{target}"
+            if _is_rate_limited(vrk, limit=6, window_minutes=15):
+                field_error = "Too many OTP verification attempts. Please wait 15 minutes."
+                return render_template("auth/forgot_password.html", step="verify", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 429
+            if uid == -1:
+                _record_failure(vrk)
+                field_error = "Incorrect or expired OTP. Please try again."
+                return render_template("auth/forgot_password.html", step="verify", identifier=identifier, masked_contact=masked_contact, field_error=field_error), 400
             user = db.session.get(User, uid) if uid else None
             if not user or not user.is_active or not target:
                 _clear_pw_reset_session()
