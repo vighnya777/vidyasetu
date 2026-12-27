@@ -1,6 +1,6 @@
 from flask import Flask, Response, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
-from flask_login import current_user
+from flask_login import current_user, logout_user
 from app.core.config.settings import Config
 from app.core.security.decorators import ADMIN_ROLES
 from app.core.runtime.extensions import csrf, db, login_manager, scheduler
@@ -43,6 +43,32 @@ def create_app(config_class=Config):
         if not school:
             school = School.query.filter_by(is_active=True).order_by(School.id.asc()).first()
         g.school = school
+
+    @app.before_request
+    def enforce_user_ban():
+        if request.endpoint == "static" or (request.path or "").startswith(("/static/", "/favicon.ico", "/auth/logout")):
+            return
+        if not current_user.is_authenticated:
+            return
+        if getattr(current_user, "is_banned", False):
+            from datetime import datetime
+            if current_user.banned_until and current_user.banned_until <= datetime.utcnow():
+                current_user.is_banned = False
+                current_user.banned_until = None
+                current_user.ban_reason = ""
+                current_user.banned_at = None
+                db.session.commit()
+                return
+            reason = current_user.ban_reason or "Policy violation"
+            if current_user.banned_until:
+                until_str = current_user.banned_until.strftime("%d %b %Y, %H:%M UTC")
+                msg = f"Your account is temporarily suspended until {until_str}. Reason: {reason}"
+            else:
+                msg = f"Your account has been permanently suspended. Reason: {reason}"
+            logout_user()
+            session.clear()
+            flash(msg, "danger")
+            return redirect(url_for("auth.login"))
 
     @app.before_request
     def enforce_privilege_and_rbac():
@@ -138,6 +164,7 @@ def create_app(config_class=Config):
     from app.routes.erp.campus.operations import operations_bp
     from app.routes.erp.governance.settings import settings_bp
     from app.routes.erp.governance.superadmin import superadmin_bp
+    from app.routes.erp.governance.users import users_bp
     from app.routes.erp.smart.smart_suite import smart_bp
 
     for bp in (
@@ -155,6 +182,7 @@ def create_app(config_class=Config):
         operations_bp,
         settings_bp,
         superadmin_bp,
+        users_bp,
         smart_bp,
     ):
         app.register_blueprint(bp)
