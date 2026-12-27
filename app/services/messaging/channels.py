@@ -49,7 +49,45 @@ def _safe_log_body(body: str, template_code: str = "") -> str:
     return s
 
 
-def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_name="", dedupe_key=""):
+def _dispatch_whatsapp_bg(app_obj, log_id, normalized, body):
+    with app_obj.app_context():
+        status = "Failed"
+        provider_id = "WA-GW"
+        error_message = ""
+        try:
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {Config.WHATSAPP_GATEWAY_API_KEY}",
+                "X-VidyaSetu-Internal": "1",
+            }
+            resp = requests.post(
+                f"{Config.WHATSAPP_GATEWAY_URL}/api/send",
+                json={"to": normalized, "text": body},
+                headers=headers,
+                timeout=8,
+            )
+            data = resp.json() if resp.content else {}
+            if resp.status_code in (200, 201) and data.get("success"):
+                status = "Sent"
+                provider_id = data.get("messageId", "WA-GW")
+            else:
+                status = "Failed"
+                error_message = str(data.get("error", resp.text))[:400]
+        except Exception as exc:
+            status = "Failed"
+            error_message = str(exc)[:400]
+        try:
+            row = db.session.get(MessageLog, log_id)
+            if row:
+                row.status = status
+                row.provider_id = provider_id
+                row.error_message = error_message
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+
+def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_name="", dedupe_key="", async_send=True):
     normalized = normalize_indian_mobile(to_phone) or str(to_phone or "").strip()
     if dedupe_key:
         existing = MessageLog.query.filter_by(
@@ -78,6 +116,31 @@ def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_n
     status = "Mock Preview"
     provider_id = "MOCK-WA"
     error_message = ""
+
+    if async_send and Config.whatsapp_live():
+        from flask import current_app, has_app_context
+        if has_app_context() and not current_app.config.get("TESTING"):
+            log = MessageLog(
+                school_id=school_id,
+                channel="WhatsApp",
+                recipient_name=recipient_name,
+                to_address=normalized,
+                template_code=template_code,
+                body=_safe_log_body(body, template_code),
+                status="Queued",
+                provider_id="ASYNC-WA",
+                dedupe_key=dedupe_key,
+                error_message="",
+            )
+            db.session.add(log)
+            db.session.commit()
+            app_obj = current_app._get_current_object()
+            threading.Thread(
+                target=_dispatch_whatsapp_bg,
+                args=(app_obj, log.id, normalized, body),
+                daemon=True,
+            ).start()
+            return log, True
 
     if Config.whatsapp_live():
         try:

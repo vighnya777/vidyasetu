@@ -147,9 +147,9 @@ def _get_linked_records(user: User):
     return student, parent, staff
 
 
-def get_user_profile_data(user: User) -> dict:
+def get_user_profile_data(user: User, linked=None) -> dict:
     """Single source of truth view of a user's profile across User + Student/Parent/Staff."""
-    student, parent, staff = _get_linked_records(user)
+    student, parent, staff = linked if linked is not None else _get_linked_records(user)
     dob_val = user.dob or (student.dob if student else None) or (staff.dob if staff else None)
     gender_val = (user.gender or (student.gender if student else "") or "").strip()
     blood_val = (user.blood_group or (student.blood_group if student else "") or "").strip()
@@ -399,7 +399,7 @@ def save_profile_fields(
         safe_updates = dict(updates)
 
     student, parent, staff = _get_linked_records(target_user)
-    before = get_user_profile_data(target_user)
+    before = get_user_profile_data(target_user, linked=(student, parent, staff))
     logs: list[ProfileAuditLog] = []
 
     try:
@@ -639,14 +639,15 @@ def save_profile_fields(
             target_user.profile_updated_by_id = actor_user.id
             for entry in logs:
                 db.session.add(entry)
-            db.session.commit()
             log_audit(
                 "PROFILE_UPDATED",
                 "User",
                 target_user.id,
                 f"Updated {len(logs)} profile field(s): {', '.join(e.field_name for e in logs[:6])}",
                 school_id=target_user.school_id,
+                commit=False,
             )
+            db.session.commit()
         else:
             db.session.commit()
         return True, "", len(logs)

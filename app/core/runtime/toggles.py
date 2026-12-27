@@ -1,3 +1,4 @@
+import time
 from app.core.runtime.extensions import db
 from app.models import School, Setting
 
@@ -46,6 +47,9 @@ TOGGLE_GROUPS = [
     ),
 ]
 
+_TOGGLE_CACHE = {}
+_TOGGLE_TTL = 30.0
+
 SCHOOL_MODEL_FLAGS = {"enable_library", "enable_transport", "enable_hostel", "enable_payroll"}
 
 
@@ -54,9 +58,13 @@ def all_toggle_keys():
 
 
 def get_feature_toggles(school_id):
-    toggles = {k: True for k in all_toggle_keys()}
     if not school_id:
-        return toggles
+        return {k: True for k in all_toggle_keys()}
+    now = time.monotonic()
+    cached = _TOGGLE_CACHE.get(school_id)
+    if cached and (now - cached[0]) < _TOGGLE_TTL:
+        return dict(cached[1])
+    toggles = {k: True for k in all_toggle_keys()}
     school = db.session.get(School, school_id)
     if school:
         for flag in SCHOOL_MODEL_FLAGS:
@@ -65,7 +73,8 @@ def get_feature_toggles(school_id):
     for row in rows:
         if row.key in toggles:
             toggles[row.key] = str(row.value).lower() in ("1", "true", "on", "yes")
-    return toggles
+    _TOGGLE_CACHE[school_id] = (now, toggles)
+    return dict(toggles)
 
 
 def save_feature_toggles(school_id, form_data):
@@ -80,3 +89,4 @@ def save_feature_toggles(school_id, form_data):
         else:
             row.value = "1" if enabled else "0"
     db.session.commit()
+    _TOGGLE_CACHE.pop(school_id, None)
