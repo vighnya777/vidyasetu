@@ -12,6 +12,16 @@
 {% endblock %}
 {% block content %}
 <div class="space-y-6">
+  {% if widget_errors %}
+    <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+      <div class="font-bold">Some dashboard widgets could not load (logged for review):</div>
+      <ul class="list-disc pl-5">
+        {% for wname, wmsg in widget_errors.items() %}
+          <li><strong>{{ wname }}</strong>: {{ wmsg }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
   <form method="GET" class="flex flex-wrap sm:flex-nowrap gap-2 max-w-2xl">
     <input name="q" value="{{ q }}" placeholder="Search students, MCQ quizzes, invoices, admissions, or receipts..." class="flex-1 min-w-0 px-4 py-2.5 text-sm bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
     <button type="submit" class="vs-btn-primary px-5 py-2.5 text-sm shrink-0">Search</button>

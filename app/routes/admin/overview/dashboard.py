@@ -1,5 +1,5 @@
-from datetime import date, datetime, timedelta
-from flask import flash, redirect, url_for, Blueprint, render_template, request
+from datetime import date, datetime
+from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
 from sqlalchemy import func
 from app.core.runtime.extensions import db
 from app.models import (
@@ -15,9 +15,23 @@ from app.models import (
     Staff,
     Student,
 )
-from app.core.security.decorators import roles_required, admin_access_required, current_school_id
+from app.core.security.decorators import admin_access_required, current_school_id, roles_required
 
 dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/admin")
+
+
+def _safe_widget(name, fn, default, errors_dict):
+    """Run a dashboard widget query in isolation; log full traceback and record a clean warning instead of 500."""
+    try:
+        return fn()
+    except Exception as exc:
+        current_app.logger.exception("Admin dashboard widget '%s' failed: %s", name, exc)
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        errors_dict[name] = "Temporarily unavailable — logged for admin review."
+        return default
 
 
 @dashboard_bp.route("")
@@ -26,113 +40,182 @@ dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/admin")
 def index():
     sid = current_school_id()
     today = date.today()
+    widget_errors = {}
 
-    total_students = Student.query.filter_by(school_id=sid, status="Active").count()
-    total_staff = Staff.query.filter_by(school_id=sid, status="Active").count()
-    new_admissions = Admission.query.filter_by(school_id=sid).count()
-    pending_enquiries = Enquiry.query.filter(
-        Enquiry.school_id == sid, Enquiry.status.in_(["New", "Contacted", "Visit"])
-    ).count()
+    total_students = _safe_widget(
+        "Student Count",
+        lambda: Student.query.filter_by(school_id=sid, status="Active").count(),
+        0,
+        widget_errors,
+    )
+    total_staff = _safe_widget(
+        "Faculty Count",
+        lambda: Staff.query.filter_by(school_id=sid, status="Active").count(),
+        0,
+        widget_errors,
+    )
+    new_admissions = _safe_widget(
+        "Admissions Count",
+        lambda: Admission.query.filter_by(school_id=sid).count(),
+        0,
+        widget_errors,
+    )
+    pending_enquiries = _safe_widget(
+        "Pending Enquiries",
+        lambda: Enquiry.query.filter(
+            Enquiry.school_id == sid, Enquiry.status.in_(["New", "Contacted", "Visit"])
+        ).count(),
+        0,
+        widget_errors,
+    )
 
     # Attendance today
-    today_att = AttendanceStudent.query.filter_by(school_id=sid, attendance_date=today).all()
+    today_att = _safe_widget(
+        "Today Attendance",
+        lambda: AttendanceStudent.query.filter_by(school_id=sid, attendance_date=today).all(),
+        [],
+        widget_errors,
+    )
     present_today = sum(1 for a in today_att if a.status in ("Present", "Late"))
     att_total = len(today_att) or total_students or 1
     attendance_pct = round((present_today / att_total) * 100, 1) if today_att else 0.0
 
     # Fees collected & due
-    fees_collected = (
-        db.session.query(func.coalesce(func.sum(Payment.amount), 0.0))
-        .filter_by(school_id=sid, status="Success")
-        .scalar()
-        or 0.0
+    fees_collected = _safe_widget(
+        "Fees Collected",
+        lambda: float(
+            db.session.query(func.coalesce(func.sum(Payment.amount), 0.0))
+            .filter_by(school_id=sid, status="Success")
+            .scalar()
+            or 0.0
+        ),
+        0.0,
+        widget_errors,
     )
-    due_invoices = Invoice.query.filter(
-        Invoice.school_id == sid, Invoice.status.in_(["Due", "Partial"])
-    ).all()
-    fees_due = sum(inv.balance_due for inv in due_invoices)
-    pending_invoices_count = len([i for i in due_invoices if i.balance_due > 0])
+    due_invoices = _safe_widget(
+        "Pending Invoices",
+        lambda: Invoice.query.filter(
+            Invoice.school_id == sid, Invoice.status.in_(["Due", "Partial"])
+        ).all(),
+        [],
+        widget_errors,
+    )
+    fees_due = sum(float(inv.balance_due or 0.0) for inv in due_invoices)
+    pending_invoices_count = len([i for i in due_invoices if (i.balance_due or 0) > 0])
 
     # Birthdays today
-    birthdays_today = [
-        s for s in Student.query.filter_by(school_id=sid, status="Active").all()
-        if s.dob and s.dob.month == today.month and s.dob.day == today.day
-    ]
+    birthdays_today = _safe_widget(
+        "Birthdays Today",
+        lambda: [
+            s for s in Student.query.filter_by(school_id=sid, status="Active").all()
+            if s.dob and s.dob.month == today.month and s.dob.day == today.day
+        ],
+        [],
+        widget_errors,
+    )
 
     # Recent admissions
-    recent_admissions = (
-        Admission.query.filter_by(school_id=sid)
-        .order_by(Admission.created_at.desc())
-        .limit(6)
-        .all()
+    recent_admissions = _safe_widget(
+        "Recent Admissions",
+        lambda: Admission.query.filter_by(school_id=sid).order_by(Admission.created_at.desc()).limit(6).all(),
+        [],
+        widget_errors,
     )
 
     # Automation today strip
     start_of_day = datetime(today.year, today.month, today.day)
-    fee_reminders_today = MessageLog.query.filter(
-        MessageLog.school_id == sid,
-        MessageLog.template_code == "fee_reminder",
-        MessageLog.created_at >= start_of_day,
-    ).count()
-    absence_alerts_today = MessageLog.query.filter(
-        MessageLog.school_id == sid,
-        MessageLog.template_code == "absence_alert",
-        MessageLog.created_at >= start_of_day,
-    ).count()
-    notices_today = MessageLog.query.filter(
-        MessageLog.school_id == sid,
-        MessageLog.template_code == "notice_broadcast",
-        MessageLog.created_at >= start_of_day,
-    ).count()
+    fee_reminders_today = _safe_widget(
+        "Fee Reminders Strip",
+        lambda: MessageLog.query.filter(
+            MessageLog.school_id == sid,
+            MessageLog.template_code == "fee_reminder",
+            MessageLog.created_at >= start_of_day,
+        ).count(),
+        0,
+        widget_errors,
+    )
+    absence_alerts_today = _safe_widget(
+        "Absence Alerts Strip",
+        lambda: MessageLog.query.filter(
+            MessageLog.school_id == sid,
+            MessageLog.template_code == "absence_alert",
+            MessageLog.created_at >= start_of_day,
+        ).count(),
+        0,
+        widget_errors,
+    )
+    notices_today = _safe_widget(
+        "Notices Strip",
+        lambda: MessageLog.query.filter(
+            MessageLog.school_id == sid,
+            MessageLog.template_code == "notice_broadcast",
+            MessageLog.created_at >= start_of_day,
+        ).count(),
+        0,
+        widget_errors,
+    )
 
-    # Class-wise attendance summary for chart
-    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).limit(6).all()
-    class_chart = []
-    for c in classes:
-        c_att = [a for a in today_att if a.class_id == c.id]
-        c_pres = sum(1 for a in c_att if a.status in ("Present", "Late"))
-        pct = round((c_pres / len(c_att)) * 100, 1) if c_att else 0
-        class_chart.append({"name": c.name, "pct": pct, "present": c_pres, "total": len(c_att)})
+    # Class-wise attendance summary for chart (active classes only)
+    def _load_class_chart():
+        classes = (
+            SchoolClass.query.filter_by(school_id=sid, is_archived=False)
+            .order_by(SchoolClass.numeric_order)
+            .limit(6)
+            .all()
+        )
+        out = []
+        for c in classes:
+            c_att = [a for a in today_att if a.class_id == c.id]
+            c_pres = sum(1 for a in c_att if a.status in ("Present", "Late"))
+            pct = round((c_pres / len(c_att)) * 100, 1) if c_att else 0
+            out.append({"name": c.name, "pct": pct, "present": c_pres, "total": len(c_att)})
+        return out
+
+    class_chart = _safe_widget("Class Attendance Chart", _load_class_chart, [], widget_errors)
 
     # Global search
     q = request.args.get("q", "").strip()
     search_results = None
     if q:
-        search_results = {
-            "students": Student.query.filter(
-                Student.school_id == sid,
-                (Student.first_name.ilike(f"%{q}%"))
-                | (Student.last_name.ilike(f"%{q}%"))
-                | (Student.roll_number.ilike(f"%{q}%"))
-                | (Student.admission_no.ilike(f"%{q}%")),
-            ).limit(6).all(),
-            "quizzes": OnlineQuiz.query.filter(
-                OnlineQuiz.school_id == sid,
-                (OnlineQuiz.title.ilike(f"%{q}%"))
-                | (OnlineQuiz.description.ilike(f"%{q}%")),
-            ).order_by(OnlineQuiz.created_at.desc()).limit(6).all(),
-            "invoices": Invoice.query.join(Student, Invoice.student_id == Student.id).filter(
-                Invoice.school_id == sid,
-                (Invoice.invoice_no.ilike(f"%{q}%"))
-                | (Invoice.fee_label.ilike(f"%{q}%"))
-                | (Student.first_name.ilike(f"%{q}%"))
-                | (Student.last_name.ilike(f"%{q}%")),
-            ).order_by(Invoice.due_date.desc()).limit(6).all(),
-            "admissions": Admission.query.filter(
-                Admission.school_id == sid,
-                (Admission.student_name.ilike(f"%{q}%"))
-                | (Admission.application_no.ilike(f"%{q}%")),
-            ).limit(5).all(),
-            "receipts": Receipt.query.filter(
-                Receipt.school_id == sid, Receipt.receipt_no.ilike(f"%{q}%")
-            ).limit(5).all(),
-        }
+        def _run_search():
+            return {
+                "students": Student.query.filter(
+                    Student.school_id == sid,
+                    (Student.first_name.ilike(f"%{q}%"))
+                    | (Student.last_name.ilike(f"%{q}%"))
+                    | (Student.roll_number.ilike(f"%{q}%"))
+                    | (Student.admission_no.ilike(f"%{q}%")),
+                ).limit(6).all(),
+                "quizzes": OnlineQuiz.query.filter(
+                    OnlineQuiz.school_id == sid,
+                    (OnlineQuiz.title.ilike(f"%{q}%"))
+                    | (OnlineQuiz.description.ilike(f"%{q}%")),
+                ).order_by(OnlineQuiz.created_at.desc()).limit(6).all(),
+                "invoices": Invoice.query.join(Student, Invoice.student_id == Student.id).filter(
+                    Invoice.school_id == sid,
+                    (Invoice.invoice_no.ilike(f"%{q}%"))
+                    | (Invoice.fee_label.ilike(f"%{q}%"))
+                    | (Student.first_name.ilike(f"%{q}%"))
+                    | (Student.last_name.ilike(f"%{q}%")),
+                ).order_by(Invoice.due_date.desc()).limit(6).all(),
+                "admissions": Admission.query.filter(
+                    Admission.school_id == sid,
+                    (Admission.student_name.ilike(f"%{q}%"))
+                    | (Admission.application_no.ilike(f"%{q}%")),
+                ).limit(5).all(),
+                "receipts": Receipt.query.filter(
+                    Receipt.school_id == sid, Receipt.receipt_no.ilike(f"%{q}%")
+                ).limit(5).all(),
+            }
+        search_results = _safe_widget("Global Search", _run_search, None, widget_errors)
 
     from app.services.system.analytics_service import get_admin_analytics
-    analytics = get_admin_analytics(sid)
+    analytics = _safe_widget("Analytics Charts", lambda: get_admin_analytics(sid), None, widget_errors)
+
     return render_template(
         "admin/dashboard.html",
         analytics=analytics,
+        widget_errors=widget_errors,
         total_students=total_students,
         total_staff=total_staff,
         new_admissions=new_admissions,
@@ -158,7 +241,7 @@ def index():
 @roles_required("school_admin")
 def manage_demo_data():
     from flask_login import current_user
-    from app.services.system.analytics_service import seed_demo_campus_data, clear_demo_campus_data
+    from app.services.system.analytics_service import clear_demo_campus_data, seed_demo_campus_data
     sid = current_school_id()
     action = request.form.get("demo_action", "seed")
     if action == "clear":

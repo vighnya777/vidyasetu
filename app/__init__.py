@@ -129,13 +129,13 @@ def create_app(config_class=Config):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        if (request.path or "").startswith("/student/quiz/"):
+        if (request.path or "").startswith(("/student/quiz/", "/admin/smart/qr-attendance")):
             response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=(self)")
         else:
             response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; frame-ancestors 'self';",
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; frame-ancestors 'self';",
         )
         if request.path.startswith("/static/"):
             response.headers["Cache-Control"] = "public, max-age=86400"
@@ -229,8 +229,15 @@ def create_app(config_class=Config):
     def _get_unread_notifs():
         if not getattr(current_user, "is_authenticated", False):
             return 0
-        from app.services.messaging.notification_service import get_unread_count
-        return get_unread_count(current_user.id)
+        try:
+            from app.services.messaging.notification_service import get_unread_count
+            return get_unread_count(current_user.id)
+        except Exception:
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            return 0
 
     @app.context_processor
     def inject_globals():
@@ -322,8 +329,13 @@ def create_app(config_class=Config):
         return Response(svg, mimetype="image/svg+xml")
 
     def _render_error_page(code: int, err):
+        import secrets as _sec
+        error_id = f"VS-{_sec.token_hex(4).upper()}" if code >= 500 else None
         if code >= 500:
-            app.logger.exception("Unhandled %s error on %s: %s", code, request.path, err)
+            app.logger.exception(
+                "[%s] Unhandled %s error on %s (user=%s): %s",
+                error_id, code, request.path, getattr(current_user, "id", None), err
+            )
             try:
                 db.session.rollback()
             except Exception:
@@ -354,7 +366,7 @@ def create_app(config_class=Config):
                 "code": code,
             }), code
         try:
-            return render_template(f"errors/{code}.html", error=err), code
+            return render_template(f"errors/{code}.html", error=err, error_id=error_id), code
         except Exception:
             return f"<h1>HTTP {code}</h1><p><a href='/'>Back to VidyaSetu</a></p>", code
 

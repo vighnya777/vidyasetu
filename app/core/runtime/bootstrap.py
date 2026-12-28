@@ -244,63 +244,95 @@ def _sync_env_admins(school):
 
 
 
-def _apply_v47_migrations():
-    """Safe idempotent v47 migrations for attendance enhancements & class management."""
+def _safe_add_columns(col_specs, label="migration"):
+    """Idempotent, multi-worker-safe per-column ALTER TABLE for both PostgreSQL and SQLite."""
+    import logging
     from sqlalchemy import inspect as _sa_inspect, text as _sa_text
-    insp = _sa_inspect(db.engine)
-    existing_tables = set(insp.get_table_names())
-
-    def _add_col(table, col, col_def):
-        if table not in existing_tables:
-            return
-        cols = {c["name"] for c in insp.get_columns(table)}
-        if col not in cols:
-            db.session.execute(_sa_text(f"ALTER TABLE {table} ADD COLUMN {col} {col_def}"))
-
+    log = logging.getLogger("vidyasetu.migrations")
+    is_pg = (db.engine.dialect.name == "postgresql")
     try:
-        _add_col("classes", "academic_year", "VARCHAR(40) DEFAULT '2026-27'")
-        _add_col("classes", "is_archived", "BOOLEAN DEFAULT FALSE NOT NULL")
-        _add_col("sections", "capacity", "INTEGER DEFAULT 60")
-        _add_col("sections", "academic_year", "VARCHAR(40) DEFAULT '2026-27'")
-        _add_col("sections", "is_archived", "BOOLEAN DEFAULT FALSE NOT NULL")
-        _add_col("attendance_students", "period_no", "INTEGER DEFAULT 0")
-        _add_col("attendance_students", "edit_reason", "VARCHAR(255) DEFAULT ''")
-        _add_col("attendance_students", "source", "VARCHAR(30) DEFAULT 'Manual'")
-        _add_col("attendance_staff", "remarks", "VARCHAR(255) DEFAULT ''")
-        _add_col("attendance_staff", "edit_reason", "VARCHAR(255) DEFAULT ''")
-        _add_col("attendance_staff", "location_note", "VARCHAR(120) DEFAULT ''")
-        _add_col("attendance_staff", "marked_by", "INTEGER")
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
+        insp = _sa_inspect(db.engine)
+        existing_tables = set(insp.get_table_names())
+    except Exception as exc:
+        log.warning("[%s] table inspect failed: %s", label, exc)
+        return
+
+    for tbl, col, col_def in col_specs:
+        if tbl not in existing_tables:
+            continue
+        try:
+            if is_pg:
+                db.session.execute(_sa_text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS {col} {col_def}"))
+                db.session.commit()
+            else:
+                cols = {c["name"] for c in insp.get_columns(tbl)}
+                if col not in cols:
+                    db.session.execute(_sa_text(f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}"))
+                    db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            log.warning("[%s] column %s.%s skipped/error: %s", label, tbl, col, exc)
 
 
 def _apply_v46_migrations():
+    _safe_add_columns([
+        ("attendance_students", "subject_id", "INTEGER"),
+        ("homework", "attachment_path", "VARCHAR(255) DEFAULT ''"),
+        ("homework", "max_marks", "FLOAT DEFAULT 100.0"),
+        ("homework_submissions", "marks_obtained", "FLOAT"),
+        ("homework_submissions", "attachment_path", "VARCHAR(255) DEFAULT ''"),
+        ("homework_submissions", "submitted_at", "TIMESTAMP"),
+        ("homework_submissions", "graded_at", "TIMESTAMP"),
+        ("homework_submissions", "graded_by", "INTEGER"),
+        ("homework_submissions", "is_late", "BOOLEAN DEFAULT FALSE"),
+        ("study_materials", "file_path", "VARCHAR(255) DEFAULT ''"),
+        ("study_materials", "downloads_count", "INTEGER DEFAULT 0"),
+        ("certificates", "verify_token", "VARCHAR(64) DEFAULT ''"),
+    ], label="v46")
+
+
+def _apply_v47_migrations():
+    """Safe idempotent v47 migrations for attendance enhancements & class management."""
+    from sqlalchemy import text as _sa_text
+    _safe_add_columns([
+        ("classes", "academic_year", "VARCHAR(40) DEFAULT '2026-27'"),
+        ("classes", "is_archived", "BOOLEAN DEFAULT FALSE NOT NULL"),
+        ("sections", "capacity", "INTEGER DEFAULT 60"),
+        ("sections", "academic_year", "VARCHAR(40) DEFAULT '2026-27'"),
+        ("sections", "is_archived", "BOOLEAN DEFAULT FALSE NOT NULL"),
+        ("attendance_students", "period_no", "INTEGER DEFAULT 0"),
+        ("attendance_students", "edit_reason", "VARCHAR(255) DEFAULT ''"),
+        ("attendance_students", "source", "VARCHAR(30) DEFAULT 'Manual'"),
+        ("attendance_staff", "remarks", "VARCHAR(255) DEFAULT ''"),
+        ("attendance_staff", "edit_reason", "VARCHAR(255) DEFAULT ''"),
+        ("attendance_staff", "location_note", "VARCHAR(120) DEFAULT ''"),
+        ("attendance_staff", "marked_by", "INTEGER"),
+    ], label="v47")
+    for sql in (
+        "UPDATE classes SET is_archived = FALSE WHERE is_archived IS NULL",
+        "UPDATE sections SET is_archived = FALSE WHERE is_archived IS NULL",
+    ):
+        try:
+            db.session.execute(_sa_text(sql))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+    # Seed any missing default toggle keys in Setting table for active schools
     try:
-        insp = inspect(db.engine)
-        existing_tables = set(insp.get_table_names())
-        v46_cols = [
-            ("attendance_students", "subject_id", "INTEGER"),
-            ("homework", "attachment_path", "VARCHAR(255) DEFAULT ''"),
-            ("homework", "max_marks", "FLOAT DEFAULT 100.0"),
-            ("homework_submissions", "marks_obtained", "FLOAT"),
-            ("homework_submissions", "attachment_path", "VARCHAR(255) DEFAULT ''"),
-            ("homework_submissions", "submitted_at", "TIMESTAMP"),
-            ("homework_submissions", "graded_at", "TIMESTAMP"),
-            ("homework_submissions", "graded_by", "INTEGER"),
-            ("homework_submissions", "is_late", "BOOLEAN DEFAULT FALSE"),
-            ("study_materials", "file_path", "VARCHAR(255) DEFAULT ''"),
-            ("study_materials", "downloads_count", "INTEGER DEFAULT 0"),
-            ("certificates", "verify_token", "VARCHAR(64) DEFAULT ''"),
-        ]
-        for tbl, col, ctype in v46_cols:
-            try:
-                existing = {c["name"] for c in insp.get_columns(tbl)} if tbl in existing_tables else set()
-                if tbl in existing_tables and col not in existing:
-                    db.session.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col} {ctype}"))
-                    db.session.commit()
-            except Exception:
-                db.session.rollback()
+        from app.core.runtime.toggles import all_toggle_keys
+        from app.models import Setting
+        default_false = {"qr_attendance_location_check", "teacher_checkin_location_check"}
+        keys = all_toggle_keys()
+        for sch in School.query.all():
+            existing_keys = {r.key for r in Setting.query.filter_by(school_id=sch.id).all()}
+            added = False
+            for k in keys:
+                if k not in existing_keys:
+                    db.session.add(Setting(school_id=sch.id, key=k, value="0" if k in default_false else "1"))
+                    added = True
+            if added:
+                db.session.commit()
     except Exception:
         db.session.rollback()
 
