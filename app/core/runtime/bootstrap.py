@@ -261,21 +261,24 @@ def _audit_and_fix_fourier_quiz_keys():
         return s
 
     try:
-        questions = QuizQuestion.query.filter(
-            QuizQuestion.question_text.ilike("%fourier%")
-        ).all()
+        questions = QuizQuestion.query.all()
         if not questions:
             return
 
         fixed_quizzes = {}  # quiz_id -> list of change summaries
         for q in questions:
             qt = (q.question_text or "").lower()
+            all_opts_norm = " ".join(_norm_opt(x) for x in (q.option_a, q.option_b, q.option_c, q.option_d))
+            if "fourier" not in qt and not ("bn" in all_opts_norm and ("a0" in all_opts_norm or "an" in all_opts_norm)):
+                continue
             is_odd = bool(re.search(r"\bodd\b", qt)) and not bool(re.search(r"\beven\b", qt))
             is_even = bool(re.search(r"\beven\b", qt)) and not bool(re.search(r"\bodd\b", qt))
             if not (is_odd or is_even):
                 continue
 
-            asks_zero = any(k in qt for k in ("vanish", "zero", "= 0", "=0", "absent", "not present", "missing"))
+            # Strip "non-zero" / "nonzero" / "non zero" before checking whether question asks which terms vanish
+            qt_clean = re.sub(r"non[-\s]?zero", "", qt)
+            asks_zero = bool(re.search(r"\b(vanish|vanishes|zero|absent|missing)\b|=\s*0|not\s+present", qt_clean))
             opts = {
                 "A": _norm_opt(q.option_a),
                 "B": _norm_opt(q.option_b),
@@ -369,12 +372,66 @@ def _audit_and_fix_fourier_quiz_keys():
         db.session.rollback()
 
 
+
+def _deactivate_legacy_parent_accounts():
+    """Idempotent startup migration: deactivate legacy parent-role user accounts without touching student data."""
+    try:
+        from app.models.identity.core import AuditLog
+        parent_role = Role.query.filter_by(slug="parent").first()
+        if not parent_role:
+            return 0
+        legacy_parents = User.query.filter_by(role_id=parent_role.id, is_active=True).all()
+        if not legacy_parents:
+            return 0
+        count = 0
+        for u in legacy_parents:
+            u.is_active = False
+            count += 1
+        school = School.query.first()
+        if school:
+            db.session.add(AuditLog(
+                school_id=school.id,
+                user_id=None,
+                action="MIGRATE_REMOVE_PARENT_SYSTEM",
+                entity="User",
+                entity_id=None,
+                details=f"Deactivated {count} legacy parent account(s) during student-only college ERP migration; student data preserved.",
+                ip_address="127.0.0.1",
+            ))
+        db.session.commit()
+        return count
+    except Exception:
+        db.session.rollback()
+        return 0
+
+
+def _ensure_perf_indexes():
+    """Create non-destructive performance indexes for login, profile, dashboard, and result marks queries."""
+    stmts = [
+        "CREATE INDEX IF NOT EXISTS ix_users_username_lower ON users (lower(username))",
+        "CREATE INDEX IF NOT EXISTS ix_users_email_lower ON users (lower(email))",
+        "CREATE INDEX IF NOT EXISTS ix_students_school_class ON students (school_id, class_section)",
+        "CREATE INDEX IF NOT EXISTS ix_students_user_id ON students (user_id)",
+        "CREATE INDEX IF NOT EXISTS ix_student_result_records_session ON student_result_records (session_id, student_id)",
+        "CREATE INDEX IF NOT EXISTS ix_student_subject_marks_record ON student_subject_marks (record_id, subject_id)",
+        "CREATE INDEX IF NOT EXISTS ix_quiz_attempts_quiz_status ON quiz_attempts (quiz_id, status)",
+    ]
+    for sql in stmts:
+        try:
+            db.session.execute(text(sql))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
+
 def ensure_database_ready(app):
     """Initialize schema and minimal institutional setup (zero demo students)."""
     with app.app_context():
         db.create_all()
         _apply_safe_migrations()
         _audit_and_fix_fourier_quiz_keys()
+        _deactivate_legacy_parent_accounts()
+        _ensure_perf_indexes()
 
         existing_school = School.query.first()
         if existing_school:

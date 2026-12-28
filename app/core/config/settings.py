@@ -36,6 +36,7 @@ class Config:
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = 3600
     WTF_CSRF_SSL_STRICT = False
+    SEND_FILE_MAX_AGE_DEFAULT = 2592000  # 30-day cache for versioned static assets
 
     # Private Loopback WhatsApp Gateway
     WHATSAPP_GATEWAY_URL = (
