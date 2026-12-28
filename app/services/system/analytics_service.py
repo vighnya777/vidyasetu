@@ -85,9 +85,14 @@ def get_admin_analytics(school_id):
             ResultSession.status.in_(("Published", "Locked")),
         ).all()
     }
+    active_st_ids = {
+        r[0]
+        for r in db.session.query(Student.id).filter_by(school_id=school_id, status="Active").all()
+    }
     if pub_sessions:
         recs = StudentResultRecord.query.filter(
-            StudentResultRecord.session_id.in_(list(pub_sessions.keys()))
+            StudentResultRecord.session_id.in_(list(pub_sessions.keys())),
+            StudentResultRecord.student_id.in_(active_st_ids or {-1}),
         ).all()
         cls_map = {c.id: c.name for c in SchoolClass.query.filter_by(school_id=school_id).all()}
         for rec in recs:
@@ -97,8 +102,11 @@ def get_admin_analytics(school_id):
             if sess:
                 class_scores[cls_map.get(sess.class_id, f"Class {sess.class_id}")].append(pct)
 
-    # Also include legacy published ReportCards if any
-    rcs = ReportCard.query.filter_by(school_id=school_id).all()
+    # Also include legacy published ReportCards for active students if any
+    rcs = ReportCard.query.filter(
+        ReportCard.school_id == school_id,
+        ReportCard.student_id.in_(active_st_ids or {-1}),
+    ).all()
     for rc in rcs:
         if rc.exam and rc.exam.is_published:
             pct = float(rc.percentage or 0.0)
@@ -106,10 +114,11 @@ def get_admin_analytics(school_id):
             cname = rc.student.school_class.name if (rc.student and rc.student.school_class) else "General"
             class_scores[cname].append(pct)
 
-    # Also include published Online MCQ Quiz results (effective best attempt per student per quiz)
+    # Also include published non-archived Online MCQ Quiz results for active students
     pub_quizzes = {
         q.id: q
         for q in OnlineQuiz.query.filter_by(school_id=school_id, results_published=True).all()
+        if not getattr(q, "is_archived", False) and (getattr(q, "visibility", "all_class") or "all_class") != "hidden"
     }
     if pub_quizzes:
         cls_map_q = {c.id: c.name for c in SchoolClass.query.filter_by(school_id=school_id).all()}
@@ -117,7 +126,9 @@ def get_admin_analytics(school_id):
             QuizAttempt.query.filter(
                 QuizAttempt.school_id == school_id,
                 QuizAttempt.quiz_id.in_(list(pub_quizzes.keys())),
+                QuizAttempt.student_id.in_(active_st_ids or {-1}),
                 QuizAttempt.status.in_(("Submitted", "Auto-Submitted")),
+                QuizAttempt.superseded_by_id.is_(None),
             )
             .order_by(QuizAttempt.id.desc())
             .all()

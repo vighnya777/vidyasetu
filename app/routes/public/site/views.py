@@ -60,7 +60,7 @@ def _allowed_file(filename):
 def home():
     school = g.school
     classes = SchoolClass.query.filter_by(school_id=school.id).order_by(SchoolClass.numeric_order).all()
-    notices = Notice.query.filter_by(school_id=school.id, is_public=True).order_by(Notice.created_at.desc()).limit(4).all()
+    notices = Notice.query.filter(Notice.school_id == school.id, Notice.is_public == True, (Notice.status == "Published") | (Notice.status.is_(None)), Notice.audience != "Test (Admin/QA Only)").order_by(Notice.created_at.desc()).limit(4).all()
     events = Event.query.filter_by(school_id=school.id, is_public=True).order_by(Event.event_date.asc()).limit(4).all()
     toppers = (
         ReportCard.query.filter_by(school_id=school.id)
@@ -821,7 +821,7 @@ def download_result_pdf(rc_id):
 @public_bp.route("/notices")
 def notices():
     school = g.school
-    items = Notice.query.filter_by(school_id=school.id, is_public=True).order_by(Notice.created_at.desc()).all()
+    items = Notice.query.filter(Notice.school_id == school.id, Notice.is_public == True, (Notice.status == "Published") | (Notice.status.is_(None)), Notice.audience != "Test (Admin/QA Only)").order_by(Notice.created_at.desc()).all()
     events = Event.query.filter_by(school_id=school.id, is_public=True).order_by(Event.event_date.asc()).all()
     return render_template("public/notices.html", notices=items, events=events)
 

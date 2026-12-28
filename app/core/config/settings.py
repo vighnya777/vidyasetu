@@ -19,7 +19,7 @@ class Config:
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = (
-        {"pool_pre_ping": True, "pool_recycle": 280, "pool_size": 5, "max_overflow": 10}
+        {"pool_pre_ping": True, "pool_recycle": 240, "pool_size": 5, "max_overflow": 10, "pool_timeout": 20, "connect_args": {"connect_timeout": 10}}
         if SQLALCHEMY_DATABASE_URI.startswith("postgresql://")
         else {}
     )

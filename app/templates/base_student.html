@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Student Portal{% endblock %} — {{ school.name if school else 'VidyaSetu' }}</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=45) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', rev=20261228) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -190,7 +190,7 @@
           </button>
           <button type="button" data-st-tab="library" class="vs-st-nav-item">
             <span class="flex items-center gap-3">{{ ui_icon('library', 17) }}<span>Library Books</span></span>
-            {% if books %}<span class="text-[10px] text-emerald-200/80">{{ books|length }}</span>{% endif %}
+            {% set active_lib_cnt = (lib_summary.active_issues|length) if (lib_summary is defined and lib_summary and lib_summary.active_issues is defined) else 0 %}{% if active_lib_cnt > 0 %}<span class="text-[10px] text-emerald-200/80">{{ active_lib_cnt }}</span>{% endif %}
           </button>
           <button type="button" data-st-tab="notices" class="vs-st-nav-item">
             <span class="flex items-center gap-3">{{ ui_icon('communication', 17) }}<span>Campus Notices</span></span>

@@ -48,7 +48,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
         <a href="{{ url_for('students.export_students', fmt='xlsx') }}" class="px-4 py-3 rounded-xl border border-emerald-200 bg-emerald-50 text-[#0D3B26] font-semibold text-center hover:bg-emerald-100">Export Student Register (.xlsx)</a>
         <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="px-4 py-3 rounded-xl border border-emerald-200 bg-emerald-50 text-[#0D3B26] font-semibold text-center hover:bg-emerald-100">Export Fee Ledger (.xlsx)</a>
-        <a href="{{ url_for('settings.download_backup') }}" class="px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-800 font-semibold text-center hover:bg-gray-50">Download SQLite Backup (.db)</a>
+        <a href="{{ url_for('settings.download_backup') }}" class="px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-800 font-semibold text-center hover:bg-gray-50">Export Database Backup (.sql / .json / .db)</a>
         <a href="{{ url_for('communication.index') }}" class="px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-800 font-semibold text-center hover:bg-gray-50">View WhatsApp Audit Logs</a>
       </div>
     </div>

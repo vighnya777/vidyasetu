@@ -1,65 +1,179 @@
 {% extends 'base_admin.html' %}
-{% block title %}Notices & WhatsApp{% endblock %}
-{% block page_title %}Communication, Notices & Message Logs{% endblock %}
+{% block title %}Communication{% endblock %}
+{% block page_title %}Notices, Drafts &amp; WhatsApp Messaging Hub{% endblock %}
 {% block content %}
 <div class="space-y-6">
-{% if not whatsapp_live %}
-  <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <strong>WhatsApp Gateway Offline:</strong> Outgoing WhatsApp messages are logged as <em>Queued (Gateway Offline)</em> and are <strong>NOT delivered to phones</strong> until the gateway is connected in Campus Settings. Email (MailSetu) &amp; In-App Bell notifications remain active.
-    </div>
-    <a href="{{ url_for('settings.index') }}" class="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700">Configure Gateway</a>
-  </div>
-{% endif %}
-
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <div class="vs-card p-6 text-xs space-y-4">
-      <h2 class="font-bold text-sm text-[#0D3B26]">Broadcast Notice (WhatsApp + Website)</h2>
-      <form method="POST" action="{{ url_for('communication.send_notice') }}" class="space-y-2.5">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+    <div class="vs-card p-6 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-bold text-sm text-[#0D3B26]" id="noticeFormTitle">Create Notice (Draft or Broadcast)</h2>
+        <button type="button" id="noticeResetBtn" onclick="resetNoticeForm()" class="hidden px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Cancel Edit</button>
+      </div>
+      <p class="text-[11px] text-gray-500">Default audience is <strong>Test (Admin/QA Only)</strong> so you can safely draft and test before broadcasting to students.</p>
+      <form method="POST" action="{{ url_for('communication.send_notice') }}" class="space-y-3" id="noticeForm">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input name="title" required placeholder="Notice Title" class="w-full px-3 py-2 border rounded-xl">
-        <textarea name="content" rows="3" required placeholder="Notice details..." class="w-full px-3 py-2 border rounded-xl"></textarea>
-        <div class="grid grid-cols-2 gap-2">
-          <select name="category" class="px-3 py-2 border rounded-xl bg-white"><option>General</option><option>Holiday</option><option>Exam</option><option>Emergency</option><option>Event</option></select>
-          <select name="audience" class="px-3 py-2 border rounded-xl bg-white"><option>All Students</option><option>Class</option><option>Staff</option></select>
+        <input type="hidden" name="action" id="noticeAction" value="create">
+        <input type="hidden" name="notice_id" id="noticeEditId" value="">
+        <input name="title" id="noticeTitle" required placeholder="Notice Headline" class="w-full px-3 py-2 border rounded-xl">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Category</label>
+            <select name="category" id="noticeCategory" class="w-full px-3 py-2 border rounded-xl bg-white">
+              <option>General</option><option>Holiday</option><option>Exam</option><option>Emergency</option><option>Event</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Target Audience</label>
+            <select name="audience" id="noticeAudience" onchange="toggleTargetClass(this.value)" class="w-full px-3 py-2 border rounded-xl bg-white font-semibold">
+              {% for val, label in audience_options %}
+                <option value="{{ val }}" {% if loop.first %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
         </div>
-        <select name="target_class_id" class="w-full px-3 py-2 border rounded-xl bg-white">
-          <option value="">Target Class (if Class selected)</option>
-          {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
-        </select>
-        <label class="flex items-center gap-2"><input type="checkbox" name="is_public" checked> Show on Public Website Notice Board</label>
-        <button class="w-full vs-btn-primary py-2.5">Publish & Broadcast</button>
-      </form>
-      <form method="POST" action="{{ url_for('communication.trigger_birthdays') }}" class="pt-2 border-t">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="w-full py-2 rounded-xl bg-amber-50 text-amber-900 border border-amber-200 font-semibold">🎂 Send Today's Birthday Wishes</button>
+        <div id="targetClassWrap" class="hidden">
+          <label class="block text-[11px] font-semibold text-gray-600 mb-1">Select Class / Program</label>
+          <select name="target_class_id" id="noticeTargetClass" class="w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">-- Choose Class --</option>
+            {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <textarea name="content" id="noticeContent" rows="4" required placeholder="Notice message body..." class="w-full px-3 py-2 border rounded-xl"></textarea>
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="submit" name="save_mode" value="draft" class="w-full py-2.5 rounded-xl border border-emerald-600 text-emerald-800 bg-emerald-50/70 font-bold hover:bg-emerald-100">Save as Draft</button>
+          <button type="submit" name="save_mode" value="publish" class="w-full vs-btn-primary py-2.5 font-bold">Publish &amp; Send</button>
+        </div>
       </form>
     </div>
 
-    <div class="lg:col-span-2 vs-card p-6 overflow-x-auto">
-      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">WhatsApp / SMS / Email Message Logs ({{ logs|length }})</h2>
-      <table class="w-full text-xs text-left">
-        <thead><tr class="text-gray-500 border-b"><th class="pb-2 pr-3 whitespace-nowrap">Time</th><th class="pb-2 pr-3">To</th><th class="pb-2 pr-3 whitespace-nowrap">Template</th><th class="pb-2 pr-3">Preview</th><th class="pb-2">Status</th></tr></thead>
-        <tbody class="divide-y">
-          {% for lg in logs %}
-            {% set safe_preview = lg.body | redact_otp(lg.template_code) %}
-            <tr>
-              <td class="py-2.5 pr-3 whitespace-nowrap text-gray-500">{{ lg.created_at.strftime('%d %b %H:%M') }}</td>
-              <td class="py-2.5 pr-3 font-mono whitespace-nowrap">{{ lg.to_address }}</td>
-              <td class="py-2.5 pr-3 whitespace-nowrap text-gray-600">{{ lg.template_code }}</td>
-              <td class="py-2.5 pr-3 max-w-xs truncate" title="{{ safe_preview }}">{{ safe_preview }}</td>
-              <td class="py-2.5 whitespace-nowrap">
-                <span class="px-2 py-0.5 rounded-full font-semibold {% if lg.status == 'Sent' %}bg-emerald-100 text-emerald-800{% elif lg.status == 'Failed' %}bg-red-100 text-red-800{% else %}bg-amber-100 text-amber-800{% endif %}">
-                  {{ lg.status }}
-                </span>
-              </td>
-            </tr>
-          {% else %}
-            <tr><td colspan="5" class="py-6 text-center text-gray-400">No messages logged yet.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div class="vs-card p-6 space-y-3">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Send Direct WhatsApp</h2>
+      <p class="text-[11px] text-gray-500">Messages sent while the WhatsApp gateway is offline are queued and can be flushed in Settings once reconnected.</p>
+      <form method="POST" action="{{ url_for('communication.send_direct_whatsapp') }}" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input name="recipient_name" placeholder="Recipient Name" class="px-3 py-2 border rounded-xl">
+          <input name="phone" required placeholder="+919876543210" class="px-3 py-2 border rounded-xl">
+        </div>
+        <textarea name="body" rows="4" required placeholder="Type WhatsApp message..." class="w-full px-3 py-2 border rounded-xl"></textarea>
+        <button class="w-full vs-btn-primary py-2.5 font-bold">Send WhatsApp Message</button>
+      </form>
     </div>
+  </div>
+
+  <!-- Notices Management List (Drafts + Published) -->
+  <div class="vs-card p-6 overflow-x-auto text-xs">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div>
+        <h2 class="font-bold text-sm text-[#0D3B26]">Campus Notices ({{ notices|length }})</h2>
+        <p class="text-[11px] text-gray-500">Drafts stay hidden from students and the public board until published. Edit, test, publish, or delete anytime.</p>
+      </div>
+    </div>
+    <table class="w-full text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2 pr-3">Headline</th>
+          <th class="pb-2 pr-3">Status</th>
+          <th class="pb-2 pr-3">Audience</th>
+          <th class="pb-2 pr-3">Recipients</th>
+          <th class="pb-2 pr-3">Updated</th>
+          <th class="pb-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for n in notices %}
+          {% set st_val = n.status or 'Published' %}
+          <tr>
+            <td class="py-2.5 pr-3">
+              <div class="font-bold text-[#0D3B26]">{{ n.title }}</div>
+              <div class="text-[11px] text-gray-500 truncate max-w-md">{{ n.content }}</div>
+            </td>
+            <td class="py-2.5 pr-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full font-semibold {% if st_val == 'Draft' %}bg-amber-100 text-amber-800{% else %}bg-emerald-100 text-emerald-800{% endif %}">{{ st_val }}</span>
+            </td>
+            <td class="py-2.5 pr-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 font-semibold">{{ n.audience }}</span>
+              {% if n.target_class_id and class_map.get(n.target_class_id) %}
+                <span class="text-[10px] text-gray-500">({{ class_map.get(n.target_class_id) }})</span>
+              {% endif %}
+            </td>
+            <td class="py-2.5 pr-3 font-mono">{{ n.recipients_count or 0 }}</td>
+            <td class="py-2.5 pr-3 text-gray-500 whitespace-nowrap">{{ n.created_at.strftime('%d %b %H:%M') if n.created_at else '-' }}</td>
+            <td class="py-2.5 text-right whitespace-nowrap space-x-1">
+              <button type="button"
+                onclick='loadNoticeForEdit({{ n.id }}, {{ n.title|tojson }}, {{ n.content|tojson }}, {{ (n.category or "General")|tojson }}, {{ (n.audience or "Test (Admin/QA Only)")|tojson }}, {{ (n.target_class_id or "")|tojson }})'
+                class="px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Edit</button>
+              {% if st_val == 'Draft' %}
+              <form method="POST" action="{{ url_for('communication.send_notice') }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="publish_existing">
+                <input type="hidden" name="notice_id" value="{{ n.id }}">
+                <button class="px-2.5 py-1 rounded-lg bg-[#059669] text-white font-semibold hover:bg-emerald-700">Publish</button>
+              </form>
+              {% endif %}
+              <form method="POST" action="{{ url_for('communication.send_notice') }}" class="inline" onsubmit="return confirm('Delete notice \'{{ n.title|e }}\'? This cannot be undone.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="notice_id" value="{{ n.id }}">
+                <button class="px-2.5 py-1 rounded-lg border border-red-200 text-red-700 font-semibold hover:bg-red-50">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="py-5 text-center text-gray-400">No notices created yet. Use the form above to draft a notice.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Delivery Logs -->
+  <div class="vs-card p-6 overflow-x-auto text-xs">
+    <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Delivery Logs ({{ logs|length }})</h2>
+    <table class="w-full text-left">
+      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Time</th><th class="pb-2">Channel</th><th class="pb-2">Recipient</th><th class="pb-2">Message</th><th class="pb-2">Status</th></tr></thead>
+      <tbody class="divide-y">
+        {% for l in logs %}
+          <tr>
+            <td class="py-2 text-gray-500 whitespace-nowrap">{{ l.created_at.strftime('%d %b %H:%M') if l.created_at else '-' }}</td>
+            <td class="py-2 font-semibold">{{ l.channel }}</td>
+            <td class="py-2">{{ l.recipient_name }} <span class="text-gray-400">({{ l.to_address }})</span></td>
+            <td class="py-2 max-w-md truncate text-gray-600">{{ l.body }}</td>
+            <td class="py-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full font-semibold {% if l.status == 'Sent' %}bg-emerald-100 text-emerald-800{% elif 'Queued' in (l.status or '') %}bg-amber-100 text-amber-800{% else %}bg-gray-100 text-gray-700{% endif %}">{{ l.status }}</span></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="py-4 text-center text-gray-400">No messages dispatched yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
+
+<script>
+function toggleTargetClass(aud) {
+  const wrap = document.getElementById('targetClassWrap');
+  if (!wrap) return;
+  wrap.classList.toggle('hidden', aud !== 'Class');
+}
+function loadNoticeForEdit(id, title, content, category, audience, targetClassId) {
+  document.getElementById('noticeFormTitle').textContent = 'Edit Notice #' + id;
+  document.getElementById('noticeAction').value = 'edit';
+  document.getElementById('noticeEditId').value = id;
+  document.getElementById('noticeTitle').value = title || '';
+  document.getElementById('noticeContent').value = content || '';
+  document.getElementById('noticeCategory').value = category || 'General';
+  document.getElementById('noticeAudience').value = audience || 'Test (Admin/QA Only)';
+  document.getElementById('noticeTargetClass').value = targetClassId || '';
+  toggleTargetClass(audience);
+  document.getElementById('noticeResetBtn').classList.remove('hidden');
+  document.getElementById('noticeForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function resetNoticeForm() {
+  document.getElementById('noticeFormTitle').textContent = 'Create Notice (Draft or Broadcast)';
+  document.getElementById('noticeAction').value = 'create';
+  document.getElementById('noticeEditId').value = '';
+  document.getElementById('noticeForm').reset();
+  toggleTargetClass('Test (Admin/QA Only)');
+  document.getElementById('noticeResetBtn').classList.add('hidden');
+}
+</script>
 {% endblock %}

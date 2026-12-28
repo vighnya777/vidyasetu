@@ -47,6 +47,9 @@ class OnlineQuiz(TimestampMixin, db.Model):
     allow_return_previous = db.Column(db.Boolean, default=False)
     break_minutes = db.Column(db.Integer, default=0)
     auto_submit_session = db.Column(db.Boolean, default=True)
+    visibility = db.Column(db.String(30), default="all_class")  # all_class | selected_students | hidden
+    allowed_student_ids = db.Column(db.Text, default="[]")
+    is_archived = db.Column(db.Boolean, default=False)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
 
     school_class = db.relationship("SchoolClass")
@@ -75,6 +78,24 @@ class OnlineQuiz(TimestampMixin, db.Model):
     @property
     def total_marks(self) -> float:
         return round(sum(float(q.marks or 0.0) for q in self.questions), 2)
+
+    @property
+    def allowed_student_id_set(self) -> set:
+        try:
+            vals = json.loads(self.allowed_student_ids or "[]")
+            return {int(x) for x in vals if str(x).strip().isdigit()}
+        except Exception:
+            return set()
+
+    def is_visible_to_student(self, student_id: int) -> bool:
+        if getattr(self, "is_archived", False):
+            return False
+        vis = (getattr(self, "visibility", "all_class") or "all_class").strip().lower()
+        if vis == "hidden":
+            return False
+        if vis == "selected_students":
+            return int(student_id) in self.allowed_student_id_set
+        return True
 
     @property
     def schedule_status(self) -> str:

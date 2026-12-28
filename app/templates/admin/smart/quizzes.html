@@ -109,6 +109,14 @@
             <input name="max_warnings" type="number" min="1" max="10" value="5" class="w-full px-2.5 py-2 border rounded-xl">
           </div>
           <div class="min-w-0">
+            <label class="block font-semibold text-[#0D3B26] mb-1">Student Visibility</label>
+            <select name="visibility" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+              <option value="all_class" selected>All Students in Class</option>
+              <option value="selected_students">Selected Students Only</option>
+              <option value="hidden">Hidden / Archived (Admin Only)</option>
+            </select>
+          </div>
+          <div class="min-w-0">
             <label class="block font-semibold text-[#0D3B26] mb-1">Link Gradebook Exam</label>
             <select name="exam_id" class="w-full px-2.5 py-2 border rounded-xl bg-white">
               <option value="">None</option>
@@ -179,6 +187,11 @@
                       {% if global_sessions_enabled and q.enable_sessions %}
                         <span class="ml-1 inline-block px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">{{ q.sessions|length }} Session{{ '' if q.sessions|length == 1 else 's' }}</span>
                       {% endif %}
+                      {% if q.is_archived or (q.visibility or 'all_class') == 'hidden' %}
+                        <span class="ml-1 inline-block px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-700 text-[10px] font-bold">Hidden / Archived</span>
+                      {% elif (q.visibility or 'all_class') == 'selected_students' %}
+                        <span class="ml-1 inline-block px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">Selected Students</span>
+                      {% endif %}
                     </div>
                   </td>
                   <td data-label="Subject / Class" class="py-3 pr-3 whitespace-nowrap">
@@ -223,6 +236,14 @@
                         <button type="button" class="vs-overflow-trigger" aria-label="More exam actions" aria-haspopup="true" aria-expanded="false">&vellip;</button>
                         <div class="vs-overflow-menu" role="menu">
                           <a href="{{ url_for('smart.edit_quiz', quiz_id=q.id) }}" class="vs-overflow-item" role="menuitem">Edit Questions &amp; Settings</a>
+                          <form method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="toggle_archive">
+                            <input type="hidden" name="quiz_id" value="{{ q.id }}">
+                            <button type="submit" role="menuitem" class="vs-overflow-item">
+                              {{ 'Restore Visibility' if q.is_archived else 'Archive / Hide from Students' }}
+                            </button>
+                          </form>
                           <form method="POST">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="action" value="delete_quiz">

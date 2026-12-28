@@ -38,6 +38,14 @@ class Section(TimestampMixin, db.Model):
     class_teacher = db.relationship("User", foreign_keys=[class_teacher_id])
 
     @property
+    def phone(self):
+        return (self.user.phone if self.user and self.user.phone else "") or self.alternate_mobile or self.emergency_contact_number or ""
+
+    @property
+    def email(self):
+        return (self.user.email if self.user and self.user.email else "")
+
+    @property
     def full_name(self):
         return f"{self.school_class.name}-{self.name}" if self.school_class else self.name
 
@@ -124,6 +132,14 @@ class Student(TimestampMixin, db.Model):
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+    @property
+    def phone(self):
+        return (self.user.phone if self.user and self.user.phone else "") or self.alternate_mobile or self.emergency_contact_number or ""
+
+    @property
+    def email(self):
+        return (self.user.email if self.user and self.user.email else "")
 
     @property
     def class_section(self):

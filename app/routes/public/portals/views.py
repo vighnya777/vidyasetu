@@ -236,7 +236,7 @@ def student_dashboard():
             .all()
         ):
             quiz_stats[_qid] = {"count": int(_cnt or 0), "marks": round(float(_mks or 0.0), 2)}
-    quizzes = [q for q in raw_quizzes if quiz_stats.get(q.id, {}).get("count", 0) > 0]
+    quizzes = [q for q in raw_quizzes if quiz_stats.get(q.id, {}).get("count", 0) > 0 and (not st or q.is_visible_to_student(st.id))]
     attempts = {}
     in_progress_attempts = {}
     quiz_grants = {}
@@ -1886,6 +1886,7 @@ def teacher_leave_apply():
 @portals_bp.route("/student/homework")
 @portals_bp.route("/student/assignments")
 @portals_bp.route("/student/materials")
+@portals_bp.route("/student/study-materials")
 @portals_bp.route("/student/library")
 @portals_bp.route("/student/certificates")
 @portals_bp.route("/student/exams")
@@ -1900,6 +1901,7 @@ def student_tab_redirect():
         "homework": "homework",
         "assignments": "homework",
         "materials": "materials",
+        "study-materials": "materials",
         "library": "library",
         "certificates": "certificates",
         "exams": "exams",

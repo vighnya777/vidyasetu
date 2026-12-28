@@ -1344,3 +1344,26 @@ html, body {
   padding: 1px 5px;
   font-size: 9px;
 }
+
+/* Responsive grid span safety */
+@media (min-width: 1024px) { .lg\:col-span-6 { grid-column: span 6 / span 6; } }
+
+/* Guaranteed button, overlay, and color utilities */
+.bg-emerald-700 { background-color: #047857 !important; }
+.hover\:bg-emerald-800:hover { background-color: #065F46 !important; }
+.bg-red-600 { background-color: #DC2626 !important; }
+.hover\:bg-red-700:hover { background-color: #B91C1C !important; }
+.bg-amber-500 { background-color: #F59E0B !important; }
+.hover\:bg-amber-600:hover { background-color: #D97706 !important; }
+.bg-black\/60 { background-color: rgba(0, 0, 0, 0.65) !important; }
+.text-white\/90 { color: rgba(255, 255, 255, 0.92) !important; }
+.text-emerald-100\/80 { color: rgba(209, 250, 229, 0.88) !important; }
+.text-emerald-200 { color: #A7F3D0 !important; }
+.text-emerald-300 { color: #6EE7B7 !important; }
+.border-emerald-400 { border-color: #34D399 !important; }
+.border-emerald-400\/50 { border-color: rgba(52, 211, 153, 0.5) !important; }
+.bg-emerald-500\/20 { background-color: rgba(16, 185, 129, 0.22) !important; }
+.inset-0 { top: 0; right: 0; bottom: 0; left: 0; }
+.inset-x-2 { left: 0.5rem; right: 0.5rem; }
+.w-52 { width: 13rem; }
+.h-52 { height: 13rem; }

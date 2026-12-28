@@ -885,6 +885,133 @@ def _backfill_unlinked_admissions_and_students():
         return 0
 
 
+
+def _apply_qa_schema_and_cleanup_migrations():
+    """Idempotent schema additions and QA hygiene: notices draft, quiz visibility, operations status, subjects, college classes, and QA record cleanup."""
+    _safe_add_columns(
+        [
+            ("notices", "status", "VARCHAR(20) DEFAULT 'Published'"),
+            ("online_quizzes", "visibility", "VARCHAR(30) DEFAULT 'all_class'"),
+            ("online_quizzes", "allowed_student_ids", "TEXT DEFAULT '[]'"),
+            ("online_quizzes", "is_archived", "BOOLEAN DEFAULT FALSE"),
+            ("events", "status", "VARCHAR(20) DEFAULT 'Scheduled'"),
+            ("routes", "is_active", "BOOLEAN DEFAULT TRUE"),
+            ("vehicles", "is_active", "BOOLEAN DEFAULT TRUE"),
+            ("hostel_rooms", "is_active", "BOOLEAN DEFAULT TRUE"),
+        ],
+        label="qa-schema",
+    )
+
+    try:
+        from app.models.campus.operations import (
+            Route,
+            Vehicle,
+            HostelRoom,
+            HostelAllocation,
+            TransportAssignment,
+            Staff,
+            Event,
+            InventoryItem,
+            Asset,
+        )
+        from app.models.smart.smart_suite import OnlineQuiz, StudyMaterial
+
+        # 1. Clean QA-TEST-20261228 records (idempotent)
+        qa_tag = "QA-TEST-20261228"
+        for rt in Route.query.filter(Route.name.ilike(f"%{qa_tag}%")).all():
+            TransportAssignment.query.filter_by(route_id=rt.id).delete(synchronize_session=False)
+            db.session.delete(rt)
+        for vh in Vehicle.query.filter(
+            (Vehicle.registration_no.ilike(f"%{qa_tag}%")) | (Vehicle.driver_name.ilike(f"%{qa_tag}%"))
+        ).all():
+            db.session.delete(vh)
+        for rm in HostelRoom.query.filter(
+            (HostelRoom.block_name.ilike(f"%{qa_tag}%"))
+            | (HostelRoom.room_no.ilike(f"%{qa_tag}%"))
+            | (HostelRoom.warden_name.ilike(f"%{qa_tag}%"))
+        ).all():
+            HostelAllocation.query.filter_by(room_id=rm.id).delete(synchronize_session=False)
+            db.session.delete(rm)
+        for stf in Staff.query.filter(
+            (Staff.employee_code == "EMP-107")
+            | (Staff.full_name.ilike(f"%{qa_tag}%"))
+            | (Staff.department.ilike(f"%{qa_tag}%"))
+        ).all():
+            db.session.delete(stf)
+        for ev in Event.query.filter(
+            (Event.title.ilike(f"%{qa_tag}%")) | (Event.venue.ilike(f"%{qa_tag}%"))
+        ).all():
+            db.session.delete(ev)
+        for it in InventoryItem.query.filter(InventoryItem.item_name.ilike(f"%{qa_tag}%")).all():
+            db.session.delete(it)
+        for ast in Asset.query.filter(Asset.name.ilike(f"%{qa_tag}%")).all():
+            db.session.delete(ast)
+        for mat in StudyMaterial.query.filter(StudyMaterial.title.ilike(f"%{qa_tag}%")).all():
+            db.session.delete(mat)
+
+        # 2. Archive/hide QA Session Test or "For Aarav" test quizzes so other students never see them
+        for qz in OnlineQuiz.query.filter(
+            (OnlineQuiz.title.ilike("%QA Session Test%"))
+            | (OnlineQuiz.description.ilike("%For Aarav%"))
+            | (OnlineQuiz.title.ilike("%For Aarav%"))
+        ).all():
+            if not qz.is_archived or (qz.visibility or "all_class") != "hidden":
+                qz.is_archived = True
+                qz.visibility = "hidden"
+
+        # 3. Ensure Reasoning & General Knowledge (GK) subjects exist and fix Army test subject label
+        for sc in School.query.all():
+            existing_subs = {
+                (s.name or "").strip().lower(): s
+                for s in Subject.query.filter_by(school_id=sc.id).all()
+            }
+            for sname, scode in [("Reasoning", "RSN"), ("General Knowledge (GK)", "GK")]:
+                if sname.lower() not in existing_subs:
+                    sub = Subject(school_id=sc.id, name=sname, code=scode)
+                    db.session.add(sub)
+                    db.session.flush()
+                    existing_subs[sname.lower()] = sub
+            gk_sub = existing_subs.get("general knowledge (gk)")
+            if gk_sub:
+                for qz in OnlineQuiz.query.filter(
+                    OnlineQuiz.school_id == sc.id, OnlineQuiz.title.ilike("%army%")
+                ).all():
+                    cur_sub = db.session.get(Subject, qz.subject_id) if qz.subject_id else None
+                    if cur_sub and "social science" in (cur_sub.name or "").lower():
+                        qz.subject_id = gk_sub.id
+
+            # 4. Ensure college programs (FY/SY/TY) exist alongside any legacy classes
+            existing_classes = SchoolClass.query.filter_by(school_id=sc.id).all()
+            has_college_cls = any(
+                any(tok in (c.name or "").upper() for tok in ("FY", "SY", "TY", "BSC", "BCOM", "B.COM", "B.SC", "BA ", "B.A", "BTECH", "SEM", "DIPLOMA"))
+                for c in existing_classes
+            )
+            if not has_college_cls:
+                max_order = max([int(c.numeric_order or 0) for c in existing_classes] or [10])
+                college_defaults = [
+                    ("FY BSc", "A", max_order + 1),
+                    ("SY BSc", "A", max_order + 2),
+                    ("TY BSc", "A", max_order + 3),
+                    ("FY BCom", "A", max_order + 4),
+                    ("FY BA", "A", max_order + 5),
+                ]
+                for cname, sec, order_no in college_defaults:
+                    if not SchoolClass.query.filter_by(school_id=sc.id, name=cname).first():
+                        db.session.add(
+                            SchoolClass(
+                                school_id=sc.id,
+                                name=cname,
+                                section=sec,
+                                numeric_order=order_no,
+                                is_archived=False,
+                            )
+                        )
+
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 def _ensure_perf_indexes():
     """Create non-destructive performance indexes for login, profile, dashboard, and result marks queries."""
     stmts = [
@@ -896,6 +1023,12 @@ def _ensure_perf_indexes():
         "CREATE INDEX IF NOT EXISTS ix_student_subject_marks_record ON student_subject_marks (record_id, subject_id)",
         "CREATE INDEX IF NOT EXISTS ix_quiz_attempts_quiz_status ON quiz_attempts (quiz_id, status)",
         "CREATE INDEX IF NOT EXISTS ix_in_app_notifications_user_read ON in_app_notifications (user_id, is_read, created_at)",
+        "CREATE INDEX IF NOT EXISTS ix_att_school_student_date ON attendance (school_id, student_id, att_date)",
+        "CREATE INDEX IF NOT EXISTS ix_quiz_school_class_pub ON online_quizzes (school_id, class_id, is_published)",
+        "CREATE INDEX IF NOT EXISTS ix_qa_school_quiz_student ON quiz_attempts (school_id, quiz_id, student_id)",
+        "CREATE INDEX IF NOT EXISTS ix_inv_school_student_status ON invoices (school_id, student_id, status)",
+        "CREATE INDEX IF NOT EXISTS ix_srr_school_student ON student_result_records (school_id, student_id)",
+        "CREATE INDEX IF NOT EXISTS ix_msglog_school_channel_status ON message_logs (school_id, channel, status)",
     ]
     for sql in stmts:
         try:
@@ -915,6 +1048,7 @@ def ensure_database_ready(app):
         _apply_test_sessions_migrations()
         _apply_quiz_save_and_perf_migrations()
         _apply_admission_linking_migrations()
+        _apply_qa_schema_and_cleanup_migrations()
         _backfill_unlinked_admissions_and_students()
         _audit_and_fix_fourier_quiz_keys()
         _deactivate_legacy_parent_accounts()
@@ -1157,3 +1291,4 @@ def ensure_database_ready(app):
             db.session.add(CmsPage(school_id=school.id, slug=slug, title=title, body=body))
 
         db.session.commit()
+        _apply_qa_schema_and_cleanup_migrations()

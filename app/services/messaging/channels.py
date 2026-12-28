@@ -499,3 +499,130 @@ def send_sms(school_id, to_phone, body, template_code="sms_notice", recipient_na
     db.session.add(log)
     db.session.commit()
     return log, True
+
+
+def flush_queued_whatsapp(school_id: int, limit: int = 100):
+    """Retry queued/offline WhatsApp messages once the gateway is connected."""
+    gw = get_whatsapp_gateway_status()
+    if not gw.get("connected"):
+        queued_cnt = MessageLog.query.filter(
+            MessageLog.school_id == school_id,
+            MessageLog.channel == "WhatsApp",
+            MessageLog.status.in_(["Queued (Gateway Offline)", "Queued", "Failed"]),
+        ).count()
+        return {
+            "connected": False,
+            "sent": 0,
+            "failed": 0,
+            "remaining": queued_cnt,
+            "reason": gw.get("error") or "WhatsApp gateway is still offline. Connect WHATSAPP_GATEWAY_URL first.",
+        }
+
+    pending = (
+        MessageLog.query.filter(
+            MessageLog.school_id == school_id,
+            MessageLog.channel == "WhatsApp",
+            MessageLog.status.in_(["Queued (Gateway Offline)", "Queued", "Failed"]),
+        )
+        .order_by(MessageLog.created_at.asc())
+        .limit(limit)
+        .all()
+    )
+    sent = 0
+    failed = 0
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {Config.WHATSAPP_GATEWAY_API_KEY}",
+        "X-VidyaSetu-Internal": "1",
+    }
+    for row in pending:
+        try:
+            resp = requests.post(
+                f"{Config.WHATSAPP_GATEWAY_URL}/api/send",
+                json={"to": row.to_address, "text": row.body},
+                headers=headers,
+                timeout=10,
+            )
+            data = resp.json() if resp.content else {}
+            if resp.status_code in (200, 201) and data.get("success"):
+                row.status = "Sent"
+                row.provider_id = data.get("messageId", "WA-GW-RETRY")
+                row.error_message = ""
+                sent += 1
+            else:
+                row.status = "Failed"
+                row.error_message = str(data.get("error", resp.text))[:400]
+                failed += 1
+        except Exception as exc:
+            row.status = "Failed"
+            row.error_message = str(exc)[:400]
+            failed += 1
+    db.session.commit()
+    remaining = MessageLog.query.filter(
+        MessageLog.school_id == school_id,
+        MessageLog.channel == "WhatsApp",
+        MessageLog.status.in_(["Queued (Gateway Offline)", "Queued", "Failed"]),
+    ).count()
+    return {"connected": True, "sent": sent, "failed": failed, "remaining": remaining, "reason": ""}
+
+
+def send_whatsapp_with_fallback(
+    school_id,
+    to_phone,
+    body,
+    template_code="custom",
+    recipient_name="",
+    dedupe_key="",
+    fallback_email="",
+    fallback_user_id=None,
+    fallback_subject="Campus Notification",
+    fallback_link="/student/",
+    async_send=True,
+):
+    """Send WhatsApp (queueing if offline) and automatically fall back to Email + In-App Bell when enabled."""
+    wa_log, created = (None, False)
+    if to_phone:
+        wa_log, created = send_whatsapp(
+            school_id,
+            to_phone,
+            body,
+            template_code=template_code,
+            recipient_name=recipient_name,
+            dedupe_key=dedupe_key,
+            async_send=async_send,
+        )
+    toggles = get_feature_toggles(school_id)
+    fallback_on = toggles.get("whatsapp_email_bell_fallback", True)
+    wa_delivered = bool(wa_log and wa_log.status in ("Sent", "Delivered", "Read"))
+    fallbacks_used = []
+    if fallback_on and not wa_delivered:
+        if fallback_email and toggles.get("auto_email_notifications", True):
+            send_email(
+                school_id,
+                fallback_email,
+                fallback_subject,
+                body,
+                template_code=template_code,
+                recipient_name=recipient_name,
+                dedupe_key=f"{dedupe_key}:email" if dedupe_key else "",
+                async_send=async_send,
+            )
+            fallbacks_used.append("Email")
+        if fallback_user_id and toggles.get("auto_push_notifications", True):
+            try:
+                from app.models.campus.communication import InAppNotification
+                db.session.add(
+                    InAppNotification(
+                        school_id=school_id,
+                        user_id=int(fallback_user_id),
+                        category=template_code or "general",
+                        title=str(fallback_subject or "Campus Notification")[:180],
+                        body=str(body or "")[:1000],
+                        link_url=fallback_link or "/student/",
+                    )
+                )
+                db.session.commit()
+                fallbacks_used.append("Bell")
+            except Exception:
+                db.session.rollback()
+    return wa_log, fallbacks_used

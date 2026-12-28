@@ -24,7 +24,7 @@
         <input type="hidden" name="action" value="add_route">
         <input name="name" required placeholder="Route Name (e.g. Route 1 - Baner)" class="w-full px-3 py-2 border rounded-xl">
         <input name="stops" required placeholder="Stops (comma separated)" class="w-full px-3 py-2 border rounded-xl">
-        <input name="monthly_fee" type="number" step="50" value="1200" placeholder="Monthly Fee (INR)" class="w-full px-3 py-2 border rounded-xl">
+        <input name="monthly_fee" type="number" step="any" min="0" value="1200" placeholder="Monthly Fee (INR)" class="w-full px-3 py-2 border rounded-xl">
         <select name="vehicle_id" class="w-full px-3 py-2 border rounded-xl bg-white">
           <option value="">Assign Vehicle</option>
           {% for v in vehicles %}<option value="{{ v.id }}">{{ v.registration_no }} ({{ v.driver_name }})</option>{% endfor %}

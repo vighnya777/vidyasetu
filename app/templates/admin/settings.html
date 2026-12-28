@@ -96,15 +96,19 @@
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
     <div class="vs-card p-6 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-sm text-[#0D3B26]">WhatsApp Gateway</h2>
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-bold text-sm text-[#0D3B26]">WhatsApp Gateway &amp; Queue</h2>
         <span class="px-2.5 py-1 rounded-full font-semibold {% if whatsapp_status.connected %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">
           {% if whatsapp_status.connected %}Connected{% else %}{{ whatsapp_status.mode or 'Offline' }}{% endif %}
         </span>
       </div>
       {% if not whatsapp_status.connected %}
-        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium">
-          <strong>Gateway Offline:</strong> WhatsApp messages are logged as <em>Queued (Gateway Offline)</em> and are <strong>NOT delivered to phones</strong> until <code>WHATSAPP_GATEWAY_URL</code> is connected. Email (MailSetu) and In-App Notifications remain active.
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+          <div class="font-bold">Gateway Offline — Messages Safely Queued ({{ wa_queued_count }})</div>
+          <p class="text-[11px] leading-relaxed">Bus alerts, fee reminders, and notices are queued locally and automatically sent via <strong>{% if current_toggles.get('whatsapp_email_bell_fallback', True) %}Email (MailSetu) + In-App Bell Fallback (ON){% else %}WhatsApp Queue Only (Email/Bell Fallback OFF){% endif %}</strong>.</p>
+          <div class="text-[11px] pt-1 border-t border-amber-200/70">
+            <strong>Setup / Reconnect:</strong> Set <code>WHATSAPP_GATEWAY_URL</code> &amp; <code>WHATSAPP_GATEWAY_API_KEY</code> in Render Env, scan Linked Devices QR, then click <em>Flush Queue</em>.
+          </div>
         </div>
       {% else %}
         <p class="text-gray-600">{{ whatsapp_status.message or 'WhatsApp gateway is connected and delivering live messages.' }}</p>
@@ -115,6 +119,18 @@
           <div class="text-[11px] text-gray-500 mt-2">Scan with WhatsApp Linked Devices</div>
         </div>
       {% endif %}
+      <div class="grid grid-cols-2 gap-2">
+        <form method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="check_whatsapp_status">
+          <button class="w-full py-2 px-2 rounded-xl border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50">Check Status</button>
+        </form>
+        <form method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="retry_whatsapp_queue">
+          <button class="w-full py-2 px-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold">Flush Queue ({{ wa_queued_count }})</button>
+        </form>
+      </div>
       <form method="POST" class="space-y-2 pt-2 border-t">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="test_whatsapp">
@@ -127,6 +143,53 @@
         <input name="test_email" type="email" value="{{ school.email }}" placeholder="office@vidyasetu.in" class="w-full px-3 py-2 border rounded-xl">
         <button class="w-full py-2 rounded-xl border border-emerald-600 text-emerald-700 font-semibold hover:bg-emerald-50">Send Test Email (MailSetu)</button>
       </form>
+
+      {% if wa_recent_logs %}
+      <div class="pt-3 border-t space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-[#0D3B26]">WhatsApp Delivery Log</span>
+          <a href="{{ url_for('communication.index') }}" class="text-emerald-700 font-semibold hover:underline">View All</a>
+        </div>
+        <div class="max-h-40 overflow-y-auto divide-y border rounded-xl bg-[#F7F6F2] px-2.5">
+          {% for lg in wa_recent_logs[:5] %}
+          <div class="py-1.5 flex items-center justify-between gap-2 text-[11px]">
+            <div class="min-w-0">
+              <div class="font-semibold text-gray-800 truncate">{{ lg.recipient_name or lg.to_address }}</div>
+              <div class="text-gray-500 truncate">{{ lg.template_code }} · {{ lg.created_at.strftime('%d %b %H:%M') if lg.created_at else '' }}</div>
+            </div>
+            <span class="shrink-0 px-2 py-0.5 rounded-full font-semibold {% if lg.status == 'Sent' %}bg-emerald-100 text-emerald-800{% elif 'Queued' in (lg.status or '') %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-700{% endif %}">{{ lg.status }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="pt-3 border-t space-y-2" id="databaseBackupCard">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-[#0D3B26]">Database Backup &amp; Export</span>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if db_is_postgres %}bg-emerald-100 text-emerald-800{% else %}bg-gray-100 text-gray-700{% endif %}">{{ db_engine_label }}</span>
+        </div>
+        <div class="p-2.5 rounded-xl bg-[#F7F6F2] border text-[11px] space-y-1 text-gray-700">
+          <div class="flex justify-between"><span>Last Backup:</span><strong class="text-[#0D3B26]">{{ last_backup_at or 'Not yet recorded' }}</strong></div>
+          {% if last_backup_format %}
+          <div class="flex justify-between"><span>Format:</span><span>{{ last_backup_format }}</span></div>
+          {% endif %}
+          {% if db_is_postgres %}
+          <p class="text-[10px] text-gray-500 pt-1 border-t">Exports live PostgreSQL dump (<code>.sql</code> via <code>pg_dump</code> or full logical <code>.json</code> snapshot). Neon Point-in-Time Recovery (PITR) is also active in your Neon Console.</p>
+          {% else %}
+          <p class="text-[10px] text-gray-500 pt-1 border-t">Download a native SQLite <code>.db</code> file or portable full-database <code>.json</code> snapshot. All downloads are audit-logged.</p>
+          {% endif %}
+        </div>
+        <div class="grid grid-cols-1 gap-2">
+          <a href="{{ url_for('settings.download_backup') }}" class="block w-full text-center py-2 rounded-xl bg-[#0D3B26] text-white font-semibold hover:bg-emerald-950">
+            {% if db_is_postgres %}Export PostgreSQL Backup (.sql / .json){% else %}Download SQLite Backup (.db){% endif %}
+          </a>
+          <a href="{{ url_for('settings.download_backup', format='json') }}" class="block w-full text-center py-2 rounded-xl border border-emerald-600 text-emerald-800 font-semibold hover:bg-emerald-50">
+            Export Portable Full Snapshot (.json)
+          </a>
+        </div>
+      </div>
+
       <div class="pt-3 border-t space-y-1.5">
         <div class="font-semibold text-[#0D3B26]">Integration Status</div>
         <div class="flex justify-between"><span>WhatsApp Gateway</span><span class="font-semibold">{{ 'Connected' if integrations.whatsapp_gateway else 'Not Configured' }}</span></div>
@@ -135,7 +198,6 @@
         <div class="flex justify-between"><span>Direct SMTP Fallback</span><span class="font-semibold">{{ 'Live' if integrations.smtp else 'Off' }}</span></div>
         <div class="flex justify-between"><span>SMS Gateway</span><span class="font-semibold">{{ 'Live' if integrations.sms else 'Not Configured' }}</span></div>
       </div>
-      <a href="{{ url_for('settings.download_backup') }}" class="block w-full text-center py-2 rounded-xl border border-gray-300 font-semibold text-gray-700 hover:bg-gray-50">Download Database Backup</a>
     </div>
 
     <div class="lg:col-span-2 vs-card p-6 space-y-4">

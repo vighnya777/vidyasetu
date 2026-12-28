@@ -40,6 +40,7 @@ TOGGLE_GROUPS = [
         [
             ("auto_email_notifications", "Master Email Notifications (MailSetu)"),
             ("auto_whatsapp_notifications", "Master WhatsApp Notifications"),
+            ("whatsapp_email_bell_fallback", "WhatsApp Offline Fallback (Auto Email + Bell)"),
             ("auto_push_notifications", "In-App Bell Notifications"),
             ("auto_absence_alerts", "Daily Absence WhatsApp Alerts"),
             ("auto_fee_reminders", "Scheduled Fee Due Reminders"),

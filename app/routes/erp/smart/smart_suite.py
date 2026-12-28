@@ -37,7 +37,7 @@ from app.models import (
     TransportTripAlert,
 )
 from app.services.system.audit_service import log_audit
-from app.services.messaging.channels import send_whatsapp
+from app.services.messaging.channels import send_whatsapp, send_whatsapp_with_fallback
 from app.services.documents.pdf_service import generate_activity_receipt_pdf, generate_certificate_pdf
 from app.services.smart.quiz_service import (
     auto_submit_if_expired,
@@ -361,6 +361,9 @@ def quizzes():
                 break_minutes=0,
                 auto_submit_session=True,
                 is_published=False,
+                visibility=(request.form.get("visibility") or "all_class").strip(),
+                allowed_student_ids=json.dumps([int(x) for x in request.form.getlist("allowed_student_ids") if str(x).isdigit()]),
+                is_archived=False,
                 created_by=current_user.id,
             )
             db.session.add(q)
@@ -389,6 +392,32 @@ def quizzes():
                     db.session.commit()
                     state = "scheduled & published to students" if quiz.is_published else "moved back to Draft"
                     flash(f"Exam '{quiz.title}' is now {state}.", "success")
+        elif action == "toggle_archive":
+            quiz_id = request.form.get("quiz_id", type=int)
+            quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+            if quiz:
+                quiz.is_archived = not bool(quiz.is_archived)
+                if quiz.is_archived:
+                    quiz.visibility = "hidden"
+                elif quiz.visibility == "hidden":
+                    quiz.visibility = "all_class"
+                db.session.commit()
+                log_audit("toggle_archive_quiz", "OnlineQuiz", quiz.id, f"is_archived={quiz.is_archived}")
+                flash(f"Exam '{quiz.title}' {'archived & hidden from students' if quiz.is_archived else 'restored'}.", "info")
+        elif action == "update_visibility":
+            quiz_id = request.form.get("quiz_id", type=int)
+            quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+            if quiz:
+                vis = (request.form.get("visibility") or "all_class").strip()
+                if vis not in ("all_class", "selected_students", "hidden"):
+                    vis = "all_class"
+                quiz.visibility = vis
+                quiz.is_archived = (vis == "hidden")
+                sel_ids = [int(x) for x in request.form.getlist("allowed_student_ids") if str(x).isdigit()]
+                quiz.allowed_student_ids = json.dumps(sel_ids)
+                db.session.commit()
+                log_audit("update_quiz_visibility", "OnlineQuiz", quiz.id, f"visibility={vis}, allowed={len(sel_ids)}")
+                flash(f"Updated visibility for '{quiz.title}' to {vis.replace('_', ' ').title()}.", "success")
         elif action == "delete_quiz":
             quiz_id = request.form.get("quiz_id", type=int)
             quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
@@ -459,8 +488,10 @@ def quizzes():
     exams = Exam.query.filter_by(school_id=sid).all()
     flagged_count = sum(1 for a in attempts if a.flagged_for_cheating)
     live_count = sum(1 for a in attempts if a.status == "In Progress")
+    active_students = Student.query.filter_by(school_id=sid, status="Active").order_by(Student.first_name, Student.last_name).all()
     return render_template(
         "admin/smart/quizzes.html",
+        active_students=active_students,
         quizzes=quiz_list,
         attempt_counts=attempt_counts,
         total_attempts_count=total_attempts_count,
@@ -1379,35 +1410,109 @@ def at_risk():
     if request.method == "POST":
         st = Student.query.filter_by(id=request.form.get("student_id", type=int), school_id=sid).first()
         reason = request.form.get("reason", "academic/attendance follow-up").strip()
-        if st and st.primary_parent and st.primary_parent.whatsapp_number:
-            send_whatsapp(
+        if st:
+            st_email = st.email or (st.user.email if st.user else "")
+            msg = f"Academic Progress Alert ({g.school.name}): Hi {st.full_name} ({st.class_section}), please connect with your faculty advisor regarding: {reason}."
+            _, fallbacks = send_whatsapp_with_fallback(
                 sid,
-                st.primary_parent.whatsapp_number,
-                f"Progress Alert ({g.school.name}): {st.full_name} ({st.class_section}) needs attention regarding {reason}. Please connect with the class teacher.",
+                st.phone or "",
+                msg,
                 template_code="at_risk_alert",
-                recipient_name=st.primary_parent.father_name or "Parent",
+                recipient_name=st.full_name,
+                fallback_email=st_email,
+                fallback_user_id=st.user_id,
+                fallback_subject=f"Academic Progress Alert — {g.school.name}",
+                fallback_link="/student/#results",
             )
-            flash(f"Progress alert sent to {st.full_name}'s parent.", "success")
+            log_audit("send_at_risk_alert", "Student", st.id, f"At-risk alert sent ({reason})")
+            fb_note = f" (delivered via {', '.join(fallbacks)})" if fallbacks else ""
+            flash(f"Progress alert triggered for {st.full_name}{fb_note}.", "success")
         return redirect(url_for("smart.at_risk"))
 
-    students = Student.query.filter_by(school_id=sid, status="Active").all()
+    from app.models.results.result_models import StudentResultRecord, StudentSubjectMark
+    students = Student.query.filter_by(school_id=sid, status="Active").order_by(Student.first_name, Student.last_name).all()
+    student_ids = [s.id for s in students]
+
+    # Bulk-load attendance, official results, MCQ attempts, and legacy marks to avoid N+1 queries
+    att_by_st = {}
+    for a in AttendanceStudent.query.filter(AttendanceStudent.school_id == sid, AttendanceStudent.student_id.in_(student_ids or [-1])).all():
+        att_by_st.setdefault(a.student_id, []).append(a)
+
+    marks_by_st = {}
+    for m in Mark.query.filter(Mark.school_id == sid, Mark.student_id.in_(student_ids or [-1])).all():
+        marks_by_st.setdefault(m.student_id, []).append(m)
+
+    res_by_st = {}
+    for rr in StudentResultRecord.query.filter(StudentResultRecord.school_id == sid, StudentResultRecord.student_id.in_(student_ids or [-1])).all():
+        res_by_st.setdefault(rr.student_id, []).append(rr)
+
+    quiz_by_st = {}
+    for qa in QuizAttempt.query.filter(
+        QuizAttempt.school_id == sid,
+        QuizAttempt.student_id.in_(student_ids or [-1]),
+        QuizAttempt.status == "Submitted",
+        QuizAttempt.superseded_by_id.is_(None),
+    ).all():
+        quiz_by_st.setdefault(qa.student_id, []).append(qa)
+
     flagged = []
     for st in students:
-        att = AttendanceStudent.query.filter_by(school_id=sid, student_id=st.id).all()
+        att = att_by_st.get(st.id, [])
         att_pct = round(sum(1 for a in att if a.status in ("Present", "Late")) / len(att) * 100, 1) if att else None
-        marks = Mark.query.filter_by(school_id=sid, student_id=st.id).all()
-        low_subjects = [
-            f"{m.subject.name} ({round(m.marks_obtained / m.max_marks * 100)}%)"
-            for m in marks
-            if m.max_marks and (m.marks_obtained / m.max_marks * 100) < 45
-        ]
         reasons = []
+        lowest_score = None
+
         if att_pct is not None and att_pct < 75.0:
             reasons.append(f"Low Attendance ({att_pct}%)")
+
+        # 1. Official Result Records + Subject Marks (< 45% or Fail)
+        low_official = []
+        for rr in res_by_st.get(st.id, []):
+            pct = round(float(rr.percentage or 0.0), 1)
+            if lowest_score is None or pct < lowest_score:
+                lowest_score = pct
+            if pct < 45.0 or (rr.result_status or "").lower() == "fail":
+                sess_name = rr.session.name if rr.session else "Official Exam"
+                low_official.append(f"{sess_name} ({pct}%)")
+            for sm in (rr.marks or []):
+                rsub = sm.result_subject
+                max_m = float(rsub.max_marks or 0.0) if rsub else 0.0
+                if max_m > 0 and not sm.is_exempt:
+                    obt = float(sm.effective_marks if sm.effective_marks is not None else (sm.marks_obtained or 0.0))
+                    spct = round(obt / max_m * 100.0, 1)
+                    if lowest_score is None or spct < lowest_score:
+                        lowest_score = spct
+                    if spct < 45.0 or (not sm.is_pass):
+                        sname = rsub.subject_name if rsub else "Subject"
+                        low_official.append(f"{sname} ({spct}%)")
+        if low_official:
+            reasons.append("Low Official Result: " + ", ".join(dict.fromkeys(low_official))[:140])
+
+        # 2. Submitted MCQ Quiz Attempts (< 45%)
+        low_quizzes = []
+        for qa in quiz_by_st.get(st.id, []):
+            qpct = round(float(qa.percentage or 0.0), 1)
+            if lowest_score is None or qpct < lowest_score:
+                lowest_score = qpct
+            if qpct < 45.0:
+                qtitle = qa.quiz.title if qa.quiz else f"Quiz #{qa.quiz_id}"
+                low_quizzes.append(f"{qtitle} ({qpct}%)")
+        if low_quizzes:
+            reasons.append("Low MCQ Score: " + ", ".join(dict.fromkeys(low_quizzes))[:140])
+
+        # 3. Legacy Gradebook Marks (< 45%)
+        low_subjects = []
+        for m in marks_by_st.get(st.id, []):
+            if m.max_marks and (m.marks_obtained / m.max_marks * 100) < 45:
+                mpct = round(m.marks_obtained / m.max_marks * 100, 1)
+                if lowest_score is None or mpct < lowest_score:
+                    lowest_score = mpct
+                low_subjects.append(f"{m.subject.name if m.subject else 'Subject'} ({mpct}%)")
         if low_subjects:
-            reasons.append("Weak Subjects: " + ", ".join(low_subjects))
+            reasons.append("Weak Subjects: " + ", ".join(dict.fromkeys(low_subjects))[:140])
+
         if reasons:
-            flagged.append({"student": st, "att_pct": att_pct, "reasons": reasons})
+            flagged.append({"student": st, "att_pct": att_pct, "lowest_score": lowest_score, "reasons": reasons})
 
     return render_template("admin/smart/at_risk.html", flagged=flagged)
 
@@ -1474,17 +1579,22 @@ def transport_alerts():
             notified = 0
             msg_sample = ""
             for st in targets:
-                if st and st.primary_parent and st.primary_parent.whatsapp_number:
+                if st:
                     stop_txt = f" near {stop_name}" if stop_name else ""
                     msg_sample = (
-                        f"School Bus Alert ({g.school.name}): {st.full_name} — {alert_type} on {route.name}{stop_txt} at {datetime.now().strftime('%I:%M %p')}."
+                        f"Campus Bus Alert ({g.school.name}): {st.full_name} — {alert_type} on {route.name}{stop_txt} at {datetime.now().strftime('%I:%M %p')}."
                     )
-                    send_whatsapp(
+                    st_email = st.email or (st.user.email if st.user else "")
+                    send_whatsapp_with_fallback(
                         sid,
-                        st.primary_parent.whatsapp_number,
+                        st.phone or "",
                         msg_sample,
                         template_code="transport_alert",
-                        recipient_name=st.primary_parent.father_name or "Parent",
+                        recipient_name=st.full_name,
+                        fallback_email=st_email,
+                        fallback_user_id=st.user_id,
+                        fallback_subject=f"Campus Bus Alert: {alert_type}",
+                        fallback_link="/student/#notifications",
                     )
                     notified += 1
             db.session.add(TransportTripAlert(
@@ -1497,7 +1607,7 @@ def transport_alerts():
                 notified_count=notified,
             ))
             db.session.commit()
-            flash(f"Transport alert '{alert_type}' sent to {notified} parents.", "success")
+            flash(f"Transport alert '{alert_type}' triggered for {notified} student(s) (with Email/Bell fallback if WhatsApp is offline).", "success")
         return redirect(url_for("smart.transport_alerts"))
 
     routes = Route.query.filter_by(school_id=sid).all()

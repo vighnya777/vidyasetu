@@ -7,11 +7,11 @@
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
       <div>
         <h2 class="font-bold text-sm text-[#0D3B26]">Flagged Students Requiring Attention ({{ flagged|length }})</h2>
-        <p class="text-gray-500 mt-0.5">Automatically highlights students with attendance below 75% or any subject score below 45%.</p>
+        <p class="text-gray-500 mt-0.5">Automatically flags active students with attendance below 75% OR any official result, subject mark, or MCQ exam score below 45%.</p>
       </div>
     </div>
     <table class="w-full text-left">
-      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Class</th><th class="pb-2">Attendance</th><th class="pb-2">Risk Indicators</th><th class="pb-2">Student Alert</th></tr></thead>
+      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Class</th><th class="pb-2">Attendance</th><th class="pb-2">Lowest Score</th><th class="pb-2">Risk Indicators</th><th class="pb-2">Student Alert</th></tr></thead>
       <tbody class="divide-y">
         {% for item in flagged %}
           <tr>
@@ -20,6 +20,11 @@
             <td class="py-3">
               {% if item.att_pct is not none %}
                 <span class="px-2 py-0.5 rounded-full font-semibold {% if item.att_pct < 75 %}bg-red-100 text-red-800{% else %}bg-emerald-100 text-emerald-800{% endif %}">{{ item.att_pct }}%</span>
+              {% else %}-{% endif %}
+            </td>
+            <td class="py-3">
+              {% if item.lowest_score is not none %}
+                <span class="px-2 py-0.5 rounded-full font-semibold {% if item.lowest_score < 45 %}bg-red-100 text-red-800{% else %}bg-emerald-100 text-emerald-800{% endif %}">{{ item.lowest_score }}%</span>
               {% else %}-{% endif %}
             </td>
             <td class="py-3 space-y-1">
@@ -32,12 +37,12 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="student_id" value="{{ item.student.id }}">
                 <input type="hidden" name="reason" value="{{ item.reasons|join(', ') }}">
-                <button class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-semibold hover:bg-emerald-950">Notify Student (WhatsApp)</button>
+                <button class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-semibold hover:bg-emerald-950">Notify Student (WA / Email / Bell)</button>
               </form>
             </td>
           </tr>
         {% else %}
-          <tr><td colspan="5" class="py-6 text-center text-emerald-700 font-semibold">Great news! No students are currently flagged as at-risk.</td></tr>
+          <tr><td colspan="6" class="py-6 text-center text-emerald-700 font-semibold">Great news! No students are currently flagged as at-risk.</td></tr>
         {% endfor %}
       </tbody>
     </table>

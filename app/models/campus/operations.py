@@ -30,6 +30,7 @@ class Route(TimestampMixin, db.Model):
     name = db.Column(db.String(120), nullable=False)
     stops = db.Column(db.Text, default="")  # Comma-separated stops
     monthly_fee = db.Column(db.Float, default=1200.0)
+    is_active = db.Column(db.Boolean, default=True)
     vehicle_id = db.Column(db.Integer, db.ForeignKey("vehicles.id"), nullable=True)
     vehicle = db.relationship("Vehicle")
 
@@ -188,6 +189,7 @@ class Event(TimestampMixin, db.Model):
     venue = db.Column(db.String(120), default="School Campus")
     description = db.Column(db.Text, default="")
     is_public = db.Column(db.Boolean, default=True)
+    status = db.Column(db.String(20), default="Scheduled")
 
 
 class InventoryItem(TimestampMixin, db.Model):

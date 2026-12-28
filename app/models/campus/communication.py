@@ -9,7 +9,8 @@ class Notice(TimestampMixin, db.Model):
     title = db.Column(db.String(200), nullable=False)
     content = db.Column(db.Text, nullable=False)
     category = db.Column(db.String(40), default="General")  # General, Holiday, Exam, Emergency, Event
-    audience = db.Column(db.String(40), default="All Parents")  # All Parents, Class, Staff, Public
+    audience = db.Column(db.String(40), default="Test (Admin/QA Only)")  # Test (Admin/QA Only), All Students, Class, Staff, Public
+    status = db.Column(db.String(20), default="Published")  # Draft, Published
     target_class_id = db.Column(db.Integer, db.ForeignKey("classes.id"), nullable=True)
     is_public = db.Column(db.Boolean, default=True)
     scheduled_at = db.Column(db.DateTime, nullable=True)

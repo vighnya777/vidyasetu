@@ -6,7 +6,7 @@
 
   <!-- Top Navigation Switcher -->
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="inline-flex rounded-xl bg-white border p-1 shadow-xs text-xs font-semibold">
+    <div class="inline-flex flex-wrap rounded-xl bg-white border p-1 shadow-xs text-xs font-semibold gap-1">
       <a href="{{ url_for('attendance.index') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Student Attendance</a>
       <a href="{{ url_for('attendance.teachers') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Teacher Attendance</a>
       <a href="{{ url_for('academics.classes_manager') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Manage Classes</a>
@@ -15,22 +15,27 @@
     <span class="text-xs text-gray-500">Works on any Android phone, iPhone, tablet, or laptop camera + USB barcode/RFID readers</span>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs items-start">
 
     <!-- LIVE DEVICE CAMERA QR SCANNER -->
-    <div class="lg:col-span-6 vs-card p-6 space-y-4">
+    <div class="vs-card p-5 sm:p-6 space-y-4 min-w-0">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="font-bold text-base text-[#0D3B26]">Live Device Camera Scanner</h2>
           <p class="text-gray-500">Scan any Student ID Card QR or Faculty QR directly using your phone or laptop camera.</p>
         </div>
-        <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-600 cursor-pointer">
-          <input type="checkbox" id="qrSoundToggle" checked class="accent-emerald-600"> Sound Beep
+        <label class="vs-toggle-row !p-0 !border-0 !bg-transparent gap-2 cursor-pointer" style="width:auto;">
+          <span class="text-[11px] font-semibold text-gray-700">Sound Beep</span>
+          <span class="vs-toggle vs-toggle-compact">
+            <input type="checkbox" id="qrSoundToggle" checked class="vs-toggle-input" aria-label="Sound Beep">
+            <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+            <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+          </span>
         </label>
       </div>
 
       <!-- Scan Options -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div>
           <label class="block text-[11px] font-semibold text-gray-600 mb-1">Direction</label>
           <select id="camScanType" class="w-full min-h-[42px] px-2.5 py-2 border rounded-xl bg-white font-semibold">
@@ -45,7 +50,7 @@
             {% for pno in range(1, 9) %}<option value="{{ pno }}">Period {{ pno }}</option>{% endfor %}
           </select>
         </div>
-        <div class="col-span-2 sm:col-span-1">
+        <div>
           <label class="block text-[11px] font-semibold text-gray-600 mb-1">Subject</label>
           <select id="camSubjectId" class="w-full min-h-[42px] px-2.5 py-2 border rounded-xl bg-white">
             <option value="">General</option>
@@ -55,24 +60,24 @@
       </div>
 
       <!-- Camera Viewport -->
-      <div class="relative rounded-2xl overflow-hidden bg-[#0D3B26] border-2 border-emerald-700 aspect-[4/3] flex items-center justify-center">
-        <video id="qrVideo" playsinline autoplay muted class="w-full h-full object-cover hidden"></video>
+      <div class="relative rounded-2xl overflow-hidden bg-[#0D3B26] border-2 border-emerald-700 flex items-center justify-center w-full" style="aspect-ratio:4/3;min-height:240px;max-height:380px;">
+        <video id="qrVideo" playsinline autoplay muted class="hidden" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;z-index:1;"></video>
         <canvas id="qrCanvas" class="hidden"></canvas>
 
         <!-- Idle State -->
-        <div id="qrIdleOverlay" class="text-center text-white/90 p-6 space-y-2">
-          <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300 font-extrabold text-xl">QR</div>
-          <div class="font-bold text-sm">Camera Ready</div>
-          <div class="text-[11px] text-emerald-100/80 max-w-xs mx-auto">Tap <strong>Start Camera</strong> below to scan Student ID Cards or Faculty QR codes continuously.</div>
+        <div id="qrIdleOverlay" class="text-center p-6 space-y-2.5" style="color:#FFFFFF;">
+          <div class="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center font-extrabold text-xl" style="background:rgba(16,185,129,0.22);border:1.5px solid rgba(110,231,183,0.65);color:#6EE7B7;">QR</div>
+          <div class="font-bold text-base" style="color:#FFFFFF;">Camera Ready</div>
+          <div class="text-xs max-w-xs mx-auto leading-relaxed" style="color:#D1FAE5;">Tap <strong style="color:#FFFFFF;">Start Camera</strong> below to scan Student ID Cards or Faculty QR codes continuously.</div>
         </div>
 
         <!-- Active Aiming Reticle -->
-        <div id="qrReticle" class="hidden pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div class="w-52 h-52 sm:w-60 sm:h-60 rounded-2xl border-4 border-emerald-400 shadow-[0_0_0_9999px_rgba(13,59,38,0.42)] relative">
-            <div class="absolute inset-x-2 top-1/2 h-0.5 bg-emerald-300/90 animate-pulse"></div>
+        <div id="qrReticle" class="hidden pointer-events-none flex items-center justify-center" style="position:absolute;top:0;right:0;bottom:0;left:0;z-index:10;">
+          <div class="rounded-2xl relative" style="width:200px;height:200px;border:3px solid #34D399;box-shadow:0 0 0 9999px rgba(13,59,38,0.45);">
+            <div class="animate-pulse" style="position:absolute;left:8px;right:8px;top:50%;height:2px;background:rgba(110,231,183,0.92);"></div>
           </div>
-          <div class="absolute bottom-3 left-3 right-3 text-center">
-            <span id="qrCamBadge" class="inline-block px-3 py-1 rounded-full bg-black/60 text-emerald-200 text-[11px] font-semibold">Align QR inside the green box</span>
+          <div class="text-center" style="position:absolute;bottom:12px;left:12px;right:12px;">
+            <span id="qrCamBadge" class="inline-block px-3 py-1 rounded-full text-xs font-semibold" style="background:rgba(0,0,0,0.72);color:#A7F3D0;">Align QR inside the green box</span>
           </div>
         </div>
       </div>
@@ -80,7 +85,7 @@
       <!-- Camera Controls (44px mobile touch targets) -->
       <div class="flex flex-wrap gap-2">
         <button type="button" id="btnStartCam" onclick="startQrCamera()" class="flex-1 min-h-[44px] vs-btn-primary px-4 py-2 font-bold">Start Camera</button>
-        <button type="button" id="btnStopCam" onclick="stopQrCamera()" class="hidden min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold">Stop</button>
+        <button type="button" id="btnStopCam" onclick="stopQrCamera()" class="hidden min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold" style="background:#DC2626;color:#FFFFFF;">Stop</button>
         <button type="button" id="btnSwitchCam" onclick="switchQrCamera()" class="hidden min-h-[44px] px-3.5 py-2 rounded-xl border bg-white hover:bg-emerald-50 text-[#0D3B26] font-bold">Switch Camera</button>
         <label class="min-h-[44px] px-3.5 py-2 rounded-xl border bg-white hover:bg-emerald-50 text-[#0D3B26] font-semibold inline-flex items-center justify-center cursor-pointer">
           Scan Photo
@@ -93,7 +98,7 @@
     </div>
 
     <!-- MANUAL / USB SCANNER FALLBACK + LIVE LOG -->
-    <div class="lg:col-span-6 space-y-6">
+    <div class="space-y-6 min-w-0">
       <div class="vs-card p-6 space-y-4">
         <h2 class="font-bold text-sm text-[#0D3B26]">Manual Entry / USB Barcode &amp; RFID Reader</h2>
         <p class="text-gray-500">Works on devices without a camera or with external USB QR/RFID scanners. Supports Student Roll No, Admission No, ID QR string, or Faculty Employee Code.</p>
@@ -103,7 +108,7 @@
             <label class="text-gray-600 font-semibold">Student Roll / Adm No / Faculty Code / QR Text</label>
             <input name="scan_code" required placeholder="e.g. 101, ADM-2026-01, or FAC-101" class="w-full min-h-[42px] mt-1 px-3 py-2 border rounded-xl font-mono">
           </div>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label class="block text-[11px] font-semibold text-gray-600 mb-1">Direction</label>
               <select name="scan_type" class="w-full px-2.5 py-2 border rounded-xl bg-white">
@@ -132,7 +137,7 @@
         </form>
       </div>
 
-      <div class="vs-card p-6 overflow-x-auto">
+      <div class="vs-card p-5 sm:p-6 overflow-x-auto min-w-0">
         <div class="flex items-center justify-between mb-3">
           <h2 class="font-bold text-sm text-[#0D3B26]">Live Check-In / Check-Out Log</h2>
           <span id="liveLogCount" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold">{{ logs|length }} recent</span>
