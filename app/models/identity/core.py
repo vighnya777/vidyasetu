@@ -124,6 +124,16 @@ class User(UserMixin, TimestampMixin, db.Model):
         fn = (self.profile_photo or "").strip()
         if not fn:
             return ""
+        if fn.startswith(("http://", "https://")):
+            return fn
+        import os
+        from flask import current_app
+        try:
+            fp = os.path.join(current_app.static_folder, "uploads", "profiles", fn)
+            if not os.path.isfile(fp):
+                return ""
+        except Exception:
+            pass
         return f"/static/uploads/profiles/{fn}"
 
 

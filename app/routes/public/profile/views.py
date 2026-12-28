@@ -35,11 +35,28 @@ def _dashboard_url_for_user():
     return url_for("public.home")
 
 
+def _has_real_profile_photo(user) -> bool:
+    url = getattr(user, "photo_url", "") or ""
+    if not url:
+        return False
+    if url.startswith(("http://", "https://")):
+        return True
+    rel = url.lstrip("/")
+    if rel.startswith("static/"):
+        rel = rel[len("static/"):]
+    from flask import current_app
+    import os
+    return os.path.isfile(os.path.join(current_app.static_folder, rel))
+
+
 def _compute_profile_completion(ctx: dict) -> dict:
     u = ctx["user"]
+    email_val = (getattr(u, "email", "") or "").strip().lower()
+    has_real_email = bool(email_val and "@" in email_val and not email_val.endswith(".local"))
     checks = [
-        ("Profile Photo", bool(u.photo_url)),
+        ("Profile Photo", _has_real_profile_photo(u)),
         ("Full Name", bool(ctx["full_name"])),
+        ("Email Address", has_real_email),
         ("Date of Birth", bool(ctx["dob"])),
         ("Gender", bool(ctx["gender"])),
         ("Blood Group", bool(ctx["blood_group"])),
@@ -47,7 +64,8 @@ def _compute_profile_completion(ctx: dict) -> dict:
         ("Address", bool(ctx["address"])),
         ("City", bool(ctx["city"])),
         ("PIN Code", bool(ctx["pincode"])),
-        ("Emergency Contact", bool(ctx["emergency_contact_name"] and ctx["emergency_contact_number"])),
+        ("Emergency Contact Name", bool(ctx["emergency_contact_name"])),
+        ("Emergency Contact Mobile", bool(ctx["emergency_contact_number"])),
     ]
     done = sum(1 for _, ok in checks if ok)
     pct = int(round((done / len(checks)) * 100))

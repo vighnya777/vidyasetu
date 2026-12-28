@@ -105,7 +105,7 @@
   <div class="vs-card p-6 text-center space-y-2">
     <div class="text-base font-extrabold text-[#0D3B26]">Your Exam Has Been Recorded Safely</div>
     <p class="text-xs text-gray-600 max-w-lg mx-auto">
-      Submitted on <strong>{{ attempt.submitted_at.strftime('%d %b %Y, %I:%M %p') if attempt.submitted_at else 'just now' }}</strong>.
+      Submitted on <strong>{{ attempt.submitted_at|ist_dt if attempt.submitted_at else 'just now' }}</strong>.
       Your score, percentage, and (if enabled) answer key will automatically appear here, in your Results &amp; Reports tab, and on the Results page as soon as your teacher or administrator publishes the results.
     </p>
   </div>

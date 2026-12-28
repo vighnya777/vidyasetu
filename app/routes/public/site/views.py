@@ -82,7 +82,7 @@ def quick_enquiry():
     school = g.school
     student_name = request.form.get("student_name", "").strip()
     class_applying = request.form.get("class_applying", "").strip()
-    parent_whatsapp = normalize_indian_mobile(request.form.get("parent_whatsapp", ""))
+    parent_whatsapp = normalize_indian_mobile(request.form.get("student_whatsapp") or request.form.get("parent_whatsapp", ""))
     if not student_name or not class_applying or not parent_whatsapp:
         flash("Please enter Student Name, Class, and a valid 10-digit WhatsApp number.", "danger")
         return redirect(url_for("public.home"))
@@ -109,7 +109,7 @@ def quick_enquiry():
         send_whatsapp(
             school.id,
             school.phone,
-            f"New Website Admission Enquiry: {student_name} for {class_applying}. Parent WhatsApp: {parent_whatsapp}.",
+            f"New Website Admission Enquiry: {student_name} for {class_applying}. Student WhatsApp: {parent_whatsapp}.",
             template_code="office_enquiry_alert",
             recipient_name="Admissions Office",
         )
@@ -358,6 +358,7 @@ def admission_apply():
 def admission_status():
     school = g.school
     admission = None
+    current_student = None
     step = "request"
     app_no = request.values.get("application_no", "").strip()
     phone = request.values.get("phone", "").strip()
@@ -366,10 +367,25 @@ def admission_status():
         adm = Admission.query.filter_by(school_id=school.id, application_no=app_no).first()
         norm = normalize_indian_mobile(phone)
         if not adm or adm.parent_whatsapp != norm:
-            flash("Application Number and registered Parent Mobile do not match.", "danger")
+            flash("Application Number and registered Mobile Number do not match.", "danger")
         else:
             admission = adm
             step = "result"
+            if (adm.status or "").lower() == "approved":
+                # Resolve current enrolled student class so Track Status never shows stale applying class
+                if adm.approved_student_id:
+                    current_student = db.session.get(Student, adm.approved_student_id)
+                if not current_student and adm.parent_email:
+                    u = User.query.filter(User.school_id == school.id, func.lower(User.email) == adm.parent_email.strip().lower()).first()
+                    if u:
+                        current_student = Student.query.filter_by(school_id=school.id, user_id=u.id).first()
+                if not current_student and adm.student_name:
+                    parts = adm.student_name.strip().split()
+                    if parts:
+                        current_student = Student.query.filter(
+                            Student.school_id == school.id,
+                            func.lower(Student.first_name) == parts[0].lower(),
+                        ).order_by(Student.id.desc()).first()
 
     return render_template(
         "public/admission_status.html",
@@ -377,6 +393,7 @@ def admission_status():
         app_no=app_no,
         phone=phone,
         admission=admission,
+        current_student=current_student,
     )
 
 
@@ -407,13 +424,10 @@ def pay_fees():
                 st = Student.query.filter_by(school_id=school.id, roll_number=roll_no).first()
                 matched = False
                 if st:
-                    parent = st.primary_parent
                     known_emails = set()
                     for cand in (
-                        getattr(parent, "email", "") if parent else "",
                         getattr(st, "email", ""),
                         st.user.email if getattr(st, "user", None) else "",
-                        parent.user.email if (parent and getattr(parent, "user", None)) else "",
                     ):
                         c_clean = (cand or "").strip().lower()
                         if c_clean and "@" in c_clean and not c_clean.endswith(".local"):

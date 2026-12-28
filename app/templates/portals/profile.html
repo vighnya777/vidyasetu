@@ -138,7 +138,7 @@
           </p>
           {% if u.profile_updated_at %}
             <p class="text-[11px] text-gray-400 mt-1">
-              Last updated {{ u.profile_updated_at.strftime('%d %b %Y, %I:%M %p') }}
+              Last updated {{ u.profile_updated_at|ist_dt }}
             </p>
           {% endif %}
         </div>
@@ -230,12 +230,7 @@
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">Full Name</div><div class="vs-pf-kv-val">{{ sp.full_name or 'Not set' }}</div></div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">Date of Birth</div><div class="vs-pf-kv-val">{{ sp.dob or 'Not set' }}</div></div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">Gender</div><div class="vs-pf-kv-val">{{ sp.gender or 'Not set' }}</div></div>
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Blood Group</div><div class="vs-pf-kv-val">{{ sp.blood_group or 'Not set' }}</div></div>
-      {% if st or u.role_slug == 'student' %}
-        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Father Name</div><div class="vs-pf-kv-val">{{ sp.father_name or 'Not set' }}</div></div>
-        <div class="vs-pf-kv"><div class="vs-pf-kv-label">Mother Name</div><div class="vs-pf-kv-val">{{ sp.mother_name or 'Not set' }}</div></div>
-      {% endif %}
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Guardian Name</div><div class="vs-pf-kv-val">{{ sp.guardian_name or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Blood Group</div><div class="vs-pf-kv-val">{{ sp.blood_group or 'Not set' }}</div></div></div>
       {% if st or u.role_slug == 'student' %}
         <div class="vs-pf-kv"><div class="vs-pf-kv-label">Previous School</div><div class="vs-pf-kv-val">{{ sp.previous_school or 'Not set' }}</div></div>
       {% endif %}
@@ -278,25 +273,6 @@
 
         {% if st or u.role_slug == 'student' %}
         <div>
-          <label class="block font-semibold text-[#0D3B26] mb-1">Father Name</label>
-          <input type="text" name="father_name" value="{{ profile.father_name }}" data-saved-value="{{ sp.father_name }}" maxlength="120" placeholder="Enter father's full name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
-          {% if personal_errors.get('father_name') %}<div class="vs-pf-err">{{ personal_errors.get('father_name') }}</div>{% endif %}
-        </div>
-        <div>
-          <label class="block font-semibold text-[#0D3B26] mb-1">Mother Name</label>
-          <input type="text" name="mother_name" value="{{ profile.mother_name }}" data-saved-value="{{ sp.mother_name }}" maxlength="120" placeholder="Enter mother's full name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
-          {% if personal_errors.get('mother_name') %}<div class="vs-pf-err">{{ personal_errors.get('mother_name') }}</div>{% endif %}
-        </div>
-        {% endif %}
-
-        <div>
-          <label class="block font-semibold text-[#0D3B26] mb-1">Guardian Name</label>
-          <input type="text" name="guardian_name" value="{{ profile.guardian_name }}" data-saved-value="{{ sp.guardian_name }}" maxlength="120" placeholder="Optional guardian name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
-          {% if personal_errors.get('guardian_name') %}<div class="vs-pf-err">{{ personal_errors.get('guardian_name') }}</div>{% endif %}
-        </div>
-
-        {% if st or u.role_slug == 'student' %}
-        <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Previous School</label>
           <input type="text" name="previous_school" value="{{ profile.previous_school }}" data-saved-value="{{ sp.previous_school }}" maxlength="200" placeholder="Previous school name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if personal_errors.get('previous_school') %}<div class="vs-pf-err">{{ personal_errors.get('previous_school') }}</div>{% endif %}
@@ -322,7 +298,7 @@
 
     <!-- Read-only View -->
     <div id="pfView-contact" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 {{ 'hidden' if contact_open }}">
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">{{ 'Parent WhatsApp / Mobile' if (st or u.role_slug == 'student') else 'Mobile / WhatsApp' }}</div><div class="vs-pf-kv-val">{{ sp.phone or 'Not set' }}</div></div>
+      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Mobile / WhatsApp</div><div class="vs-pf-kv-val">{{ sp.phone or 'Not set' }}</div></div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">Alternate Mobile</div><div class="vs-pf-kv-val">{{ sp.alternate_mobile or 'Not set' }}</div></div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">City</div><div class="vs-pf-kv-val">{{ sp.city or 'Not set' }}</div></div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">PIN Code</div><div class="vs-pf-kv-val">{{ sp.pincode or 'Not set' }}</div></div>
@@ -336,7 +312,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block font-semibold text-[#0D3B26] mb-1">{{ 'Parent WhatsApp / Mobile Number' if (st or u.role_slug == 'student') else 'Mobile / WhatsApp Number' }}</label>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Mobile / WhatsApp Number</label>
           <input type="tel" name="phone" value="{{ profile.phone }}" data-saved-value="{{ sp.phone }}" placeholder="10-digit mobile (e.g. 9876543210)" maxlength="15" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('phone') %}<div class="vs-pf-err">{{ contact_errors.get('phone') }}</div>{% endif %}
         </div>
@@ -362,7 +338,7 @@
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Emergency Contact Name</label>
-          <input type="text" name="emergency_contact_name" value="{{ profile.emergency_contact_name }}" data-saved-value="{{ sp.emergency_contact_name }}" maxlength="120" placeholder="Relative or guardian name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          <input type="text" name="emergency_contact_name" value="{{ profile.emergency_contact_name }}" data-saved-value="{{ sp.emergency_contact_name }}" maxlength="120" placeholder="Emergency contact person name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           {% if contact_errors.get('emergency_contact_name') %}<div class="vs-pf-err">{{ contact_errors.get('emergency_contact_name') }}</div>{% endif %}
         </div>
         <div>
@@ -406,7 +382,7 @@
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-gray-500">Last Login</span>
-          <span class="font-semibold text-gray-700">{{ u.last_login_at.strftime('%d %b %Y, %I:%M %p') if u.last_login_at else 'First session' }}</span>
+          <span class="font-semibold text-gray-700">{{ u.last_login_at|ist_dt if u.last_login_at else 'First session' }}</span>
         </div>
       </div>
 
@@ -513,7 +489,7 @@
             <td class="py-2 pr-3 whitespace-nowrap text-gray-500">
               {{ 'You' if h.changed_by_user_id == u.id else (h.changed_by.full_name ~ ' (Admin)' if h.changed_by else 'School Office') }}
             </td>
-            <td class="py-2 text-right text-gray-400 whitespace-nowrap">{{ h.created_at.strftime('%d %b %Y, %I:%M %p') }}</td>
+            <td class="py-2 text-right text-gray-400 whitespace-nowrap">{{ h.created_at|ist_dt }}</td>
           </tr>
         {% else %}
           <tr><td colspan="4" class="py-5 text-center text-gray-400">No profile updates yet.</td></tr>
