@@ -11,7 +11,7 @@
   <title>{% block title %}VidyaSetu{% endblock %} — {{ school.name if school else 'VidyaSetu' }}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=42) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=43) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -149,7 +149,7 @@
 
           <div class="space-y-2.5 text-xs">
             <div class="flex items-center justify-between p-2.5 rounded-xl" style="background:rgba(255,255,255,0.05);">
-              <span class="text-emerald-100 font-medium flex items-center gap-2.5">{{ ui_icon('qr', 15) }} QR Attendance &amp; Parent Alerts</span>
+              <span class="text-emerald-100 font-medium flex items-center gap-2.5">{{ ui_icon('qr', 15) }} QR Attendance &amp; Student Alerts</span>
               <span class="font-mono" style="color:#6EE7B7;">94.8% Synced</span>
             </div>
             <div class="flex items-center justify-between p-2.5 rounded-xl" style="background:rgba(255,255,255,0.05);">

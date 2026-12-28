@@ -110,9 +110,9 @@ def index():
     roles_q = Role.query
     if current_user.role_slug != "super_admin":
         roles_q = roles_q.filter_by(school_id=sid)
-    roles = roles_q.order_by(Role.name.asc()).all()
+    roles = roles_q.filter(Role.slug != "parent").order_by(Role.name.asc()).all()
     if not roles:
-        roles = Role.query.order_by(Role.name.asc()).all()
+        roles = Role.query.filter(Role.slug != "parent").order_by(Role.name.asc()).all()
 
     classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order.asc()).all()
     sections = Section.query.filter_by(school_id=sid).order_by(Section.name.asc()).all()
@@ -394,7 +394,7 @@ def index():
     base_q = User.query
     if current_user.role_slug != "super_admin":
         base_q = base_q.filter_by(school_id=sid)
-    all_users = base_q.order_by(User.created_at.desc()).all()
+    all_users = [u for u in base_q.order_by(User.created_at.desc()).all() if u.role_slug != "parent"]
     _clear_expired_bans(all_users)
 
     student_map = {
@@ -505,7 +505,7 @@ def detail(user_id):
     roles_q = Role.query
     if current_user.role_slug != "super_admin":
         roles_q = roles_q.filter_by(school_id=sid)
-    roles = roles_q.order_by(Role.name.asc()).all() or Role.query.order_by(Role.name.asc()).all()
+    roles = roles_q.filter(Role.slug != "parent").order_by(Role.name.asc()).all() or Role.query.filter(Role.slug != "parent").order_by(Role.name.asc()).all()
     classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order.asc()).all()
     sections = Section.query.filter_by(school_id=sid).order_by(Section.name.asc()).all()
 

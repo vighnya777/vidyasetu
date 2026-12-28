@@ -149,84 +149,6 @@ def student_result_pdf(session_id):
     )
 
 
-def _verify_parent_owns_student(sid: int, student_id: int):
-    parent = Parent.query.filter_by(school_id=sid, user_id=current_user.id).first()
-    if not parent:
-        return None
-    link = StudentParent.query.filter_by(parent_id=parent.id, student_id=student_id).first()
-    if not link:
-        return None
-    return Student.query.filter_by(id=student_id, school_id=sid).first()
-
-
-@public_results_bp.route("/parent/results/<int:student_id>/<int:session_id>", methods=["GET"])
-@login_required
-def parent_result_detail(student_id, session_id):
-    if current_user.role_slug != "parent":
-        abort(403)
-    sid = current_school_id()
-    check_and_publish_scheduled_sessions(sid, base_url=request.url_root.rstrip("/"))
-    st = _verify_parent_owns_student(sid, student_id)
-    if not st:
-        abort(403)
-
-    rec = (
-        StudentResultRecord.query.join(ResultSession, StudentResultRecord.session_id == ResultSession.id)
-        .filter(
-            StudentResultRecord.school_id == sid,
-            StudentResultRecord.student_id == st.id,
-            StudentResultRecord.session_id == session_id,
-            ResultSession.status.in_(("Published", "Locked")),
-        )
-        .first()
-    )
-    if not rec:
-        abort(404)
-
-    return render_template(
-        "portals/results/detail.html",
-        student=st,
-        session_obj=rec.session,
-        record=rec,
-        pdf_url=url_for("public_results.parent_result_pdf", student_id=st.id, session_id=session_id),
-        back_url=url_for("portals.parent_dashboard"),
-        is_parent_view=True,
-    )
-
-
-@public_results_bp.route("/parent/results/<int:student_id>/<int:session_id>/pdf", methods=["GET"])
-@login_required
-def parent_result_pdf(student_id, session_id):
-    if current_user.role_slug != "parent":
-        abort(403)
-    sid = current_school_id()
-    st = _verify_parent_owns_student(sid, student_id)
-    if not st:
-        abort(403)
-
-    rec = (
-        StudentResultRecord.query.join(ResultSession, StudentResultRecord.session_id == ResultSession.id)
-        .filter(
-            StudentResultRecord.school_id == sid,
-            StudentResultRecord.student_id == st.id,
-            StudentResultRecord.session_id == session_id,
-            ResultSession.status.in_(("Published", "Locked")),
-        )
-        .first()
-    )
-    if not rec:
-        abort(404)
-
-    verify_url = url_for("public_results.verify_result", token=rec.verify_token, _external=True)
-    pdf_bytes = generate_official_report_card_pdf(g.school, rec.session, rec, verify_url)
-    roll = (st.roll_number or str(st.id)).replace("/", "-")
-    return Response(
-        pdf_bytes,
-        mimetype="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=Official_ReportCard_{roll}_{rec.session.id}.pdf"},
-    )
-
-
 @public_results_bp.route("/results/verify/<string:token>", methods=["GET"])
 def verify_result(token):
     """Public QR Code authenticity verification — strictly hides Draft/Unpublished sessions."""
@@ -322,9 +244,8 @@ def public_official_lookup():
                     step = (request.form.get("otp_step") or "send").strip()
                     norm_mob = normalize_indian_mobile(mobile_input)
                     parent_mob = normalize_indian_mobile(
-                        st.primary_parent.whatsapp_number
-                        if (st and st.primary_parent and st.primary_parent.whatsapp_number)
-                        else (st.user.phone if (st and st.user and st.user.phone) else "")
+                        (st.user.phone if (st and st.user and st.user.phone) else "")
+                        or (st.alternate_mobile if (st and getattr(st, "alternate_mobile", "")) else "")
                     )
                     if step == "send":
                         if rec and norm_mob and parent_mob and norm_mob == parent_mob:

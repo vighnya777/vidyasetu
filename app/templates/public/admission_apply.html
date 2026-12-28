@@ -58,7 +58,7 @@
       <div class="max-w-md mx-auto bg-[#F7F6F2] rounded-xl p-4 text-xs text-left space-y-1.5 border border-gray-200">
         <div class="flex justify-between"><span class="text-gray-500">Student Name</span><span class="font-semibold text-[#0D3B26]">{{ existing_pending.student_name }}</span></div>
         <div class="flex justify-between"><span class="text-gray-500">Class Applying</span><span class="font-semibold text-[#0D3B26]">{{ existing_pending.class_applying }}</span></div>
-        <div class="flex justify-between"><span class="text-gray-500">Parent WhatsApp</span><span class="font-semibold text-[#0D3B26]">{{ existing_pending.parent_whatsapp }}</span></div>
+        <div class="flex justify-between"><span class="text-gray-500">Student Mobile</span><span class="font-semibold text-[#0D3B26]">{{ existing_pending.parent_whatsapp }}</span></div>
       </div>
       <p class="text-xs text-gray-500 max-w-md mx-auto">
         Only one active admission request is allowed at a time. You can submit a new application only after the school administration approves or rejects this request.
@@ -120,26 +120,9 @@
                  class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('dob') }}">
           <div id="err_dob" class="{{ 'vs-hint-err' if errs.get('dob') else 'hidden' }}">{{ errs.get('dob', '') }}</div>
         </div>
-
-        <!-- Father's Name -->
+        <!-- Student Mobile / WhatsApp -->
         <div>
-          <label for="f_father_name" class="block text-xs font-semibold text-gray-700 mb-1">Father's Name *</label>
-          <input id="f_father_name" name="father_name" required value="{{ fd.get('father_name', '') }}" placeholder="Father's full name"
-                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('father_name') }}">
-          <div id="err_father_name" class="{{ 'vs-hint-err' if errs.get('father_name') else 'hidden' }}">{{ errs.get('father_name', '') }}</div>
-        </div>
-
-        <!-- Mother's Name -->
-        <div>
-          <label for="f_mother_name" class="block text-xs font-semibold text-gray-700 mb-1">Mother's Name</label>
-          <input id="f_mother_name" name="mother_name" value="{{ fd.get('mother_name', '') }}" placeholder="Mother's full name"
-                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('mother_name') }}">
-          <div id="err_mother_name" class="{{ 'vs-hint-err' if errs.get('mother_name') else 'hidden' }}">{{ errs.get('mother_name', '') }}</div>
-        </div>
-
-        <!-- Parent WhatsApp Mobile -->
-        <div>
-          <label for="f_parent_whatsapp" class="block text-xs font-semibold text-gray-700 mb-1">Parent WhatsApp Mobile (+91) *</label>
+          <label for="f_parent_whatsapp" class="block text-xs font-semibold text-gray-700 mb-1">Student Mobile / WhatsApp (+91) *</label>
           <input id="f_parent_whatsapp" name="parent_whatsapp" required inputmode="tel" value="{{ fd.get('parent_whatsapp', '') }}" placeholder="9876543210"
                  class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('parent_whatsapp') }}">
           <div id="err_parent_whatsapp" class="{{ 'vs-hint-err' if errs.get('parent_whatsapp') else 'hidden' }}">{{ errs.get('parent_whatsapp', '') }}</div>
@@ -147,8 +130,8 @@
 
         <!-- Parent Email -->
         <div>
-          <label for="f_parent_email" class="block text-xs font-semibold text-gray-700 mb-1">Parent / Applicant Email</label>
-          <input id="f_parent_email" type="email" name="parent_email" value="{{ fd.get('parent_email', '') }}" placeholder="parent@example.com"
+          <label for="f_parent_email" class="block text-xs font-semibold text-gray-700 mb-1">Student Email Address</label>
+          <input id="f_parent_email" type="email" name="parent_email" value="{{ fd.get('parent_email', '') }}" placeholder="student@example.com"
                  class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('parent_email') }}">
           <div id="err_parent_email" class="{{ 'vs-hint-err' if errs.get('parent_email') else 'hidden' }}">{{ errs.get('parent_email', '') }}</div>
         </div>
@@ -236,31 +219,11 @@
       if (/\d/.test(v)) return setFieldState(el, h, false, "Student name should not contain numbers.");
       return setFieldState(el, h, true, "✓ Valid student name");
     },
-    father_name: () => {
-      const el = document.getElementById("f_father_name");
-      const h = document.getElementById("err_father_name");
-      const v = (el.value || "").trim();
-      if (!v) return setFieldState(el, h, false, "Father's Name is required.");
-      if (v.length < 2 || /\d/.test(v)) {
-        return setFieldState(el, h, false, "Enter a valid father's name (letters only, min 2 characters).");
-      }
-      return setFieldState(el, h, true, "✓ Valid father's name");
-    },
-    mother_name: () => {
-      const el = document.getElementById("f_mother_name");
-      const h = document.getElementById("err_mother_name");
-      const v = (el.value || "").trim();
-      if (!v) return setFieldState(el, h, null, "");
-      if (v.length < 2 || /\d/.test(v)) {
-        return setFieldState(el, h, false, "Mother's name should contain letters only (min 2 characters).");
-      }
-      return setFieldState(el, h, true, "✓ Valid mother's name");
-    },
     parent_whatsapp: () => {
       const el = document.getElementById("f_parent_whatsapp");
       const h = document.getElementById("err_parent_whatsapp");
       const raw = (el.value || "").trim();
-      if (!raw) return setFieldState(el, h, false, "Parent WhatsApp mobile number is required.");
+      if (!raw) return setFieldState(el, h, false, "Student Mobile mobile number is required.");
       let digits = raw.replace(/\D/g, "");
       if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
       if (digits.startsWith("0") && digits.length === 11) digits = digits.slice(1);

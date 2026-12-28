@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Admin Panel{% endblock %} — VidyaSetu</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=42) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=43) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -115,16 +115,13 @@
           </details>
         {% endif %}
 
-        {% set notices_open = ep.startswith('communication.') or ep in ('smart.ptm', 'smart.certificates') %}
-        {% if can('communication') or (toggles.enable_ptm and can('ptm')) or (toggles.enable_certificates and can('certificates')) %}
+        {% set notices_open = ep.startswith('communication.') or ep == 'smart.certificates' %}
+        {% if can('communication') or (toggles.enable_certificates and can('certificates')) %}
           <details class="vs-nav-group" {% if notices_open %}open{% endif %}>
             <summary>Notices &amp; Comms</summary>
             <div class="vs-nav-group-body">
               {% if can('communication') %}
                 {{ nav_item('communication.index', 'Notices & WhatsApp', 'communication') }}
-              {% endif %}
-              {% if toggles.enable_ptm and can('ptm') %}
-                {{ nav_item('smart.ptm', 'PTM Slots', 'ptm') }}
               {% endif %}
               {% if toggles.enable_certificates and can('certificates') %}
                 {{ nav_item('smart.certificates', 'TC & Bonafide Reqs', 'certificates') }}

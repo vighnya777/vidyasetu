@@ -60,8 +60,6 @@ def _post_login_redirect(user):
         return redirect(nxt)
     if user.role_slug == "student":
         return redirect(url_for("portals.student_dashboard"))
-    if user.role_slug == "parent":
-        return redirect(url_for("portals.parent_dashboard"))
     if user.role_slug in ADMIN_ROLES:
         if session.get("privileged_verified"):
             return redirect(url_for("dashboard.index"))
@@ -192,8 +190,7 @@ def login():
             send_target = ""
             via_email = False
             if norm:
-                parent = Parent.query.filter_by(school_id=sid, whatsapp_number=norm).first()
-                target_user = parent.user if (parent and parent.user) else User.query.filter_by(phone=norm, is_active=True).first()
+                target_user = User.query.filter_by(phone=norm, is_active=True).first()
                 send_target = norm
             elif "@" in phone:
                 target_user = User.query.filter(func.lower(User.email) == phone.lower(), User.is_active.is_(True)).first()
@@ -226,7 +223,7 @@ def login():
             else:
                 if "@" in send_target:
                     via_email = True
-                otp, err = request_otp(sid, send_target, "parent_login", fallback_email=target_user.email, recipient_name=target_user.full_name)
+                otp, err = request_otp(sid, send_target, "otp_login", fallback_email=target_user.email, recipient_name=target_user.full_name)
                 if err:
                     flash(err, "danger")
                 else:
@@ -247,7 +244,7 @@ def login():
                 flash(f"Too many OTP verification attempts. Please wait {format_wait_time(max(rem_ip, rem_ac))}.", "danger")
                 return render_template("auth/login.html", mode="otp", step="verify", phone=phone, identifier=identifier, otp_preview=otp_preview), 429
             code = request.form.get("otp_code", "").strip()
-            ok, msg = verify_otp(phone, "parent_login", code)
+            ok, msg = verify_otp(phone, "otp_login", code)
             if not ok:
                 record_rate_hit("otp_verify_ip", f"login:{client_ip}", ip=client_ip, commit=False)
                 record_rate_hit("otp_verify_acct", f"login:{phone.lower()}", ip=client_ip, commit=True)
@@ -259,8 +256,7 @@ def login():
                     target_user = User.query.filter(func.lower(User.email) == phone.lower(), User.is_active.is_(True)).first()
                 else:
                     norm = normalize_indian_mobile(phone)
-                    parent = Parent.query.filter_by(school_id=sid, whatsapp_number=norm).first()
-                    target_user = parent.user if (parent and parent.user) else User.query.filter_by(phone=norm, is_active=True).first()
+                    target_user = User.query.filter_by(phone=norm, is_active=True).first()
                 if target_user:
                     ban_msg = _check_user_ban_message(target_user)
                     if ban_msg:
@@ -737,11 +733,6 @@ def forgot_password():
         masked_contact=masked_contact,
         field_error=field_error,
     )
-
-
-@auth_bp.route("/parent-login")
-def parent_login():
-    return redirect(url_for("auth.login", mode="otp"))
 
 
 @auth_bp.route("/student-login")

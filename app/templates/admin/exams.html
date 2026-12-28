@@ -42,7 +42,7 @@
           </div>
           <form method="POST" action="{{ url_for('exams.publish_exam', exam_id=selected_exam.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="vs-btn-primary px-4 py-2 text-xs">Publish Results & Notify Parents</button>
+            <button class="vs-btn-primary px-4 py-2 text-xs">Publish Results & Notify Students</button>
           </form>
         </div>
 
