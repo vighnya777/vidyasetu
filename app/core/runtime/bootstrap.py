@@ -190,7 +190,7 @@ def _sync_env_admins(school):
         ),
         (
             "school_admin",
-            "School Admin",
+            "Campus Admin",
             os.environ.get("DEFAULT_ADMIN_EMAIL", "").strip().lower(),
             os.environ.get("DEFAULT_ADMIN_PASSWORD", "").strip(),
             "principal123",
@@ -333,6 +333,11 @@ def _audit_and_fix_fourier_quiz_keys():
                 elif not asks_zero and len(a0_an_letters) == 1:
                     target_letter = a0_an_letters[0]
 
+            # Explanation-consistency fallback: if explanation explicitly states only b_n / sine terms survive
+            if not target_letter and len(only_bn_letters) == 1:
+                if ("only" in expl_plain and ("b_n" in expl_plain or "bn" in _norm_opt(q.explanation)) and ("sine" in expl_plain or "survive" in expl_plain or "a_0 = 0" in expl_plain or "a0=0" in _norm_opt(q.explanation))):
+                    target_letter = only_bn_letters[0]
+
             if target_letter and (q.correct_option or "").strip().upper() != target_letter:
                 old_opt = (q.correct_option or "").strip().upper()
                 q.correct_option = target_letter
@@ -467,6 +472,16 @@ def _clean_legacy_cms_and_templates():
                 n.content = nc.replace("K-12, ", "").replace("transstudent", "transparent").replace("Transstudent", "Transparent")
                 changed = True
 
+        for sch in School.query.all():
+            if (sch.tagline or "").strip() == "Smart School. Brighter Future.":
+                sch.tagline = "Smart Campus. Brighter Future."
+                changed = True
+
+        sa_role = Role.query.filter_by(slug="school_admin").first()
+        if sa_role and sa_role.name == "School Admin":
+            sa_role.name = "Campus Admin"
+            changed = True
+
         if changed:
             db.session.commit()
     except Exception:
@@ -543,7 +558,7 @@ def ensure_database_ready(app):
         school = School(
             name=os.environ.get("DEFAULT_SCHOOL_NAME", "VidyaSetu"),
             slug="vidyasetu",
-            tagline="Smart School. Brighter Future.",
+            tagline="Smart Campus. Brighter Future.",
             address="Plot 42, Vidya Nagar, Pune, Maharashtra 411038",
             phone="+919820011223",
             email="office@vidyasetu.in",
@@ -562,7 +577,7 @@ def ensure_database_ready(app):
         # 2. Roles & Permissions
         role_defs = [
             ("Super Admin", "super_admin"),
-            ("School Admin", "school_admin"),
+            ("Campus Admin", "school_admin"),
             ("Vice Principal", "vice_principal"),
             ("Teacher", "teacher"),
             ("Accountant", "accountant"),
@@ -667,8 +682,21 @@ def ensure_database_ready(app):
         ]:
             db.session.add(House(school_id=school.id, name=hname, color=hcol, points=pts))
 
-        for i in range(1, 11):
-            c = SchoolClass(school_id=school.id, name=f"Class {i}", numeric_order=i, seat_capacity=80)
+        college_programs = [
+            "FY (First Year)",
+            "SY (Second Year)",
+            "TY (Third Year)",
+            "Semester 1",
+            "Semester 2",
+            "Semester 3",
+            "Semester 4",
+            "Semester 5",
+            "Semester 6",
+            "Semester 7",
+            "Semester 8",
+        ]
+        for i, cname in enumerate(college_programs, 1):
+            c = SchoolClass(school_id=school.id, name=cname, numeric_order=i, seat_capacity=80)
             db.session.add(c)
             db.session.flush()
             for sec_name in ("A", "B"):
