@@ -13,7 +13,7 @@
     <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-bold">{{ records|length }} Published Result{{ '' if records|length == 1 else 's' }}</span>
   </div>
 
-  <!-- Term Progress Trend Graph (when >= 1 published result) -->
+  {# Term Progress Trend Graph (when at least 1 published result) #}
   {% if trend_points|length >= 1 %}
   <div class="vs-card p-5 sm:p-6 space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">

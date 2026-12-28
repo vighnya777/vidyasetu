@@ -109,7 +109,7 @@
       No subjects configured for this session. <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}" class="text-emerald-700 font-bold underline">Add subjects first &rarr;</a>
     </div>
   {% else %}
-  <!-- Mobile Student Quick Switcher (visible < lg) -->
+  {# Mobile Student Quick Switcher (visible below lg) #}
   <div class="vs-card p-3.5 space-y-2.5 lg:hidden">
     <div class="flex items-center justify-between gap-2">
       <label for="mobileStudentSelect" class="font-bold text-[#0D3B26]">Jump to Student</label>
@@ -308,11 +308,17 @@
     return Math.round((pct + Number.EPSILON) * 100) / 100;
   }
 
+  const SORTED_GRADE_SCALE = (Array.isArray(GRADE_SCALE) ? GRADE_SCALE.slice() : []).sort(
+    (a, b) => Number(b.min_pct ?? b.min ?? 0) - Number(a.min_pct ?? a.min ?? 0)
+  );
+
   function computeGrade(pct) {
-    for (const band of GRADE_SCALE) {
-      if (pct >= Number(band.min || 0)) return band.grade || 'E';
+    const val = Number(pct || 0);
+    for (const band of SORTED_GRADE_SCALE) {
+      const minThreshold = Number(band.min_pct ?? band.min ?? 0);
+      if (val >= minThreshold) return band.grade || 'E';
     }
-    return GRADE_SCALE.length ? GRADE_SCALE[GRADE_SCALE.length - 1].grade : 'E';
+    return SORTED_GRADE_SCALE.length ? (SORTED_GRADE_SCALE[SORTED_GRADE_SCALE.length - 1].grade || 'E') : 'E';
   }
 
   function setSaveState(state, msg) {
@@ -687,9 +693,28 @@
       // Sync authoritative server record into STUDENTS[currentIndex]
       STUDENTS[currentIndex] = data.student;
       if (data.summary) {
-        document.getElementById('sumAvg').textContent = data.summary.avg_pct;
-        document.getElementById('sumHigh').textContent = data.summary.highest_pct;
-        document.getElementById('sumPass').textContent = data.summary.pass_pct;
+        const avgEl = document.getElementById('sumAvg');
+        const highEl = document.getElementById('sumHigh');
+        const passEl = document.getElementById('sumPass');
+        if (avgEl) avgEl.textContent = data.summary.avg_pct;
+        if (highEl) highEl.textContent = data.summary.highest_pct;
+        if (passEl) passEl.textContent = data.summary.pass_pct;
+      }
+      // Immediately update card live summary + subject badges + header/dropdown percentages without reload
+      readAndValidateCurrentForm();
+      if (data.student) {
+        const totEl = document.getElementById('liveTotal');
+        const pctEl = document.getElementById('livePct');
+        const grdEl = document.getElementById('liveGrade');
+        const stEl = document.getElementById('liveStatus');
+        if (totEl) totEl.textContent = `${Math.round((data.student.total_obtained || 0) * 100) / 100}/${Math.round((data.student.total_max || 0) * 100) / 100}`;
+        if (pctEl) pctEl.textContent = `${data.student.percentage}%`;
+        if (grdEl) grdEl.textContent = data.student.grade || '—';
+        if (stEl) {
+          const st = data.student.result_status || 'Incomplete';
+          stEl.textContent = st;
+          stEl.className = 'text-base font-extrabold mt-0.5 ' + (st === 'Pass' ? 'text-emerald-700' : (st === 'Fail' ? 'text-red-600' : 'text-amber-700'));
+        }
       }
       isDirty = false;
       isSaving = false;
