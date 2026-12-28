@@ -891,31 +891,65 @@ function filterMaterials() {
 <!-- ============================================================ -->
 <!-- APPLICANT / USER DASHBOARD (BEFORE ADMISSION APPROVAL)       -->
 <!-- ============================================================ -->
+{% set latest_adm = my_admissions[0] if my_admissions else None %}
 <div data-st-panel="overview" class="space-y-6">
   <div class="vs-card p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4">
     <div class="space-y-1">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900">
-          <span class="vs-live-dot"></span> Verified Student Account
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ 'bg-amber-100 text-amber-900' if latest_adm and latest_adm.status in ('Pending', 'Waitlisted') else 'bg-emerald-100 text-emerald-900' }}">
+          <span class="vs-live-dot"></span>
+          {% if latest_adm %}
+            Application {{ latest_adm.status }} ({{ latest_adm.application_no }})
+          {% else %}
+            Verified Student Account
+          {% endif %}
         </span>
         <span class="text-xs text-gray-500">@{{ current_user.username or 'student' }}</span>
       </div>
       <h2 class="text-2xl font-extrabold text-[#0D3B26]">Welcome, {{ current_user.full_name }}</h2>
       <p class="text-xs text-gray-600">
-        {{ current_user.email }} • Complete your Online Admission Form to unlock your full Enrolled Student Portal.
+        {% if latest_adm and latest_adm.status in ('Pending', 'Waitlisted') %}
+          {{ current_user.email }} • Your admission application <strong>{{ latest_adm.application_no }}</strong> for <strong>{{ latest_adm.class_applying }}</strong> has been submitted and is under review by the college administration.
+        {% elif latest_adm and latest_adm.status == 'Rejected' %}
+          {{ current_user.email }} • Application {{ latest_adm.application_no }} was not approved. You may submit a revised application below.
+        {% else %}
+          {{ current_user.email }} • Complete your Online Admission Form to unlock your full Enrolled Student Portal.
+        {% endif %}
       </p>
     </div>
     <div class="flex flex-wrap gap-2.5">
-      {% if toggles.get('enable_admissions', True) %}
+      {% if latest_adm and latest_adm.status in ('Pending', 'Waitlisted') %}
+        <a href="{{ url_for('public.admission_status') }}" class="vs-btn-primary px-5 py-3 text-xs inline-flex items-center gap-2">
+          Track Application Status →
+        </a>
+      {% elif toggles.get('enable_admissions', True) %}
         <a href="{{ url_for('public.admission_apply') }}" class="vs-btn-primary px-5 py-3 text-xs inline-flex items-center gap-2">
           {{ ui_icon('admissions', 16) }} Apply for Admission →
         </a>
+        <a href="{{ url_for('public.admission_status') }}" class="px-4 py-3 text-xs font-semibold text-[#0D3B26] bg-white border border-gray-300 rounded-xl hover:bg-gray-50">
+          Track Status
+        </a>
       {% endif %}
-      <a href="{{ url_for('public.admission_status') }}" class="px-4 py-3 text-xs font-semibold text-[#0D3B26] bg-white border border-gray-300 rounded-xl hover:bg-gray-50">
-        Track Status
-      </a>
     </div>
   </div>
+
+  {% if latest_adm %}
+  <div class="vs-card p-5 border-l-4 {{ 'border-l-amber-500' if latest_adm.status in ('Pending', 'Waitlisted') else ('border-l-emerald-600' if latest_adm.status == 'Approved' else 'border-l-red-500') }}">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Active Admission Application</div>
+        <div class="text-base font-extrabold text-[#0D3B26] mt-0.5">{{ latest_adm.student_name }} — {{ latest_adm.class_applying }}</div>
+        <div class="text-xs text-gray-600 mt-1">
+          Application No: <span class="font-mono font-bold text-[#0D3B26]">{{ latest_adm.application_no }}</span>
+          {% if latest_adm.created_at %} • Submitted {{ latest_adm.created_at.strftime('%d %b %Y') }}{% endif %}
+        </div>
+      </div>
+      <span class="px-3 py-1 rounded-full text-xs font-bold {{ 'bg-emerald-100 text-emerald-900' if latest_adm.status == 'Approved' else ('bg-red-100 text-red-800' if latest_adm.status == 'Rejected' else 'bg-amber-100 text-amber-900') }}">
+        {{ 'Under Review' if latest_adm.status == 'Pending' else latest_adm.status }}
+      </span>
+    </div>
+  </div>
+  {% endif %}
 
   <!-- 4-Stage Admission Progress Stepper -->
   <div class="vs-card p-6">
@@ -932,15 +966,29 @@ function filterMaterials() {
         <div class="text-sm font-bold text-[#0D3B26] mt-1">Email Verified</div>
         <p class="text-xs text-gray-600 mt-0.5">OTP verified via MailSetu</p>
       </div>
-      <div class="p-4 rounded-xl {{ 'bg-emerald-50 border-emerald-200' if my_admissions else 'bg-[#F7F6F2] border-gray-200' }} border">
-        <div class="text-[11px] font-extrabold {{ 'text-emerald-800' if my_admissions else 'text-[#0D3B26]' }} uppercase">Step 3 • {{ 'Submitted' if my_admissions else 'Next Action' }}</div>
+      <div class="p-4 rounded-xl {{ 'bg-emerald-50 border-emerald-200' if latest_adm else 'bg-[#F7F6F2] border-gray-200' }} border">
+        <div class="text-[11px] font-extrabold {{ 'text-emerald-800' if latest_adm else 'text-[#0D3B26]' }} uppercase">Step 3 • {{ 'Done' if latest_adm else 'Next Action' }}</div>
         <div class="text-sm font-bold text-[#0D3B26] mt-1">Admission Application</div>
-        <p class="text-xs text-gray-600 mt-0.5">{{ my_admissions|length ~ ' application(s) submitted' if my_admissions else 'Submit form & documents' }}</p>
+        <p class="text-xs text-gray-600 mt-0.5">
+          {% if latest_adm %}
+            Submitted ({{ latest_adm.application_no }})
+          {% else %}
+            Submit form &amp; documents
+          {% endif %}
+        </p>
       </div>
-      <div class="p-4 rounded-xl bg-[#F7F6F2] border border-gray-200">
-        <div class="text-[11px] font-extrabold text-gray-500 uppercase">Step 4 • Pending</div>
+      <div class="p-4 rounded-xl {{ 'bg-amber-50 border-amber-200' if latest_adm and latest_adm.status in ('Pending', 'Waitlisted') else ('bg-emerald-50 border-emerald-200' if latest_adm and latest_adm.status == 'Approved' else 'bg-[#F7F6F2] border-gray-200') }} border">
+        <div class="text-[11px] font-extrabold {{ 'text-amber-800' if latest_adm and latest_adm.status in ('Pending', 'Waitlisted') else ('text-emerald-800' if latest_adm and latest_adm.status == 'Approved' else 'text-gray-500') }} uppercase">
+          Step 4 • {{ 'Under Review' if latest_adm and latest_adm.status in ('Pending', 'Waitlisted') else (latest_adm.status if latest_adm else 'Pending') }}
+        </div>
         <div class="text-sm font-bold text-[#0D3B26] mt-1">Enrollment &amp; Roll No</div>
-        <p class="text-xs text-gray-600 mt-0.5">Unlocks full Student Portal</p>
+        <p class="text-xs text-gray-600 mt-0.5">
+          {% if latest_adm and latest_adm.status in ('Pending', 'Waitlisted') %}
+            Awaiting admin approval to unlock full portal
+          {% else %}
+            Unlocks full Student Portal
+          {% endif %}
+        </p>
       </div>
     </div>
   </div>

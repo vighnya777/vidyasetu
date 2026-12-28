@@ -320,15 +320,24 @@ def register():
         confirm_password = request.form.get("confirm_password", "")
         form_data = {"username": username, "email": email}
 
-        if not _USERNAME_RE.match(username):
+        u_valid = bool(_USERNAME_RE.match(username))
+        e_valid = bool(_EMAIL_RE.match(email))
+        if not u_valid:
             errors["username"] = "Username must be 3–30 characters (letters, numbers, underscores)."
-        elif User.query.filter(func.lower(User.username) == username.lower()).first():
-            errors["username"] = "This username is already taken."
-
-        if not _EMAIL_RE.match(email):
+        if not e_valid:
             errors["email"] = "Please enter a valid email address."
-        elif User.query.filter(func.lower(User.email) == email).first():
-            errors["email"] = "This email is already registered."
+        if u_valid or e_valid:
+            dup_conds = []
+            if u_valid:
+                dup_conds.append(func.lower(User.username) == username.lower())
+            if e_valid:
+                dup_conds.append(func.lower(User.email) == email)
+            existing_rows = User.query.with_entities(User.username, User.email).filter(db.or_(*dup_conds)).all()
+            for ex_u, ex_e in existing_rows:
+                if u_valid and (ex_u or "").lower() == username.lower():
+                    errors["username"] = "This username is already taken."
+                if e_valid and (ex_e or "").lower() == email:
+                    errors["email"] = "This email is already registered."
 
         if len(password) < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
             errors["password"] = "Password must be at least 8 characters and include both letters and numbers."
@@ -354,15 +363,13 @@ def register():
                 )
                 u.set_password(password)
                 db.session.add(u)
+                db.session.flush()
+                log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email})", school_id=sid, commit=False)
                 db.session.commit()
             except Exception:
                 db.session.rollback()
                 errors["email"] = "Could not create account right now. This username or email may already exist."
                 return render_template("auth/register.html", errors=errors, form_data=form_data), 400
-            try:
-                log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email})", school_id=sid)
-            except Exception:
-                db.session.rollback()
             session["pending_verify_email"] = u.email
             try:
                 otp, err = request_email_otp(sid, u.email, purpose="email_verify", recipient_name=u.full_name)

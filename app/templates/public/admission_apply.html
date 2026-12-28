@@ -81,6 +81,20 @@
         </div>
       </div>
 
+      <div id="formErrorSummary" role="alert" class="{{ '' if errs else 'hidden ' }}mb-5 p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 space-y-1.5">
+        <div class="font-bold text-red-900 flex items-center gap-1.5">
+          <span>⚠</span>
+          <span>Please fix the highlighted fields below before submitting:</span>
+        </div>
+        <ul id="formErrorList" class="list-disc pl-5 space-y-1">
+          {% for fk, fmsg in errs.items() %}
+            <li>
+              <a href="#f_{{ fk }}" class="underline font-semibold hover:text-red-950">{{ (field_labels or {}).get(fk, fk.replace('_', ' ')|title) }}</a>: {{ fmsg }}
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+
       <form id="admissionForm" method="POST" enctype="multipart/form-data" novalidate class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
@@ -94,7 +108,7 @@
 
         <!-- Class Applying For -->
         <div>
-          <label for="f_class_id" class="block text-xs font-semibold text-gray-700 mb-1">Class Applying For *</label>
+          <label for="f_class_id" class="block text-xs font-semibold text-gray-700 mb-1">Class / Program Applying For *</label>
           <select id="f_class_id" name="class_id" required class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white {{ 'vs-field-err' if errs.get('class_id') }}">
             {% for c in classes %}
               <option value="{{ c.id }}" {{ 'selected' if fd.get('class_id')|string == c.id|string }}>{{ c.name }}</option>
@@ -136,10 +150,18 @@
           <div id="err_parent_email" class="{{ 'vs-hint-err' if errs.get('parent_email') else 'hidden' }}">{{ errs.get('parent_email', '') }}</div>
         </div>
 
-        <!-- Previous School -->
+        <!-- Emergency Contact (Single Optional Field) -->
         <div class="sm:col-span-2">
-          <label for="f_previous_school" class="block text-xs font-semibold text-gray-700 mb-1">Previous School (if any)</label>
-          <input id="f_previous_school" name="previous_school" value="{{ fd.get('previous_school', '') }}" placeholder="Previous school name"
+          <label for="f_emergency_contact" class="block text-xs font-semibold text-gray-700 mb-1">Emergency Contact (Optional)</label>
+          <input id="f_emergency_contact" name="emergency_contact" value="{{ fd.get('emergency_contact', '') }}" placeholder="Contact name & mobile number (e.g. Rakesh Sharma, 9876543210)"
+                 class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 {{ 'vs-field-err' if errs.get('emergency_contact') }}">
+          <div id="err_emergency_contact" class="{{ 'vs-hint-err' if errs.get('emergency_contact') else 'hidden' }}">{{ errs.get('emergency_contact', '') }}</div>
+        </div>
+
+        <!-- Previous College / Institution -->
+        <div class="sm:col-span-2">
+          <label for="f_previous_school" class="block text-xs font-semibold text-gray-700 mb-1">Previous College / Institution (if any)</label>
+          <input id="f_previous_school" name="previous_school" value="{{ fd.get('previous_school', '') }}" placeholder="Previous college or institution name"
                  class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
         </div>
 
@@ -223,7 +245,7 @@
       const el = document.getElementById("f_parent_whatsapp");
       const h = document.getElementById("err_parent_whatsapp");
       const raw = (el.value || "").trim();
-      if (!raw) return setFieldState(el, h, false, "Student Mobile mobile number is required.");
+      if (!raw) return setFieldState(el, h, false, "Student Mobile / WhatsApp number is required.");
       let digits = raw.replace(/\D/g, "");
       if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
       if (digits.startsWith("0") && digits.length === 11) digits = digits.slice(1);
@@ -256,8 +278,8 @@
       if (isNaN(dt.getTime())) return setFieldState(el, h, false, "Invalid date format.");
       if (dt > today) return setFieldState(el, h, false, "Date of birth cannot be in the future.");
       const age = (today - dt) / (365.25 * 24 * 3600 * 1000);
-      if (age < 2 || age > 30) {
-        return setFieldState(el, h, false, "Please enter a valid student date of birth (age 2 to 30 years).");
+      if (age < 5 || age > 80) {
+        return setFieldState(el, h, false, "Please enter a valid student date of birth.");
       }
       return setFieldState(el, h, true, "✓ Valid date of birth");
     },
@@ -266,8 +288,8 @@
       const h = document.getElementById("err_address");
       const v = (el.value || "").trim();
       if (!v) return setFieldState(el, h, null, "");
-      if (v.length < 8) {
-        return setFieldState(el, h, false, "Please enter a complete residential address (at least 8 characters).");
+      if (v.length < 5) {
+        return setFieldState(el, h, false, "Please enter a complete residential address (at least 5 characters).");
       }
       return setFieldState(el, h, true, "✓ Address looks complete");
     },
@@ -312,20 +334,53 @@
     el.addEventListener("change", validators[name]);
   });
 
-  // Full validation on form submit -> scroll & focus first invalid field
+  const fieldLabels = {
+    student_name: "Student Full Name",
+    class_id: "Class / Program Applying For",
+    dob: "Date of Birth",
+    parent_whatsapp: "Student Mobile / WhatsApp",
+    parent_email: "Student Email Address",
+    emergency_contact: "Emergency Contact",
+    address: "Residential Address",
+    document: "Supporting Document",
+    consent: "DPDP Consent",
+  };
+
+  // Auto-scroll to first server-side error on page load so no error is ever silent
+  const existingErr = form.querySelector(".vs-field-err");
+  const summaryBox = document.getElementById("formErrorSummary");
+  if (existingErr) {
+    (summaryBox && !summaryBox.classList.contains("hidden") ? summaryBox : existingErr).scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => { try { existingErr.focus(); } catch (e) {} }, 250);
+  }
+
+  // Full validation on form submit -> show summary + scroll & focus first invalid field
   form.addEventListener("submit", (e) => {
     const order = ["student_name", "dob", "parent_whatsapp", "parent_email", "address", "document", "consent"];
     let firstInvalid = null;
+    const failedItems = [];
     for (const key of order) {
       const ok = validators[key]();
-      if (!ok && !firstInvalid) {
-        firstInvalid = document.getElementById("f_" + key);
+      if (!ok) {
+        const el = document.getElementById("f_" + key);
+        const h = document.getElementById("err_" + key);
+        if (!firstInvalid && el) firstInvalid = el;
+        failedItems.push({ key, label: fieldLabels[key] || key, msg: (h && h.textContent || "").replace(/^⚠\s*/, "") });
       }
     }
+    const summaryList = document.getElementById("formErrorList");
     if (firstInvalid) {
       e.preventDefault();
+      if (summaryBox && summaryList) {
+        summaryList.innerHTML = failedItems.map(it =>
+          `<li><a href="#f_${it.key}" class="underline font-semibold hover:text-red-950">${it.label}</a>: ${it.msg}</li>`
+        ).join("");
+        summaryBox.classList.remove("hidden");
+      }
       firstInvalid.scrollIntoView({ behavior: "smooth", block: "center" });
-      setTimeout(() => firstInvalid.focus(), 250);
+      setTimeout(() => { try { firstInvalid.focus(); } catch (err) {} }, 250);
+    } else if (summaryBox) {
+      summaryBox.classList.add("hidden");
     }
   });
 })();

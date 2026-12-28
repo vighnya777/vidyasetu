@@ -38,6 +38,7 @@ from app.models import (
     TimetableSlot,
     TransportAssignment,
     TransportTripAlert,
+    User,
 )
 from app.services.billing.payments import record_payment_and_receipt
 from app.services.documents.pdf_service import generate_certificate_pdf
@@ -85,6 +86,43 @@ def student_dashboard():
         .filter_by(school_id=sid, user_id=current_user.id)
         .first()
     )
+    # Self-healing link: if user has an Approved Admission whose Student is unlinked or on a dummy account, link now
+    if not st and current_user.role_slug == "student":
+        adm_conds = [Admission.user_id == current_user.id]
+        if current_user.email:
+            adm_conds.append(db.func.lower(Admission.parent_email) == current_user.email.strip().lower())
+        if current_user.phone:
+            ph = current_user.phone.strip()
+            d10 = "".join(ch for ch in ph if ch.isdigit())[-10:]
+            adm_conds.append(Admission.parent_whatsapp == ph)
+            if d10:
+                adm_conds.append(Admission.parent_whatsapp == d10)
+                adm_conds.append(Admission.parent_whatsapp == f"+91{d10}")
+        approved_adm = (
+            Admission.query.filter(
+                Admission.school_id == sid,
+                Admission.status == "Approved",
+                Admission.approved_student_id.isnot(None),
+                db.or_(*adm_conds),
+            )
+            .order_by(Admission.id.desc())
+            .first()
+        )
+        if approved_adm and approved_adm.approved_student_id:
+            cand_st = (
+                Student.query.options(joinedload(Student.school_class), joinedload(Student.section))
+                .filter_by(id=approved_adm.approved_student_id, school_id=sid)
+                .first()
+            )
+            if cand_st:
+                cur_u = db.session.get(User, cand_st.user_id) if cand_st.user_id else None
+                if not cur_u or (cur_u.email or "").lower().endswith("@vidyasetu.local"):
+                    cand_st.user_id = current_user.id
+                    approved_adm.user_id = current_user.id
+                    if not current_user.full_name or current_user.full_name == current_user.username:
+                        current_user.full_name = cand_st.full_name
+                    db.session.commit()
+                    st = cand_st
     if not st and current_user.role_slug == "super_admin":
         st = (
             Student.query.options(joinedload(Student.school_class), joinedload(Student.section))
@@ -330,20 +368,24 @@ def student_dashboard():
         )
     my_admissions = []
     if not st:
-        filters = []
+        filters = [Admission.user_id == current_user.id]
         if current_user.email:
-            filters.append(db.func.lower(Admission.parent_email) == current_user.email.lower())
+            filters.append(db.func.lower(Admission.parent_email) == current_user.email.strip().lower())
         if current_user.phone:
-            filters.append(Admission.parent_whatsapp == current_user.phone)
-        if filters:
-            my_admissions = (
-                Admission.query.filter(
-                    Admission.school_id == sid,
-                    db.or_(*filters),
-                )
-                .order_by(Admission.created_at.desc())
-                .all()
+            ph = current_user.phone.strip()
+            d10 = "".join(ch for ch in ph if ch.isdigit())[-10:]
+            filters.append(Admission.parent_whatsapp == ph)
+            if d10:
+                filters.append(Admission.parent_whatsapp == d10)
+                filters.append(Admission.parent_whatsapp == f"+91{d10}")
+        my_admissions = (
+            Admission.query.filter(
+                Admission.school_id == sid,
+                db.or_(*filters),
             )
+            .order_by(Admission.created_at.desc())
+            .all()
+        )
     def _safe_st(name, fn, default):
         try:
             return fn()

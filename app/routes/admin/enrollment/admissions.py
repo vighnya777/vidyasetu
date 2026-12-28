@@ -99,23 +99,36 @@ def approve(adm_id):
         flash("Admission is already approved.", "info")
         return redirect(url_for("admissions.index"))
 
-    # Resolve class & section
+    # Resolve class & section (auto-create default section A if class has none)
     sc = adm.school_class or SchoolClass.query.filter_by(school_id=sid, name=adm.class_applying).first() or SchoolClass.query.filter_by(school_id=sid, is_archived=False).first()
+    if not sc:
+        flash("No active class found to enroll this student. Please create a class first.", "danger")
+        return redirect(url_for("admissions.index"))
     sec = Section.query.filter_by(school_id=sid, class_id=sc.id).first()
+    if not sec:
+        sec = Section(school_id=sid, class_id=sc.id, name="A", room_no="R-101")
+        db.session.add(sec)
+        db.session.flush()
 
-    # Generate roll number & admission number
+    # Generate unique roll number & admission number
     next_roll = 1001 + Student.query.filter_by(school_id=sid).count() + 100
+    while Student.query.filter_by(school_id=sid, roll_number=str(next_roll)).first():
+        next_roll += 1
     adm_no = f"ADM-{datetime.utcnow().year}-{next_roll}"
 
     parts = adm.student_name.strip().split(" ", 1)
     first_name = parts[0]
     last_name = parts[1] if len(parts) > 1 else ""
 
-    # Link existing registered applicant user if found (upgrades them to Full Student Portal), else create student user account
-    student_role = Role.query.filter_by(slug="student").first()
+    # Link existing registered applicant user (1: adm.user_id, 2: email, 3: normalized phone), else create student user
+    student_role = Role.query.filter_by(school_id=sid, slug="student").first() or Role.query.filter_by(slug="student").first()
     st_user = None
     if student_role:
-        if adm.parent_email:
+        if adm.user_id:
+            candidate = db.session.get(User, adm.user_id)
+            if candidate and not Student.query.filter_by(school_id=sid, user_id=candidate.id).first():
+                st_user = candidate
+        if not st_user and adm.parent_email:
             candidate = User.query.filter(
                 db.func.lower(User.email) == adm.parent_email.strip().lower(),
                 User.role_id == student_role.id,
@@ -123,12 +136,26 @@ def approve(adm_id):
             if candidate and not Student.query.filter_by(school_id=sid, user_id=candidate.id).first():
                 st_user = candidate
         if not st_user and adm.parent_whatsapp:
-            candidate = User.query.filter_by(phone=adm.parent_whatsapp, role_id=student_role.id).first()
+            raw_ph = adm.parent_whatsapp.strip()
+            digits10 = "".join(ch for ch in raw_ph if ch.isdigit())[-10:]
+            phone_cands = [raw_ph]
+            if digits10:
+                phone_cands.extend([digits10, f"+91{digits10}"])
+            candidate = User.query.filter(
+                User.phone.in_(list(dict.fromkeys(phone_cands))),
+                User.role_id == student_role.id,
+            ).first()
             if candidate and not Student.query.filter_by(school_id=sid, user_id=candidate.id).first():
                 st_user = candidate
         if st_user:
+            if st_user.role_slug not in ("super_admin", "school_admin", "teacher"):
+                st_user.role_id = student_role.id
+            st_user.is_active = True
             st_user.full_name = adm.student_name
             st_user.email_verified = True
+            if not st_user.phone and adm.parent_whatsapp:
+                st_user.phone = adm.parent_whatsapp
+            adm.user_id = st_user.id
         else:
             st_email = f"student.{next_roll}@vidyasetu.local"
             st_user = User.query.filter_by(email=st_email).first()
@@ -144,6 +171,7 @@ def approve(adm_id):
                 st_user.set_password("student123")
                 db.session.add(st_user)
                 db.session.flush()
+            adm.user_id = st_user.id
 
     student = Student(
         school_id=sid,
@@ -163,40 +191,6 @@ def approve(adm_id):
     db.session.add(student)
     db.session.flush()
 
-    # Create or link parent account
-    parent = Parent.query.filter_by(school_id=sid, whatsapp_number=adm.parent_whatsapp).first()
-    if not parent:
-        parent_role = Role.query.filter_by(slug="parent").first()
-        p_email = adm.parent_email or f"parent.{adm.parent_whatsapp.replace('+', '')}@vidyasetu.local"
-        p_user = User.query.filter_by(email=p_email).first()
-        if not p_user and parent_role:
-            p_user = User(
-                school_id=sid,
-                role_id=parent_role.id,
-                full_name=adm.father_name or adm.mother_name or f"Parent of {adm.student_name}",
-                email=p_email,
-                phone=adm.parent_whatsapp,
-            )
-            p_user.set_password("parent123")
-            db.session.add(p_user)
-            db.session.flush()
-        parent = Parent(
-            school_id=sid,
-            user_id=p_user.id if p_user else None,
-            father_name=adm.father_name,
-            mother_name=adm.mother_name,
-            primary_mobile=adm.parent_whatsapp,
-            whatsapp_number=adm.parent_whatsapp,
-            email=adm.parent_email,
-            address=adm.address,
-        )
-        db.session.add(parent)
-        db.session.flush()
-
-    db.session.add(
-        StudentParent(school_id=sid, student_id=student.id, parent_id=parent.id, relationship_type="Parent")
-    )
-
     # Auto-create admission + first fee invoice
     fs = FeeStructure.query.filter_by(school_id=sid, class_id=sc.id).first()
     fee_amount = fs.amount if fs else 2500.0
@@ -205,7 +199,7 @@ def approve(adm_id):
         school_id=sid,
         invoice_no=inv_no,
         student_id=student.id,
-        fee_label=f"Admission & Tuition Fee ({sc.name})",
+        fee_label=f"Admission & Tuition Fee ({student.class_section})",
         total_amount=fee_amount,
         due_date=date.today() + timedelta(days=10),
         status="Due",
@@ -220,9 +214,9 @@ def approve(adm_id):
     send_whatsapp(
         sid,
         adm.parent_whatsapp,
-        f"Congratulations! Admission for {student.full_name} ({student.class_section}) at {g.school.name} is APPROVED. Roll No: {student.roll_number}. Invoice {inv_no} (INR {fee_amount:,.0f}) is ready in your Parent Portal. - Powered by VidyaSetu",
+        f"Congratulations! Admission for {student.full_name} ({student.class_section}) at {g.school.name} is APPROVED. Roll No: {student.roll_number}. Invoice {inv_no} (INR {fee_amount:,.0f}) is ready in your Student Portal. - Powered by VidyaSetu",
         template_code="admission_welcome",
-        recipient_name=parent.father_name or student.full_name,
+        recipient_name=student.full_name,
         dedupe_key=f"adm-welcome-{adm.id}",
     )
 

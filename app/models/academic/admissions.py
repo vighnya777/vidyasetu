@@ -24,6 +24,7 @@ class Admission(TimestampMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
     application_no = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
     enquiry_id = db.Column(db.Integer, db.ForeignKey("enquiries.id"), nullable=True)
     student_name = db.Column(db.String(150), nullable=False)
     gender = db.Column(db.String(20), default="Male")
@@ -34,6 +35,7 @@ class Admission(TimestampMixin, db.Model):
     mother_name = db.Column(db.String(150), default="")
     parent_whatsapp = db.Column(db.String(20), nullable=False, index=True)
     parent_email = db.Column(db.String(150), default="")
+    emergency_contact = db.Column(db.String(150), default="")
     address = db.Column(db.Text, default="")
     previous_school = db.Column(db.String(200), default="")
     documents_verified = db.Column(db.Boolean, default=False)
@@ -43,6 +45,7 @@ class Admission(TimestampMixin, db.Model):
     consent_accepted = db.Column(db.Boolean, default=True)
 
     school_class = db.relationship("SchoolClass")
+    applicant_user = db.relationship("User", foreign_keys=[user_id])
 
 
 class CareerApplication(TimestampMixin, db.Model):

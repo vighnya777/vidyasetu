@@ -143,8 +143,10 @@ def admission_redirect():
     return redirect(url_for("public.admission_apply"))
 
 
-def _find_pending_admission(school_id: int, emails=(), phones=()):
+def _find_pending_admission(school_id: int, user_id=None, emails=(), phones=()):
     conds = []
+    if user_id:
+        conds.append(Admission.user_id == user_id)
     clean_emails = {e.strip().lower() for e in emails if e and "@" in e}
     clean_phones = {normalize_indian_mobile(p) for p in phones if p}
     clean_phones.discard("")
@@ -152,6 +154,8 @@ def _find_pending_admission(school_id: int, emails=(), phones=()):
         conds.append(func.lower(Admission.parent_email) == em)
     for ph in clean_phones:
         conds.append(Admission.parent_whatsapp == ph)
+        if len(ph) >= 10:
+            conds.append(Admission.parent_whatsapp == ph[-10:])
     if not conds:
         return None
     return (
@@ -165,22 +169,40 @@ def _find_pending_admission(school_id: int, emails=(), phones=()):
     )
 
 
+_ADMISSION_FIELD_LABELS = {
+    "student_name": "Student Full Name",
+    "class_id": "Class / Program Applying For",
+    "dob": "Date of Birth",
+    "parent_whatsapp": "Student Mobile / WhatsApp",
+    "parent_email": "Student Email Address",
+    "emergency_contact": "Emergency Contact",
+    "address": "Residential Address",
+    "document": "Supporting Document",
+    "consent": "DPDP Consent",
+}
+
+
 @public_bp.route("/admissions/apply", methods=["GET", "POST"])
 def admission_apply():
     if not current_user.is_authenticated:
         flash("Please sign in or create a student account first to open the Online Admission Portal.", "info")
         return redirect(url_for("auth.login", next=url_for("public.admission_apply")))
     school = g.school
-    if current_user.role_slug == "student" and Student.query.filter_by(school_id=school.id, user_id=current_user.id).first():
+    if current_user.role_slug == "student" and Student.query.with_entities(Student.id).filter_by(school_id=school.id, user_id=current_user.id).first():
         flash("Your admission is already confirmed! Welcome to your Student Portal.", "info")
         return redirect(url_for("portals.student_dashboard"))
     if not get_feature_toggles(school.id).get("enable_admissions", True):
         flash("Online admissions are currently closed by the college administration.", "warning")
         return redirect(url_for("public.home"))
-    classes = SchoolClass.query.filter_by(school_id=school.id).order_by(SchoolClass.numeric_order).all()
+    classes = (
+        SchoolClass.query.filter_by(school_id=school.id, is_archived=False)
+        .order_by(SchoolClass.numeric_order, SchoolClass.name)
+        .all()
+    )
 
     user_pending = _find_pending_admission(
         school.id,
+        user_id=current_user.id,
         emails=[current_user.email or ""],
         phones=[current_user.phone or ""],
     )
@@ -192,17 +214,17 @@ def admission_apply():
             existing_pending=user_pending,
             form_data={},
             field_errors={},
+            field_labels=_ADMISSION_FIELD_LABELS,
         )
 
     default_form = {
-        "student_name": "",
+        "student_name": "" if (not current_user.full_name or current_user.full_name == current_user.username) else current_user.full_name,
         "class_id": str(classes[0].id) if classes else "",
         "gender": "Male",
         "dob": "",
-        "father_name": "",
-        "mother_name": "",
         "parent_whatsapp": (current_user.phone or "").replace("+91", ""),
         "parent_email": current_user.email or "",
+        "emergency_contact": "",
         "previous_school": "",
         "address": "",
         "consent": False,
@@ -214,10 +236,9 @@ def admission_apply():
             "class_id": request.form.get("class_id", "").strip(),
             "gender": request.form.get("gender", "Male").strip(),
             "dob": request.form.get("dob", "").strip(),
-            "father_name": request.form.get("father_name", "").strip(),
-            "mother_name": request.form.get("mother_name", "").strip(),
             "parent_whatsapp": request.form.get("parent_whatsapp", "").strip(),
             "parent_email": request.form.get("parent_email", "").strip(),
+            "emergency_contact": request.form.get("emergency_contact", "").strip(),
             "previous_school": request.form.get("previous_school", "").strip(),
             "address": request.form.get("address", "").strip(),
             "consent": bool(request.form.get("consent")),
@@ -228,17 +249,23 @@ def admission_apply():
         if not student_name or len(student_name) < 3 or any(ch.isdigit() for ch in student_name):
             field_errors["student_name"] = "Enter a valid Student Full Name (at least 3 letters, no numbers)."
 
-        father_name = form_data["father_name"]
-        if not father_name or len(father_name) < 2 or any(ch.isdigit() for ch in father_name):
-            field_errors["father_name"] = "Father's Name is required (letters only, min 2 characters)."
+        class_id = request.form.get("class_id", type=int)
+        valid_class_map = {c.id: c for c in classes}
+        sc = valid_class_map.get(class_id) if class_id else None
+        if classes and not sc:
+            field_errors["class_id"] = "Please select a valid active Class / Program."
+        class_applying = sc.name if sc else (request.form.get("class_applying", "").strip() or "FY (First Year)")
 
         parent_whatsapp = normalize_indian_mobile(form_data["parent_whatsapp"])
         if not parent_whatsapp:
             field_errors["parent_whatsapp"] = "Enter a valid 10-digit Indian mobile number starting with 6–9."
 
-        parent_email = form_data["parent_email"]
+        parent_email = form_data["parent_email"] or (current_user.email or "")
         if parent_email and ("@" not in parent_email or "." not in parent_email.split("@")[-1]):
             field_errors["parent_email"] = "Enter a valid email address (e.g. student@example.com)."
+
+        if len(form_data["emergency_contact"]) > 150:
+            field_errors["emergency_contact"] = "Emergency contact must be 150 characters or fewer."
 
         dob_val = None
         if form_data["dob"]:
@@ -249,6 +276,9 @@ def admission_apply():
             except ValueError:
                 field_errors["dob"] = "Please enter a valid Date of Birth (YYYY-MM-DD)."
 
+        if form_data["address"] and len(form_data["address"]) < 5:
+            field_errors["address"] = "Please enter a complete residential address (at least 5 characters)."
+
         if not form_data["consent"]:
             field_errors["consent"] = "Please accept the DPDP consent checkbox before submitting."
 
@@ -257,12 +287,9 @@ def admission_apply():
             if not _allowed_file(file.filename):
                 field_errors["document"] = "Unsupported file format. Upload PDF, JPG, or PNG only."
 
-        class_id = request.form.get("class_id", type=int)
-        sc = db.session.get(SchoolClass, class_id) if class_id else None
-        class_applying = sc.name if sc else request.form.get("class_applying", "Class 1")
-
         if field_errors:
-            flash("Please fix the highlighted fields below before submitting.", "danger")
+            bad_names = ", ".join(_ADMISSION_FIELD_LABELS.get(k, k) for k in field_errors.keys())
+            flash(f"Please fix the highlighted fields before submitting: {bad_names}.", "danger")
             return render_template(
                 "public/admission_apply.html",
                 classes=classes,
@@ -270,10 +297,12 @@ def admission_apply():
                 existing_pending=None,
                 form_data=form_data,
                 field_errors=field_errors,
+                field_labels=_ADMISSION_FIELD_LABELS,
             ), 400
 
         existing_pending = _find_pending_admission(
             school.id,
+            user_id=current_user.id,
             emails=[current_user.email or "", parent_email],
             phones=[current_user.phone or "", parent_whatsapp],
         )
@@ -289,33 +318,43 @@ def admission_apply():
                 existing_pending=existing_pending,
                 form_data=form_data,
                 field_errors={},
+                field_labels=_ADMISSION_FIELD_LABELS,
             ), 409
 
-        seq = Admission.query.count() + 141
+        max_id = db.session.query(func.max(Admission.id)).scalar() or 0
+        seq = max_id + 141
         app_no = f"VS-{datetime.utcnow().year}-{seq:04d}"
-        while Admission.query.filter_by(application_no=app_no).first():
+        while Admission.query.with_entities(Admission.id).filter_by(application_no=app_no).first():
             seq += 1
             app_no = f"VS-{datetime.utcnow().year}-{seq:04d}"
 
         adm = Admission(
             school_id=school.id,
+            user_id=current_user.id,
             application_no=app_no,
             student_name=student_name,
             gender=form_data["gender"] or "Male",
             dob=dob_val,
             class_id=sc.id if sc else None,
             class_applying=class_applying,
-            father_name=father_name,
-            mother_name=form_data["mother_name"],
+            father_name="",
+            mother_name="",
             parent_whatsapp=parent_whatsapp,
             parent_email=parent_email,
+            emergency_contact=form_data["emergency_contact"],
             address=form_data["address"],
             previous_school=form_data["previous_school"],
             consent_accepted=form_data["consent"],
             status="Pending",
         )
         db.session.add(adm)
-        db.session.commit()
+        db.session.flush()
+
+        # Keep applicant user contact in sync
+        if not current_user.phone:
+            current_user.phone = parent_whatsapp
+        if not current_user.full_name or current_user.full_name == current_user.username:
+            current_user.full_name = student_name
 
         if file and file.filename and _allowed_file(file.filename):
             os.makedirs(current_app.config["UPLOAD_FOLDER"], exist_ok=True)
@@ -332,14 +371,14 @@ def admission_apply():
                     file_path=fpath,
                 )
             )
-            db.session.commit()
+        db.session.commit()
 
         send_whatsapp(
             school.id,
             parent_whatsapp,
             f"Admission Application Received! Application No: {app_no} for {student_name} ({class_applying}) at {school.name}. Track status online anytime. - Powered by VidyaSetu",
             template_code="admission_confirmation",
-            recipient_name=adm.father_name or student_name,
+            recipient_name=student_name,
             dedupe_key=f"adm-confirm-{app_no}",
         )
         flash(f"Application submitted successfully! Your Application Number is {app_no}.", "success")
@@ -351,6 +390,7 @@ def admission_apply():
         created_admission=None,
         form_data=default_form,
         field_errors={},
+        field_labels=_ADMISSION_FIELD_LABELS,
     )
 
 
