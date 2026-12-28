@@ -3,7 +3,7 @@ import io
 import json
 import os
 from datetime import date, datetime, timedelta
-from flask import Blueprint, Response, current_app, flash, g, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, jsonify, Response, current_app, flash, g, redirect, render_template, request, send_file, url_for
 from flask_login import current_user
 from werkzeug.utils import secure_filename
 from app.core.security.decorators import current_school_id, roles_required
@@ -53,74 +53,209 @@ def _allowed_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in current_app.config["ALLOWED_EXTENSIONS"]
 
 
-@smart_bp.route("/qr-attendance", methods=["GET", "POST"])
-@roles_required("school_admin", "vice_principal", "teacher", "receptionist")
-def qr_attendance():
-    sid = current_school_id()
-    if request.method == "POST":
-        code = request.form.get("scan_code", "").strip()
-        scan_type = request.form.get("scan_type", "IN").upper()
-        if scan_type not in ("IN", "OUT"):
-            scan_type = "IN"
-        method = request.form.get("method", "QR").strip()
-        device = request.form.get("device_label", "Main Gate Scanner").strip()
+def _parse_qr_code_candidates(raw_code: str):
+    """Extract clean roll/admission/employee candidates from VidyaSetu ID QR or raw codes."""
+    raw = (raw_code or "").strip()
+    cands = []
+    if not raw:
+        return cands
+    cands.append(raw)
+    if raw.upper().startswith("VIDYASETU|ID|"):
+        parts = raw.split("|")
+        if len(parts) >= 3 and parts[2].strip():
+            cands.append(parts[2].strip())
+        for part in parts[3:]:
+            if part.upper().startswith("ROLL:"):
+                val = part.split(":", 1)[1].strip()
+                if val:
+                    cands.append(val)
+    for pref in ("VS:", "STAFF:", "EMP:", "ROLL:", "ID:"):
+        if raw.upper().startswith(pref):
+            val = raw[len(pref):].strip()
+            if val:
+                cands.append(val)
+    # Deduplicate preserving order
+    seen = set()
+    out = []
+    for c in cands:
+        if c not in seen:
+            seen.add(c)
+            out.append(c)
+    return out
 
-        st = Student.query.filter(
-            Student.school_id == sid,
-            db.or_(Student.roll_number == code.replace('VS:', ''), Student.admission_no == code),
-        ).first()
-        if not st:
-            flash(f"No student matched code '{code}'. Use Roll No, Admission No, or RFID UID.", "danger")
-            return redirect(url_for("smart.qr_attendance"))
 
-        today = date.today()
+def _process_admin_qr_scan(sid: int, raw_code: str, scan_type: str = "IN", method: str = "Camera QR", device: str = "Admin Camera", period_no: int = 0, subject_id=None):
+    from datetime import timedelta as _td
+    from app.models import AttendanceStaff, PeriodAttendance, Staff
+    from app.services.academic.attendance_service import log_attendance_audit, sync_daily_from_period
+    from app.services.messaging.notification_service import notify_user
+
+    scan_type = "OUT" if (scan_type or "").upper() == "OUT" else "IN"
+    cands = _parse_qr_code_candidates(raw_code)
+    if not cands:
+        return {"ok": False, "message": "Empty QR code. Please point the camera at a valid Student or Staff QR."}
+
+    ist_now = datetime.utcnow() + _td(hours=5, minutes=30)
+    today = ist_now.date()
+    ist_time_str = ist_now.strftime("%I:%M %p IST")
+
+    # 1. Try matching Student (Roll No or Admission No)
+    st = Student.query.filter(
+        Student.school_id == sid,
+        db.or_(Student.roll_number.in_(cands), Student.admission_no.in_(cands)),
+    ).first()
+    if st:
         scan = AttendanceScanLog(
             school_id=sid,
             student_id=st.id,
             scan_date=today,
             scan_time=datetime.utcnow(),
             scan_type=scan_type,
-            method=method,
-            device_label=device,
+            method=method or "Camera QR",
+            device_label=device or "Admin Camera",
         )
         if scan_type == "IN":
-            rec = AttendanceStudent.query.filter_by(school_id=sid, student_id=st.id, attendance_date=today).first()
-            if not rec:
-                db.session.add(AttendanceStudent(
-                    school_id=sid,
-                    student_id=st.id,
-                    section_id=st.section_id,
-                    attendance_date=today,
-                    status="Present",
-                    marked_by=current_user.id,
-                ))
+            if period_no and period_no > 0:
+                prec = PeriodAttendance.query.filter_by(student_id=st.id, attendance_date=today, period_no=period_no).first()
+                if not prec:
+                    db.session.add(PeriodAttendance(
+                        school_id=sid, student_id=st.id, class_id=st.class_id, section_id=st.section_id,
+                        subject_id=subject_id, attendance_date=today, period_no=period_no,
+                        status="Present", marked_by=current_user.id, source="QR", remarks=f"{method} ({device})",
+                    ))
+                else:
+                    prec.status = "Present"
+                db.session.flush()
+                sync_daily_from_period(sid, st, today, marked_by=current_user.id, subject_id=subject_id, source="QR")
             else:
-                rec.status = "Present"
+                rec = AttendanceStudent.query.filter_by(school_id=sid, student_id=st.id, attendance_date=today).first()
+                if not rec:
+                    db.session.add(AttendanceStudent(
+                        school_id=sid, student_id=st.id, class_id=st.class_id, section_id=st.section_id,
+                        subject_id=subject_id, attendance_date=today, status="Present",
+                        marked_by=current_user.id, source="QR", remarks=f"{method} ({device})",
+                    ))
+                else:
+                    rec.status = "Present"
+                    rec.source = "QR"
+            log_attendance_audit(sid, "student", st.id, st.full_name, today, "Scan", "Present", f"{method} {scan_type} ({device})", current_user, period_no=period_no or 0)
 
-        if st.primary_parent and st.primary_parent.whatsapp_number:
-            now_str = datetime.now().strftime("%I:%M %p")
-            verb = "checked IN at school" if scan_type == "IN" else "checked OUT from school"
-            msg = (
-                f"Safe Campus Alert ({g.school.name}): {st.full_name} ({st.class_section}) {verb} at {now_str} via {method} ({device}). - Powered by VidyaSetu"
-            )
-            send_whatsapp(
-                sid,
-                st.primary_parent.whatsapp_number,
-                msg,
-                template_code=f"campus_scan_{scan_type.lower()}",
-                recipient_name=st.primary_parent.father_name or "Parent",
-                dedupe_key=f"scan-{st.id}-{today.isoformat()}-{scan_type}",
+        if st.user_id:
+            verb = "checked IN" if scan_type == "IN" else "checked OUT"
+            notify_user(
+                sid, st.user_id, "campus_scan",
+                f"Campus QR {scan_type}: {ist_time_str}",
+                f"You {verb} via {method} ({device}) on {today.strftime('%d %b %Y')}.",
+                "/student/#attendance",
             )
             scan.parent_notified = True
 
         db.session.add(scan)
         db.session.commit()
-        flash(f"Recorded {scan_type} ({method}) for {st.full_name} and notified parent.", "success")
+        mode_lbl = f"Period {period_no}" if (period_no and period_no > 0 and scan_type == "IN") else f"Gate {scan_type}"
+        return {
+            "ok": True,
+            "kind": "student",
+            "name": st.full_name,
+            "subtitle": f"Roll {st.roll_number} · {st.class_section}",
+            "status": f"{scan_type} ({mode_lbl})",
+            "time_ist": ist_time_str,
+            "method": method,
+            "device": device,
+            "message": f"Recorded {scan_type} for {st.full_name} ({st.class_section}) at {ist_time_str}.",
+        }
+
+    # 2. Try matching Faculty / Staff (Employee Code)
+    staff = Staff.query.filter(
+        Staff.school_id == sid,
+        Staff.employee_code.in_(cands),
+    ).first()
+    if staff:
+        rec = AttendanceStaff.query.filter_by(staff_id=staff.id, attendance_date=today).first()
+        ts_short = ist_now.strftime("%H:%M IST")
+        if scan_type == "IN":
+            st_val = "Late" if (ist_now.hour > 9 or (ist_now.hour == 9 and ist_now.minute > 15)) else "Present"
+            old_st = rec.status if rec else "Unmarked"
+            if not rec:
+                db.session.add(AttendanceStaff(
+                    school_id=sid, staff_id=staff.id, attendance_date=today, status=st_val,
+                    check_in_time=ts_short, source="QR", marked_by=current_user.id, remarks=device,
+                ))
+            else:
+                rec.status = st_val
+                if not rec.check_in_time:
+                    rec.check_in_time = ts_short
+                rec.source = "QR"
+            log_attendance_audit(sid, "staff", staff.id, staff.full_name, today, old_st, st_val, f"{method} IN ({device})", current_user)
+            db.session.commit()
+            return {
+                "ok": True,
+                "kind": "staff",
+                "name": staff.full_name,
+                "subtitle": f"{staff.employee_code} · {staff.department or 'Faculty'}",
+                "status": f"Faculty {st_val}",
+                "time_ist": ist_time_str,
+                "method": method,
+                "device": device,
+                "message": f"Faculty check-in recorded for {staff.full_name} ({st_val} at {ts_short}).",
+            }
+        else:
+            if rec:
+                rec.check_out_time = ts_short
+                db.session.commit()
+            return {
+                "ok": True,
+                "kind": "staff",
+                "name": staff.full_name,
+                "subtitle": f"{staff.employee_code} · {staff.department or 'Faculty'}",
+                "status": "Faculty OUT",
+                "time_ist": ist_time_str,
+                "method": method,
+                "device": device,
+                "message": f"Faculty check-out recorded for {staff.full_name} at {ts_short}.",
+            }
+
+    return {"ok": False, "message": f"No student or faculty matched QR code '{raw_code[:60]}'."}
+
+
+@smart_bp.route("/qr-attendance", methods=["GET", "POST"])
+@roles_required("school_admin", "vice_principal", "teacher", "receptionist")
+def qr_attendance():
+    sid = current_school_id()
+    if request.method == "POST":
+        res = _process_admin_qr_scan(
+            sid=sid,
+            raw_code=request.form.get("scan_code", ""),
+            scan_type=request.form.get("scan_type", "IN"),
+            method=request.form.get("method", "QR"),
+            device=request.form.get("device_label", "Main Gate Scanner"),
+            period_no=request.form.get("period_no", 0, type=int),
+            subject_id=request.form.get("subject_id", type=int),
+        )
+        flash(res["message"], "success" if res["ok"] else "danger")
         return redirect(url_for("smart.qr_attendance"))
 
     logs = AttendanceScanLog.query.filter_by(school_id=sid).order_by(AttendanceScanLog.scan_time.desc()).limit(40).all()
     students = Student.query.filter_by(school_id=sid, status="Active").order_by(Student.roll_number.asc()).limit(50).all()
-    return render_template("admin/smart/qr_attendance.html", logs=logs, students=students)
+    subjects = Subject.query.filter_by(school_id=sid).order_by(Subject.name).all()
+    return render_template("admin/smart/qr_attendance.html", logs=logs, students=students, subjects=subjects)
+
+
+@smart_bp.route("/qr-attendance/api-scan", methods=["POST"])
+@roles_required("school_admin", "vice_principal", "teacher", "receptionist")
+def qr_attendance_api_scan():
+    sid = current_school_id()
+    payload = request.get_json(silent=True) or request.form
+    res = _process_admin_qr_scan(
+        sid=sid,
+        raw_code=str(payload.get("scan_code", "")),
+        scan_type=str(payload.get("scan_type", "IN")),
+        method=str(payload.get("method", "Camera QR")),
+        device=str(payload.get("device_label", "Phone / Device Camera")),
+        period_no=int(payload.get("period_no") or 0),
+        subject_id=int(payload.get("subject_id")) if payload.get("subject_id") else None,
+    )
+    return jsonify(res), (200 if res["ok"] else 400)
 
 
 @smart_bp.route("/ptm", methods=["GET", "POST"])

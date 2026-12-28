@@ -10,6 +10,7 @@
       <a href="{{ url_for('attendance.index') }}" class="px-3.5 py-2 rounded-lg bg-[#0D3B26] text-white">Student Attendance</a>
       <a href="{{ url_for('attendance.teachers') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Teacher Attendance</a>
       <a href="{{ url_for('academics.classes_manager') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Manage Classes</a>
+      <a href="{{ url_for('smart.qr_attendance') }}" class="px-3.5 py-2 rounded-lg text-emerald-800 bg-emerald-50 hover:bg-emerald-100 font-bold">Camera QR Scanner</a>
     </div>
     <div class="flex flex-wrap gap-2 text-xs">
       <form method="POST" action="{{ url_for('attendance.trigger_absence_alerts') }}">

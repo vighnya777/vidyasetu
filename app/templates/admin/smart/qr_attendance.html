@@ -1,64 +1,377 @@
 {% extends 'base_admin.html' %}
-{% block title %}QR / RFID Attendance{% endblock %}
-{% block page_title %}QR / RFID / Biometric Gate Attendance{% endblock %}
+{% block title %}Camera QR / RFID Attendance{% endblock %}
+{% block page_title %}Live Camera QR &amp; Gate Attendance Scanner{% endblock %}
 {% block content %}
 <div class="space-y-6">
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
-    <div class="vs-card p-6 space-y-4">
-      <h2 class="font-bold text-sm text-[#0D3B26]">Scan Student ID / RFID</h2>
-      <p class="text-gray-500">Focus cursor in the box below for USB QR/Barcode/RFID scanners, or enter Roll No / Admission No manually. Instant WhatsApp alert is sent to the student.</p>
-      <form method="POST" class="space-y-3">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <!-- Top Navigation Switcher -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="inline-flex rounded-xl bg-white border p-1 shadow-xs text-xs font-semibold">
+      <a href="{{ url_for('attendance.index') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Student Attendance</a>
+      <a href="{{ url_for('attendance.teachers') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Teacher Attendance</a>
+      <a href="{{ url_for('academics.classes_manager') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Manage Classes</a>
+      <a href="{{ url_for('smart.qr_attendance') }}" class="px-3.5 py-2 rounded-lg bg-[#0D3B26] text-white">Camera QR Scanner</a>
+    </div>
+    <span class="text-xs text-gray-500">Works on any Android phone, iPhone, tablet, or laptop camera + USB barcode/RFID readers</span>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+
+    <!-- LIVE DEVICE CAMERA QR SCANNER -->
+    <div class="lg:col-span-6 vs-card p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <label class="text-gray-600 font-semibold">Student Roll No / Adm No / RFID UID</label>
-          <input name="scan_code" autofocus required placeholder="e.g. 1042 or ADM-2026-1042" class="w-full mt-1 px-3 py-2.5 border rounded-xl font-mono">
+          <h2 class="font-bold text-base text-[#0D3B26]">Live Device Camera Scanner</h2>
+          <p class="text-gray-500">Scan any Student ID Card QR or Faculty QR directly using your phone or laptop camera.</p>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Direction</label>
-            <select name="scan_type" class="w-full px-3 py-2 border rounded-xl bg-white">
-              <option value="IN">Check IN</option>
-              <option value="OUT">Check OUT</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[11px] font-semibold text-gray-600 mb-1">Method</label>
-            <select name="method" class="w-full px-3 py-2 border rounded-xl bg-white">
-              <option value="QR">QR Card</option>
-              <option value="RFID">RFID Tap</option>
-              <option value="Biometric">Biometric</option>
-            </select>
-          </div>
-        </div>
-        <input name="device_label" value="Main Gate Scanner" placeholder="Gate / Reader Name" class="w-full px-3 py-2 border rounded-xl">
-        <button class="w-full vs-btn-primary py-2.5">Record Scan & Notify Student</button>
-      </form>
-      <div class="pt-3 border-t text-gray-500">
-        Enter any enrolled student's Roll Number or scan their ID Card QR code.
+        <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-600 cursor-pointer">
+          <input type="checkbox" id="qrSoundToggle" checked class="accent-emerald-600"> Sound Beep
+        </label>
       </div>
+
+      <!-- Scan Options -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div>
+          <label class="block text-[11px] font-semibold text-gray-600 mb-1">Direction</label>
+          <select id="camScanType" class="w-full min-h-[42px] px-2.5 py-2 border rounded-xl bg-white font-semibold">
+            <option value="IN">Check IN (Mark Present)</option>
+            <option value="OUT">Check OUT</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-gray-600 mb-1">Period / Mode</label>
+          <select id="camPeriodNo" class="w-full min-h-[42px] px-2.5 py-2 border rounded-xl bg-white">
+            <option value="0">Daily Roll Call</option>
+            {% for pno in range(1, 9) %}<option value="{{ pno }}">Period {{ pno }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-span-2 sm:col-span-1">
+          <label class="block text-[11px] font-semibold text-gray-600 mb-1">Subject</label>
+          <select id="camSubjectId" class="w-full min-h-[42px] px-2.5 py-2 border rounded-xl bg-white">
+            <option value="">General</option>
+            {% for sub in subjects %}<option value="{{ sub.id }}">{{ sub.name }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <!-- Camera Viewport -->
+      <div class="relative rounded-2xl overflow-hidden bg-[#0D3B26] border-2 border-emerald-700 aspect-[4/3] flex items-center justify-center">
+        <video id="qrVideo" playsinline autoplay muted class="w-full h-full object-cover hidden"></video>
+        <canvas id="qrCanvas" class="hidden"></canvas>
+
+        <!-- Idle State -->
+        <div id="qrIdleOverlay" class="text-center text-white/90 p-6 space-y-2">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300 font-extrabold text-xl">QR</div>
+          <div class="font-bold text-sm">Camera Ready</div>
+          <div class="text-[11px] text-emerald-100/80 max-w-xs mx-auto">Tap <strong>Start Camera</strong> below to scan Student ID Cards or Faculty QR codes continuously.</div>
+        </div>
+
+        <!-- Active Aiming Reticle -->
+        <div id="qrReticle" class="hidden pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div class="w-52 h-52 sm:w-60 sm:h-60 rounded-2xl border-4 border-emerald-400 shadow-[0_0_0_9999px_rgba(13,59,38,0.42)] relative">
+            <div class="absolute inset-x-2 top-1/2 h-0.5 bg-emerald-300/90 animate-pulse"></div>
+          </div>
+          <div class="absolute bottom-3 left-3 right-3 text-center">
+            <span id="qrCamBadge" class="inline-block px-3 py-1 rounded-full bg-black/60 text-emerald-200 text-[11px] font-semibold">Align QR inside the green box</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Camera Controls (44px mobile touch targets) -->
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="btnStartCam" onclick="startQrCamera()" class="flex-1 min-h-[44px] vs-btn-primary px-4 py-2 font-bold">Start Camera</button>
+        <button type="button" id="btnStopCam" onclick="stopQrCamera()" class="hidden min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold">Stop</button>
+        <button type="button" id="btnSwitchCam" onclick="switchQrCamera()" class="hidden min-h-[44px] px-3.5 py-2 rounded-xl border bg-white hover:bg-emerald-50 text-[#0D3B26] font-bold">Switch Camera</button>
+        <label class="min-h-[44px] px-3.5 py-2 rounded-xl border bg-white hover:bg-emerald-50 text-[#0D3B26] font-semibold inline-flex items-center justify-center cursor-pointer">
+          Scan Photo
+          <input type="file" id="qrPhotoInput" accept="image/*" capture="environment" class="hidden" onchange="scanQrFromPhoto(this)">
+        </label>
+      </div>
+
+      <!-- Live Scan Feedback Banner -->
+      <div id="qrResultBanner" class="hidden p-3.5 rounded-xl border text-xs font-semibold"></div>
     </div>
 
-    <div class="lg:col-span-2 vs-card p-6 overflow-x-auto">
-      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Live Gate Check-In / Check-Out Log ({{ logs|length }})</h2>
-      <table class="w-full text-xs text-left">
-        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Time</th><th class="pb-2">Student</th><th class="pb-2">Direction</th><th class="pb-2">Method</th><th class="pb-2">Student Alert</th></tr></thead>
-        <tbody class="divide-y">
-          {% for lg in logs %}
-            <tr>
-              <td class="py-2 font-mono text-gray-500">{{ lg.scan_time.strftime('%d %b %H:%M') }}</td>
-              <td class="py-2 font-semibold">{{ lg.student.full_name if lg.student else '-' }} <span class="text-gray-400">({{ lg.student.roll_number if lg.student else '' }})</span></td>
-              <td class="py-2">
-                <span class="px-2 py-0.5 rounded-full font-semibold {% if lg.scan_type == 'IN' %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">{{ lg.scan_type }}</span>
-              </td>
-              <td class="py-2">{{ lg.method }} · <span class="text-gray-500">{{ lg.device_label }}</span></td>
-              <td class="py-2">{{ 'Sent ✓' if lg.parent_notified else '—' }}</td>
-            </tr>
-          {% else %}
-            <tr><td colspan="5" class="py-4 text-center text-gray-400">No QR/RFID scans recorded today.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <!-- MANUAL / USB SCANNER FALLBACK + LIVE LOG -->
+    <div class="lg:col-span-6 space-y-6">
+      <div class="vs-card p-6 space-y-4">
+        <h2 class="font-bold text-sm text-[#0D3B26]">Manual Entry / USB Barcode &amp; RFID Reader</h2>
+        <p class="text-gray-500">Works on devices without a camera or with external USB QR/RFID scanners. Supports Student Roll No, Admission No, ID QR string, or Faculty Employee Code.</p>
+        <form method="POST" class="space-y-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div>
+            <label class="text-gray-600 font-semibold">Student Roll / Adm No / Faculty Code / QR Text</label>
+            <input name="scan_code" required placeholder="e.g. 101, ADM-2026-01, or FAC-101" class="w-full min-h-[42px] mt-1 px-3 py-2 border rounded-xl font-mono">
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Direction</label>
+              <select name="scan_type" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+                <option value="IN">Check IN</option>
+                <option value="OUT">Check OUT</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Method</label>
+              <select name="method" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+                <option value="QR">QR Card</option>
+                <option value="RFID">RFID Tap</option>
+                <option value="Biometric">Biometric</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-600 mb-1">Period</label>
+              <select name="period_no" class="w-full px-2.5 py-2 border rounded-xl bg-white">
+                <option value="0">Daily</option>
+                {% for pno in range(1, 9) %}<option value="{{ pno }}">P{{ pno }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <input name="device_label" value="Main Gate Scanner" placeholder="Gate / Device Name" class="w-full px-3 py-2 border rounded-xl">
+          <button class="w-full min-h-[44px] vs-btn-primary py-2.5 font-bold">Record Scan</button>
+        </form>
+      </div>
+
+      <div class="vs-card p-6 overflow-x-auto">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-sm text-[#0D3B26]">Live Check-In / Check-Out Log</h2>
+          <span id="liveLogCount" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold">{{ logs|length }} recent</span>
+        </div>
+        <table class="w-full text-xs text-left">
+          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Time</th><th class="pb-2">Person</th><th class="pb-2">Status</th><th class="pb-2">Method</th></tr></thead>
+          <tbody id="qrLogBody" class="divide-y">
+            {% for lg in logs %}
+              <tr>
+                <td class="py-2 font-mono text-gray-500">{{ lg.scan_time.strftime('%d %b %H:%M') }}</td>
+                <td class="py-2 font-semibold text-[#0D3B26]">{{ lg.student.full_name if lg.student else '-' }} <span class="text-gray-400 font-normal">({{ lg.student.roll_number if lg.student else '' }})</span></td>
+                <td class="py-2">
+                  <span class="px-2 py-0.5 rounded-full font-semibold {% if lg.scan_type == 'IN' %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">{{ lg.scan_type }}</span>
+                </td>
+                <td class="py-2 text-gray-600">{{ lg.method }} · <span class="text-gray-400">{{ lg.device_label }}</span></td>
+              </tr>
+            {% else %}
+              <tr id="qrEmptyRow"><td colspan="4" class="py-4 text-center text-gray-400">No QR/RFID scans recorded today yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </div>
+
+<!-- Lightweight jsQR fallback for Safari/Firefox/devices without native BarcodeDetector -->
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+<script>
+const QR_API_URL = "{{ url_for('smart.qr_attendance_api_scan') }}";
+const QR_CSRF = "{{ csrf_token() }}";
+
+let qrStream = null;
+let qrScanRaf = null;
+let qrFacingMode = 'environment';
+let qrLastCodes = {};
+let qrDetector = null;
+let qrBusy = false;
+
+function playQrBeep(ok) {
+  if (!document.getElementById('qrSoundToggle')?.checked) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = ok ? 'sine' : 'sawtooth';
+    osc.frequency.value = ok ? 880 : 280;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + (ok ? 0.12 : 0.22));
+  } catch (e) {}
+}
+
+function showQrBanner(ok, title, subtitle) {
+  const box = document.getElementById('qrResultBanner');
+  box.classList.remove('hidden', 'bg-emerald-50', 'border-emerald-300', 'text-emerald-900', 'bg-red-50', 'border-red-300', 'text-red-800');
+  if (ok) {
+    box.classList.add('bg-emerald-50', 'border-emerald-300', 'text-emerald-900');
+  } else {
+    box.classList.add('bg-red-50', 'border-red-300', 'text-red-800');
+  }
+  box.innerHTML = `<div class="font-extrabold">${title}</div><div class="font-normal mt-0.5">${subtitle || ''}</div>`;
+}
+
+function prependLogRow(res) {
+  const empty = document.getElementById('qrEmptyRow');
+  if (empty) empty.remove();
+  const tbody = document.getElementById('qrLogBody');
+  const tr = document.createElement('tr');
+  tr.className = 'bg-emerald-50/70';
+  tr.innerHTML = `
+    <td class="py-2 font-mono text-gray-600">${res.time_ist || 'Just now'}</td>
+    <td class="py-2 font-semibold text-[#0D3B26]">${res.name} <span class="text-gray-500 font-normal">(${res.subtitle || ''})</span></td>
+    <td class="py-2"><span class="px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">${res.status}</span></td>
+    <td class="py-2 text-gray-600">${res.method || 'Camera QR'} · <span class="text-gray-400">${res.device || 'Camera'}</span></td>
+  `;
+  tbody.prepend(tr);
+}
+
+async function submitScannedCode(rawCode, sourceLabel) {
+  const code = (rawCode || '').trim();
+  if (!code || qrBusy) return;
+  const now = Date.now();
+  if (qrLastCodes[code] && (now - qrLastCodes[code]) < 3000) return;
+  qrLastCodes[code] = now;
+  qrBusy = true;
+
+  try {
+    const resp = await fetch(QR_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': QR_CSRF },
+      body: JSON.stringify({
+        scan_code: code,
+        scan_type: document.getElementById('camScanType').value,
+        period_no: parseInt(document.getElementById('camPeriodNo').value || '0', 10),
+        subject_id: document.getElementById('camSubjectId').value || null,
+        method: sourceLabel || 'Camera QR',
+        device_label: navigator.userAgent.includes('Mobile') ? 'Phone Camera' : 'Device Camera',
+      })
+    });
+    const data = await resp.json();
+    playQrBeep(!!data.ok);
+    if (data.ok) {
+      showQrBanner(true, `Marked: ${data.name} (${data.status})`, `${data.subtitle} · ${data.time_ist}`);
+      prependLogRow(data);
+    } else {
+      showQrBanner(false, 'Unrecognized QR Code', data.message || 'No matching student or faculty found.');
+    }
+  } catch (err) {
+    playQrBeep(false);
+    showQrBanner(false, 'Network Error', 'Could not reach server. Please try again.');
+  } finally {
+    setTimeout(() => { qrBusy = false; }, 600);
+  }
+}
+
+async function startQrCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showQrBanner(false, 'Camera Not Available', 'This browser/device does not expose a live camera (HTTPS required). Use "Scan Photo" or the manual/USB scanner on the right.');
+    return;
+  }
+  stopQrCamera();
+  try {
+    qrStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: qrFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+  } catch (e) {
+    try {
+      qrStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    } catch (err2) {
+      showQrBanner(false, 'Camera Permission Blocked', 'Please allow camera access in your browser settings, or use "Scan Photo" / Manual input.');
+      return;
+    }
+  }
+
+  const video = document.getElementById('qrVideo');
+  video.srcObject = qrStream;
+  await video.play();
+
+  video.classList.remove('hidden');
+  document.getElementById('qrIdleOverlay').classList.add('hidden');
+  document.getElementById('qrReticle').classList.remove('hidden');
+  document.getElementById('btnStartCam').classList.add('hidden');
+  document.getElementById('btnStopCam').classList.remove('hidden');
+  document.getElementById('btnSwitchCam').classList.remove('hidden');
+
+  if ('BarcodeDetector' in window) {
+    try { qrDetector = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'ean_13'] }); } catch (e) { qrDetector = null; }
+  }
+  scanFrameLoop();
+}
+
+function stopQrCamera() {
+  if (qrScanRaf) cancelAnimationFrame(qrScanRaf);
+  qrScanRaf = null;
+  if (qrStream) {
+    qrStream.getTracks().forEach(t => t.stop());
+    qrStream = null;
+  }
+  const video = document.getElementById('qrVideo');
+  if (video) { video.srcObject = null; video.classList.add('hidden'); }
+  document.getElementById('qrIdleOverlay')?.classList.remove('hidden');
+  document.getElementById('qrReticle')?.classList.add('hidden');
+  document.getElementById('btnStartCam')?.classList.remove('hidden');
+  document.getElementById('btnStopCam')?.classList.add('hidden');
+  document.getElementById('btnSwitchCam')?.classList.add('hidden');
+}
+
+function switchQrCamera() {
+  qrFacingMode = (qrFacingMode === 'environment') ? 'user' : 'environment';
+  startQrCamera();
+}
+
+async function scanFrameLoop() {
+  if (!qrStream) return;
+  const video = document.getElementById('qrVideo');
+  if (video.readyState >= 2 && video.videoWidth > 0 && !qrBusy) {
+    if (qrDetector) {
+      try {
+        const barcodes = await qrDetector.detect(video);
+        if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+          submitScannedCode(barcodes[0].rawValue, 'Camera QR');
+        }
+      } catch (e) {}
+    } else if (typeof window.jsQR === 'function') {
+      const canvas = document.getElementById('qrCanvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const found = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+      if (found && found.data) {
+        submitScannedCode(found.data, 'Camera QR');
+      }
+    }
+  }
+  qrScanRaf = requestAnimationFrame(scanFrameLoop);
+}
+
+function scanQrFromPhoto(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = async () => {
+    const canvas = document.getElementById('qrCanvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    if ('BarcodeDetector' in window) {
+      try {
+        const det = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'ean_13'] });
+        const res = await det.detect(canvas);
+        if (res && res[0]?.rawValue) {
+          submitScannedCode(res[0].rawValue, 'Photo QR');
+          input.value = '';
+          return;
+        }
+      } catch (e) {}
+    }
+    if (typeof window.jsQR === 'function') {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const found = window.jsQR(imgData.data, imgData.width, imgData.height);
+      if (found && found.data) {
+        submitScannedCode(found.data, 'Photo QR');
+        input.value = '';
+        return;
+      }
+    }
+    showQrBanner(false, 'No QR Found in Photo', 'Try a clearer, well-lit photo of the QR code.');
+    input.value = '';
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+window.addEventListener('beforeunload', stopQrCamera);
+</script>
 {% endblock %}
