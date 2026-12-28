@@ -20,7 +20,16 @@ def index():
     if request.method == "POST":
         action = request.form.get("action")
         if action == "update_toggles":
+            prev_ts = bool(get_feature_toggles(sid).get("enable_test_sessions", False))
             save_feature_toggles(sid, request.form)
+            new_ts = "enable_test_sessions" in request.form
+            if prev_ts != new_ts:
+                log_audit(
+                    "TOGGLE_TEST_SESSIONS",
+                    "Setting",
+                    sid,
+                    f"Global Test Sessions toggled {'ON' if new_ts else 'OFF'} (existing session data preserved)",
+                )
             log_audit("UPDATE", "Settings", sid, "Updated module and automation ON/OFF toggles")
             flash("Module and automation switches updated.", "success")
         elif action == "update_rbac":

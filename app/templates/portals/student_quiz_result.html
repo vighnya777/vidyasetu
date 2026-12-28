@@ -111,6 +111,67 @@
   </div>
   {% endif %}
 
+  {% if is_pub and session_breakdown %}
+  <!-- Session-Wise Score Breakdown -->
+  <div class="vs-card p-5 sm:p-6 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-base font-extrabold text-[#0D3B26]">Session-Wise Result Breakdown</h3>
+        <p class="text-xs text-gray-500">Section performance, accuracy, time taken, and overall standing</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 font-extrabold">Grade: {{ session_breakdown.grade }}</span>
+        <span class="px-3 py-1 rounded-full bg-[#0D3B26] text-white font-extrabold">Rank #{{ session_breakdown.rank }} / {{ session_breakdown.total_students_ranked }}</span>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-500 uppercase text-[11px]">
+            <th class="py-2 pr-3">Session</th>
+            <th class="py-2 pr-3">Score</th>
+            <th class="py-2 pr-3">%</th>
+            <th class="py-2 pr-3">Correct / Wrong / Skipped</th>
+            <th class="py-2 pr-3">Time Taken</th>
+            <th class="py-2 text-right">Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for r in session_breakdown.rows %}
+          <tr>
+            <td class="py-2.5 pr-3 font-bold text-[#0D3B26]">{{ r.name }}</td>
+            <td class="py-2.5 pr-3 font-extrabold text-[#0D3B26]">{{ '%g'|format(r.score) }} / {{ '%g'|format(r.max_score) }}</td>
+            <td class="py-2.5 pr-3 font-bold {{ 'text-emerald-700' if r.passed else 'text-red-600' }}">{{ r.percentage }}%</td>
+            <td class="py-2.5 pr-3">
+              <span class="text-emerald-700 font-bold">{{ r.correct }}</span> /
+              <span class="text-red-600 font-bold">{{ r.wrong }}</span> /
+              <span class="text-gray-500 font-semibold">{{ r.skipped }}</span>
+            </td>
+            <td class="py-2.5 pr-3 text-gray-600">{{ r.time_taken_seconds // 60 }}m {{ r.time_taken_seconds % 60 }}s</td>
+            <td class="py-2.5 text-right">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ 'bg-emerald-100 text-emerald-900' if r.passed else 'bg-red-100 text-red-800' }}">
+                {{ 'Passed' if r.passed else 'Below Pass' }}
+              </span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="border-t-2 border-[#0D3B26]/20 bg-[#F7F6F2] font-extrabold text-[#0D3B26]">
+            <td class="py-2.5 pl-2 pr-3">Grand Total</td>
+            <td class="py-2.5 pr-3">{{ '%g'|format(session_breakdown.total_score) }} / {{ '%g'|format(session_breakdown.total_max) }}</td>
+            <td class="py-2.5 pr-3 text-emerald-700">{{ session_breakdown.percentage }}%</td>
+            <td class="py-2.5 pr-3">{{ attempt.correct_count }} / {{ attempt.wrong_count }} / {{ attempt.unanswered_count }}</td>
+            <td class="py-2.5 pr-3">{{ attempt.time_taken_seconds // 60 }}m {{ attempt.time_taken_seconds % 60 }}s</td>
+            <td class="py-2.5 pr-2 text-right">Grade {{ session_breakdown.grade }} &middot; Rank #{{ session_breakdown.rank }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
   <!-- Live Answer Key & Question-by-Question Review (ONLY when published AND enabled by admin) -->
   {% if show_key %}
   <div class="space-y-4">

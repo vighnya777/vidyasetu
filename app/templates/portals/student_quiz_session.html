@@ -1,0 +1,643 @@
+{% extends 'base_portal.html' %}
+{% from 'macros/icons.html' import ui_icon %}
+{% block title %}{{ quiz.title }} — Multi-Session Exam{% endblock %}
+{% block portal_subtitle %}Timed Multi-Session Online Examination{% endblock %}
+{% block content %}
+{% set max_w = effective_max_warnings if effective_max_warnings is defined else (quiz.max_warnings or 5) %}
+<style>
+  .vs-exam-lock, .vs-exam-lock * { -webkit-user-select: none; user-select: none; }
+  .vs-pal-btn {
+    width: 36px; height: 36px; border-radius: 10px; font-size: 12px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1.5px solid #e5e7eb; background: #ffffff; color: #374151; cursor: pointer;
+  }
+  .vs-pal-btn.answered { background: #059669; border-color: #059669; color: #ffffff; }
+  .vs-pal-btn.flagged { background: #F59E0B; border-color: #D97706; color: #ffffff; }
+  .vs-pal-btn.answered.flagged { background: linear-gradient(135deg, #059669 55%, #F59E0B 55%); color: #ffffff; }
+  .vs-pal-btn.current-q { box-shadow: 0 0 0 3px rgba(13, 59, 38, 0.25); border-color: #0D3B26; }
+  .vs-opt-card {
+    display: flex; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem;
+    border-radius: 14px; border: 1.5px solid #e5e7eb; background: #ffffff; cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .vs-opt-card:hover { border-color: #34d399; background: #f0fdf4; }
+  .vs-opt-card.selected { border-color: #059669; background: #ecfdf5; box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.16); }
+  .vs-opt-badge {
+    width: 28px; height: 28px; border-radius: 9px; background: #f3f4f6; color: #0D3B26;
+    font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .vs-opt-card.selected .vs-opt-badge { background: #059669; color: #ffffff; }
+  .vs-modal-backdrop {
+    position: fixed; inset: 0; z-index: 99999; display: none; align-items: center; justify-content: center;
+    padding: 1rem; background: rgba(13, 59, 38, 0.82); backdrop-filter: blur(4px);
+  }
+  .vs-modal-backdrop.is-open { display: flex !important; }
+  .vs-modal-card { width: 100%; max-width: 30rem; background: #ffffff; border-radius: 22px; padding: 1.5rem; box-shadow: 0 24px 60px rgba(0,0,0,0.3); }
+</style>
+
+<div class="max-w-5xl mx-auto space-y-5">
+  <!-- Toast / Alert Banner -->
+  <div id="vsSessAlert" class="hidden p-3.5 rounded-xl border text-xs font-bold"></div>
+
+  <!-- 1. SESSION START / LOBBY SCREEN -->
+  <div id="vsLobbyView" class="space-y-5">
+    <div class="vs-card p-6 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2 mb-1.5">
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-extrabold">
+              Multi-Session Exam ({{ lobby_state.sessions|length }} Sessions)
+            </span>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#F7F6F2] border border-gray-200 text-[#0D3B26] text-[11px] font-bold">
+              {{ 'Locked Sequential Mode' if lobby_state.nav_mode == 'locked' else 'Free Switch Mode' }}
+            </span>
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+              {{ 'Per-Session Countdown' if lobby_state.timer_mode == 'per_session' else 'Shared Total Timer' }}
+            </span>
+            {% if lobby_state.break_minutes > 0 %}
+            <span class="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-900 text-[11px] font-bold">
+              {{ lobby_state.break_minutes }} Min Break Between Sessions
+            </span>
+            {% endif %}
+          </div>
+          <h2 class="text-2xl font-extrabold text-[#0D3B26]">{{ quiz.title }}</h2>
+          <p class="text-xs text-gray-600 mt-1">
+            {{ student.full_name }} (Roll {{ student.roll_number }}) &middot; {{ quiz.subject.name if quiz.subject else '' }} &middot; {{ quiz.school_class.name if quiz.school_class else '' }}
+          </p>
+        </div>
+        <a href="{{ url_for('portals.student_dashboard') }}" class="px-3.5 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50">
+          &larr; Student Portal
+        </a>
+      </div>
+
+      {% if quiz.description %}
+      <div class="p-3.5 rounded-xl bg-[#F7F6F2] text-xs text-gray-700">
+        <strong class="text-[#0D3B26]">Exam Instructions:</strong> {{ quiz.description }}
+      </div>
+      {% endif %}
+
+      <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+        <div class="font-bold text-[#0D3B26]">Rules &amp; Timer Behavior</div>
+        <ul class="list-disc pl-5 space-y-0.5 text-[11px]">
+          {% if lobby_state.nav_mode == 'locked' %}
+            <li><strong>Locked Sequential:</strong> Complete and submit each session in order to unlock the next. Submitted sessions cannot be reopened.</li>
+          {% else %}
+            <li><strong>Free Switch:</strong> You may switch between unlocked sessions; {% if lobby_state.timer_mode == 'per_session' %}only the active session's timer runs while others pause{% else %}a single shared exam timer runs across all sessions{% endif %}.</li>
+          {% endif %}
+          <li>All answers auto-save to the server immediately. Refreshing the page restores your exact remaining timer and saved answers.</li>
+          <li>When a session timer reaches 00:00, it auto-submits automatically. Maximum {{ max_w }} anti-cheat warnings allowed.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Session List Cards -->
+    <div class="vs-card p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-base font-extrabold text-[#0D3B26]">Exam Sessions Overview</h3>
+        <span class="text-xs text-gray-500">Complete all sessions to finalize and submit your exam</span>
+      </div>
+
+      <div id="vsSessionListContainer" class="space-y-3">
+        {% for s in lobby_state.sessions %}
+        <div class="p-4 rounded-2xl border {{ 'border-emerald-300 bg-emerald-50/40' if s.status == 'In Progress' else ('border-gray-200 bg-[#F7F6F2]' if s.status in ('Submitted','Auto-Submitted') else 'border-gray-200 bg-white') }} flex flex-wrap items-center justify-between gap-4">
+          <div class="space-y-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white text-[11px] font-bold">Session {{ loop.index }}</span>
+              <span class="font-extrabold text-sm text-[#0D3B26]">{{ s.name }}</span>
+              {% if s.status in ('Submitted', 'Auto-Submitted') %}
+                <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">{{ s.status }}</span>
+              {% elif s.status == 'In Progress' %}
+                <span class="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-bold">In Progress</span>
+              {% else %}
+                <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">Not Started</span>
+              {% endif %}
+            </div>
+            <div class="text-xs text-gray-600">
+              <strong>{{ s.question_count }}</strong> Questions &middot;
+              <strong>{{ '%g'|format(s.marks) }}</strong> Marks &middot;
+              <strong>{{ s.duration_minutes }} min</strong>
+              {% if s.negative_marks > 0 %} &middot; <span class="text-red-700">-{{ '%g'|format(s.negative_marks) }} neg.</span>{% endif %}
+              {% if s.answered > 0 or s.status != 'Not Started' %}
+                &middot; Answered: <strong>{{ s.answered }}/{{ s.question_count }}</strong>
+              {% endif %}
+            </div>
+            {% if s.instructions %}
+              <div class="text-[11px] text-gray-500">{{ s.instructions }}</div>
+            {% endif %}
+          </div>
+          <div class="shrink-0">
+            {% if s.status in ('Submitted', 'Auto-Submitted') %}
+              <span class="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-900 text-xs font-bold inline-block">Completed</span>
+            {% elif s.can_open %}
+              <button type="button" onclick="vsStartSession({{ s.id }}, false)" class="vs-btn-primary px-5 py-2.5 text-xs font-bold">
+                {{ 'Resume Session' if s.status == 'In Progress' else 'Start Session' }} &rarr;
+              </button>
+            {% else %}
+              <span class="px-4 py-2 rounded-xl bg-gray-100 border border-gray-200 text-gray-500 text-xs font-bold inline-block" title="{{ s.lock_reason }}">
+                Locked
+              </span>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. INTER-SESSION BREAK SCREEN -->
+  <div id="vsBreakView" class="hidden vs-card p-8 text-center space-y-4">
+    <div class="inline-flex px-3 py-1 rounded-full bg-blue-100 text-blue-900 text-xs font-extrabold">Inter-Session Break</div>
+    <h3 class="text-2xl font-extrabold text-[#0D3B26]">Take a Short Breather</h3>
+    <p class="text-xs text-gray-600 max-w-md mx-auto">
+      Your previous session has been submitted safely. The next session will unlock when the break countdown finishes.
+    </p>
+    <div id="vsBreakClock" class="text-4xl font-extrabold font-mono text-emerald-700">00:00</div>
+    <div>
+      <button type="button" id="vsBreakDoneBtn" onclick="vsFinishBreak()" class="hidden vs-btn-primary px-6 py-2.5 text-xs font-bold">
+        Continue to Sessions &rarr;
+      </button>
+    </div>
+  </div>
+
+  <!-- 3. ACTIVE SESSION EXAM ROOM -->
+  <div id="vsExamView" class="hidden space-y-4 vs-exam-lock">
+    <!-- Sticky Top Bar -->
+    <div class="vs-card p-4 sticky top-2 z-40 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="vsActiveSessBadge" class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white text-[11px] font-bold">Session</span>
+            <span id="vsSaveStatus" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold">Saved</span>
+            <span id="vsProctorBadge" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold">Trust 100% &middot; 0/{{ max_w }} Warnings</span>
+          </div>
+          <h3 id="vsActiveSessTitle" class="text-base font-extrabold text-[#0D3B26] mt-1"></h3>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="text-right">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500" id="vsTimerLabel">Session Timer</div>
+            <div id="vsTimerClock" class="text-xl font-extrabold font-mono text-[#0D3B26]">00:00</div>
+          </div>
+          <button type="button" onclick="vsOpenSubmitModal()" class="vs-btn-primary px-4 py-2 text-xs font-bold">
+            Submit Session
+          </button>
+        </div>
+      </div>
+
+      <!-- Free Mode Session Switcher -->
+      <div id="vsFreeSwitcher" class="hidden pt-2 border-t border-gray-200 flex flex-wrap items-center gap-1.5 text-xs"></div>
+    </div>
+
+    <!-- Main Question Area + Palette -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="lg:col-span-8 vs-card p-6 space-y-5">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span id="vsQCounter" class="px-2.5 py-1 rounded-full bg-[#0D3B26] text-white font-bold">Question 1</span>
+          <span id="vsQMarks" class="font-bold text-emerald-800"></span>
+        </div>
+        <div id="vsQText" class="text-base font-bold text-[#0D3B26] leading-relaxed"></div>
+        <div id="vsQOptions" class="space-y-2.5"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-200 text-xs">
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="vsClearAnswer()" class="px-3 py-2 rounded-xl border border-gray-300 text-gray-700 font-bold hover:bg-gray-50">Clear Answer</button>
+            <button type="button" id="vsFlagBtn" onclick="vsToggleFlag()" class="px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-bold hover:bg-amber-100">Mark for Review</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="vsPrevBtn" onclick="vsNavQuestion(-1)" class="px-4 py-2 rounded-xl border border-gray-300 text-gray-800 font-bold hover:bg-gray-50">&larr; Prev</button>
+            <button type="button" id="vsNextBtn" onclick="vsNavQuestion(1)" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Next &rarr;</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-4 vs-card p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h4 class="font-bold text-xs text-[#0D3B26]">Question Palette</h4>
+          <span id="vsPalSummary" class="text-[11px] font-bold text-emerald-800">0/0 Answered</span>
+        </div>
+        <div id="vsPaletteGrid" class="flex flex-wrap gap-2"></div>
+        <div class="pt-3 border-t border-gray-200 flex flex-wrap gap-3 text-[11px] text-gray-600">
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-600 inline-block"></span> Answered</span>
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-500 inline-block"></span> Review</span>
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded border border-gray-300 bg-white inline-block"></span> Unanswered</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SUBMIT / FINAL SUBMIT CONFIRMATION MODAL -->
+<div id="vsSubmitModal" class="vs-modal-backdrop" role="dialog" aria-modal="true">
+  <div class="vs-modal-card space-y-4">
+    <h3 id="vsModalTitle" class="text-lg font-extrabold text-[#0D3B26]">Submit Session?</h3>
+    <p id="vsModalSubtitle" class="text-xs text-gray-600"></p>
+    <div id="vsModalSummary" class="space-y-1.5 text-xs"></div>
+    <div class="flex items-center justify-end gap-2 pt-2">
+      <button type="button" onclick="vsCloseSubmitModal()" class="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50">Cancel</button>
+      <button type="button" id="vsConfirmSubmitBtn" onclick="vsConfirmSubmitSession(false, '')" class="vs-btn-primary px-5 py-2 text-xs font-bold">Confirm Submit</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const QUIZ_ID = {{ quiz.id }};
+  const CSRF = {{ csrf_token()|tojson }};
+  const MAX_WARNINGS = {{ max_w }};
+  const INITIAL_LOBBY = {{ lobby_state|tojson }};
+
+  let lobbyState = INITIAL_LOBBY;
+  let activeSessionId = null;
+  let sessionToken = "";
+  let questions = [];
+  let answers = {};
+  let markedReview = new Set();
+  let curIndex = 0;
+  let remainingSec = 0;
+  let timerHandle = null;
+  let breakHandle = null;
+  let isSubmitting = false;
+
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  function showAlert(msg, tone) {
+    const el = document.getElementById("vsSessAlert");
+    el.textContent = msg;
+    el.className = "p-3.5 rounded-xl border text-xs font-bold " + (
+      tone === "danger" ? "bg-red-50 border-red-300 text-red-900" :
+      tone === "warning" ? "bg-amber-50 border-amber-300 text-amber-900" :
+      "bg-emerald-50 border-emerald-300 text-emerald-900"
+    );
+    el.classList.remove("hidden");
+  }
+
+  function renderLobby() {
+    document.getElementById("vsExamView").classList.add("hidden");
+    if (lobbyState.break_remaining_seconds && lobbyState.break_remaining_seconds > 0) {
+      document.getElementById("vsLobbyView").classList.add("hidden");
+      document.getElementById("vsBreakView").classList.remove("hidden");
+      startBreakTimer(lobbyState.break_remaining_seconds);
+      return;
+    }
+    document.getElementById("vsBreakView").classList.add("hidden");
+    document.getElementById("vsLobbyView").classList.remove("hidden");
+
+    const wrap = document.getElementById("vsSessionListContainer");
+    wrap.innerHTML = "";
+    (lobbyState.sessions || []).forEach((s, idx) => {
+      const done = s.status === "Submitted" || s.status === "Auto-Submitted";
+      const ip = s.status === "In Progress";
+      const badgeCls = done ? "bg-emerald-100 text-emerald-900" : (ip ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-700");
+      const cardCls = ip ? "border-emerald-300 bg-emerald-50/40" : (done ? "border-gray-200 bg-[#F7F6F2]" : "border-gray-200 bg-white");
+      let actionHtml = "";
+      if (done) {
+        actionHtml = '<span class="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-900 text-xs font-bold inline-block">Completed</span>';
+      } else if (s.can_open) {
+        actionHtml = `<button type="button" onclick="vsStartSession(${s.id}, false)" class="vs-btn-primary px-5 py-2.5 text-xs font-bold">${ip ? "Resume Session" : "Start Session"} &rarr;</button>`;
+      } else {
+        actionHtml = `<span class="px-4 py-2 rounded-xl bg-gray-100 border border-gray-200 text-gray-500 text-xs font-bold inline-block" title="${s.lock_reason || ''}">Locked</span>`;
+      }
+      const div = document.createElement("div");
+      div.className = `p-4 rounded-2xl border ${cardCls} flex flex-wrap items-center justify-between gap-4`;
+      div.innerHTML = `
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white text-[11px] font-bold">Session ${idx + 1}</span>
+            <span class="font-extrabold text-sm text-[#0D3B26]">${s.name}</span>
+            <span class="px-2.5 py-0.5 rounded-full ${badgeCls} text-[11px] font-bold">${s.status}</span>
+          </div>
+          <div class="text-xs text-gray-600">
+            <strong>${s.question_count}</strong> Questions &middot;
+            <strong>${s.marks}</strong> Marks &middot;
+            <strong>${s.duration_minutes} min</strong>
+            ${s.answered > 0 || s.status !== "Not Started" ? ` &middot; Answered: <strong>${s.answered}/${s.question_count}</strong>` : ""}
+          </div>
+        </div>
+        <div class="shrink-0">${actionHtml}</div>`;
+      wrap.appendChild(div);
+    });
+  }
+
+  function startBreakTimer(secs) {
+    if (breakHandle) clearInterval(breakHandle);
+    let rem = Math.max(0, Math.floor(secs));
+    const clock = document.getElementById("vsBreakClock");
+    const btn = document.getElementById("vsBreakDoneBtn");
+    btn.classList.add("hidden");
+    clock.textContent = fmtTime(rem);
+    breakHandle = setInterval(() => {
+      rem -= 1;
+      clock.textContent = fmtTime(rem);
+      if (rem <= 0) {
+        clearInterval(breakHandle);
+        btn.classList.remove("hidden");
+      }
+    }, 1000);
+  }
+
+  window.vsFinishBreak = async function() {
+    const resp = await fetch(`/student/quiz/${QUIZ_ID}/session-state`);
+    const data = await resp.json();
+    if (data.redirect_url) { window.location.href = data.redirect_url; return; }
+    if (data.lobby_state) { lobbyState = data.lobby_state; renderLobby(); }
+  };
+
+  window.vsStartSession = async function(sessionId, isResume) {
+    try {
+      const resp = await fetch(`/student/quiz/${QUIZ_ID}/session/${sessionId}/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+        body: JSON.stringify({ is_resume: !!isResume }),
+      });
+      const data = await resp.json();
+      if (!data.ok) {
+        if (data.redirect_url) { window.location.href = data.redirect_url; return; }
+        if (data.lobby_state) { lobbyState = data.lobby_state; renderLobby(); }
+        showAlert(data.error || "Unable to open this session.", "warning");
+        return;
+      }
+      activeSessionId = data.session_id;
+      sessionToken = data.session_token || "";
+      questions = data.questions || [];
+      answers = Object.assign({}, data.saved_answers || {});
+      markedReview = new Set(data.marked_review || []);
+      lobbyState = data.lobby_state || lobbyState;
+      remainingSec = data.remaining_seconds || 0;
+      curIndex = 0;
+
+      document.getElementById("vsActiveSessTitle").textContent = data.session_info.name;
+      document.getElementById("vsActiveSessBadge").textContent = `${data.session_info.duration_minutes} min · ${questions.length} Qs`;
+      document.getElementById("vsTimerLabel").textContent = (lobbyState.timer_mode === "total" && lobbyState.nav_mode === "free") ? "Shared Total Timer" : "Session Timer";
+      updateProctorBadge(data.trust_score, data.violation_count);
+      renderFreeSwitcher();
+
+      document.getElementById("vsLobbyView").classList.add("hidden");
+      document.getElementById("vsBreakView").classList.add("hidden");
+      document.getElementById("vsExamView").classList.remove("hidden");
+
+      renderQuestion();
+      renderPalette();
+      startSessionCountdown();
+    } catch (err) {
+      showAlert("Network error starting session. Please try again.", "danger");
+    }
+  };
+
+  function renderFreeSwitcher() {
+    const bar = document.getElementById("vsFreeSwitcher");
+    if (lobbyState.nav_mode !== "free") {
+      bar.classList.add("hidden");
+      return;
+    }
+    bar.classList.remove("hidden");
+    bar.innerHTML = '<span class="font-bold text-gray-500 mr-1">Switch Session:</span>';
+    (lobbyState.sessions || []).forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isCur = s.id === activeSessionId;
+      const done = s.status === "Submitted" || s.status === "Auto-Submitted";
+      btn.className = "px-3 py-1 rounded-full font-bold border " + (
+        isCur ? "bg-[#0D3B26] text-white border-[#0D3B26]" :
+        done ? "bg-emerald-50 text-emerald-800 border-emerald-200 opacity-70 cursor-not-allowed" :
+        s.can_open ? "bg-white text-[#0D3B26] border-gray-300 hover:bg-emerald-50" :
+        "bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed"
+      );
+      btn.textContent = `${s.name} (${done ? "Done" : fmtTime(s.remaining_seconds)})`;
+      if (!isCur && !done && s.can_open) {
+        btn.onclick = () => vsStartSession(s.id, false);
+      }
+      bar.appendChild(btn);
+    });
+  }
+
+  function startSessionCountdown() {
+    if (timerHandle) clearInterval(timerHandle);
+    const clock = document.getElementById("vsTimerClock");
+    const updateClock = () => {
+      clock.textContent = fmtTime(remainingSec);
+      clock.className = "text-xl font-extrabold font-mono " + (
+        remainingSec <= 60 ? "text-red-600" : (remainingSec <= 120 ? "text-amber-600" : "text-[#0D3B26]")
+      );
+    };
+    updateClock();
+    timerHandle = setInterval(() => {
+      remainingSec -= 1;
+      updateClock();
+      if (remainingSec <= 0) {
+        clearInterval(timerHandle);
+        if (!isSubmitting) {
+          vsConfirmSubmitSession(true, "Session timer expired");
+        }
+      }
+    }, 1000);
+  }
+
+  function renderQuestion() {
+    if (!questions.length) return;
+    const q = questions[curIndex];
+    document.getElementById("vsQCounter").textContent = `Question ${curIndex + 1} of ${questions.length}`;
+    document.getElementById("vsQMarks").textContent = `${q.marks} Marks`;
+    document.getElementById("vsQText").textContent = q.text;
+
+    const chosen = answers[String(q.id)] || "";
+    const optWrap = document.getElementById("vsQOptions");
+    optWrap.innerHTML = "";
+    (q.options || []).forEach((opt) => {
+      const card = document.createElement("div");
+      card.className = "vs-opt-card" + (chosen === opt.orig ? " selected" : "");
+      card.innerHTML = `<span class="vs-opt-badge">${opt.display}</span><span class="text-sm text-[#0D3B26] font-medium">${opt.text}</span>`;
+      card.onclick = () => {
+        answers[String(q.id)] = opt.orig;
+        renderQuestion();
+        renderPalette();
+        saveProgress();
+      };
+      optWrap.appendChild(card);
+    });
+
+    const flagBtn = document.getElementById("vsFlagBtn");
+    flagBtn.textContent = markedReview.has(q.id) ? "Unmark Review" : "Mark for Review";
+    document.getElementById("vsPrevBtn").disabled = (curIndex === 0);
+    document.getElementById("vsNextBtn").disabled = (curIndex === questions.length - 1);
+  }
+
+  function renderPalette() {
+    const grid = document.getElementById("vsPaletteGrid");
+    grid.innerHTML = "";
+    let ansCount = 0;
+    questions.forEach((q, idx) => {
+      const hasAns = !!answers[String(q.id)];
+      if (hasAns) ansCount += 1;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "vs-pal-btn" + (hasAns ? " answered" : "") + (markedReview.has(q.id) ? " flagged" : "") + (idx === curIndex ? " current-q" : "");
+      btn.textContent = String(idx + 1);
+      btn.onclick = () => { curIndex = idx; renderQuestion(); renderPalette(); };
+      grid.appendChild(btn);
+    });
+    document.getElementById("vsPalSummary").textContent = `${ansCount}/${questions.length} Answered`;
+  }
+
+  window.vsNavQuestion = function(delta) {
+    const nxt = curIndex + delta;
+    if (nxt >= 0 && nxt < questions.length) {
+      curIndex = nxt;
+      renderQuestion();
+      renderPalette();
+    }
+  };
+
+  window.vsClearAnswer = function() {
+    const q = questions[curIndex];
+    if (!q) return;
+    answers[String(q.id)] = "";
+    renderQuestion();
+    renderPalette();
+    saveProgress();
+  };
+
+  window.vsToggleFlag = function() {
+    const q = questions[curIndex];
+    if (!q) return;
+    if (markedReview.has(q.id)) markedReview.delete(q.id); else markedReview.add(q.id);
+    renderQuestion();
+    renderPalette();
+    saveProgress();
+  };
+
+  async function saveProgress() {
+    const stEl = document.getElementById("vsSaveStatus");
+    stEl.textContent = "Saving...";
+    try {
+      const resp = await fetch(`/student/quiz/${QUIZ_ID}/save-progress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+        body: JSON.stringify({
+          session_token: sessionToken,
+          session_id: activeSessionId,
+          answers: answers,
+          marked_review: Array.from(markedReview),
+        }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        stEl.textContent = "Saved";
+        if (typeof data.server_remaining_seconds === "number") remainingSec = data.server_remaining_seconds;
+        if (data.session_expired) {
+          vsConfirmSubmitSession(true, "Session timer expired");
+        }
+      } else if (data.redirect_url) {
+        window.location.href = data.redirect_url;
+      }
+    } catch (e) {
+      stEl.textContent = "Retry pending";
+    }
+  }
+
+  window.vsOpenSubmitModal = function() {
+    const remainingOther = (lobbyState.sessions || []).filter((s) => s.id !== activeSessionId && s.status !== "Submitted" && s.status !== "Auto-Submitted");
+    const isFinal = remainingOther.length === 0;
+    document.getElementById("vsModalTitle").textContent = isFinal ? "Final Exam Submission" : "Submit Current Session?";
+    document.getElementById("vsModalSubtitle").textContent = isFinal
+      ? "This is the final session. Confirming will submit and grade your entire exam."
+      : "Once submitted, this session cannot be reopened. Review your per-session progress below:";
+
+    const curAnswered = questions.filter((q) => !!answers[String(q.id)]).length;
+    const sumWrap = document.getElementById("vsModalSummary");
+    sumWrap.innerHTML = "";
+    (lobbyState.sessions || []).forEach((s) => {
+      const ans = (s.id === activeSessionId) ? curAnswered : s.answered;
+      const unans = Math.max(0, (s.question_count || 0) - ans);
+      const row = document.createElement("div");
+      row.className = "p-2.5 rounded-xl bg-[#F7F6F2] flex items-center justify-between gap-2";
+      row.innerHTML = `<span class="font-bold text-[#0D3B26]">${s.name}${s.id === activeSessionId ? " (Current)" : ""}</span>
+        <span><strong class="text-emerald-700">${ans}</strong> answered &middot; <strong class="text-gray-600">${unans}</strong> unanswered</span>`;
+      sumWrap.appendChild(row);
+    });
+    document.getElementById("vsConfirmSubmitBtn").textContent = isFinal ? "Submit Final Exam" : "Submit Session";
+    document.getElementById("vsSubmitModal").classList.add("is-open");
+  };
+
+  window.vsCloseSubmitModal = function() {
+    document.getElementById("vsSubmitModal").classList.remove("is-open");
+  };
+
+  window.vsConfirmSubmitSession = async function(autoSub, autoReason) {
+    if (isSubmitting || !activeSessionId) return;
+    isSubmitting = true;
+    vsCloseSubmitModal();
+    if (timerHandle) clearInterval(timerHandle);
+    try {
+      const resp = await fetch(`/student/quiz/${QUIZ_ID}/session/${activeSessionId}/submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+        body: JSON.stringify({
+          session_token: sessionToken,
+          answers: answers,
+          auto_submitted: !!autoSub,
+          auto_submit_reason: autoReason || "",
+        }),
+      });
+      const data = await resp.json();
+      isSubmitting = false;
+      if (data.all_done && data.redirect_url) {
+        window.location.href = data.redirect_url;
+        return;
+      }
+      if (data.lobby_state) {
+        activeSessionId = null;
+        lobbyState = data.lobby_state;
+        showAlert(autoSub ? "Session timer ended and was auto-submitted. Next session is now available." : "Session submitted! Continue to your next session.", autoSub ? "warning" : "success");
+        renderLobby();
+      }
+    } catch (e) {
+      isSubmitting = false;
+      showAlert("Submission failed due to network error. Please click Submit again.", "danger");
+    }
+  };
+
+  function updateProctorBadge(trust, warns) {
+    const b = document.getElementById("vsProctorBadge");
+    b.textContent = `Trust ${trust}% · ${warns}/${MAX_WARNINGS} Warnings`;
+    b.className = "px-2 py-0.5 rounded-full text-[11px] font-bold " + (warns > 0 ? "bg-amber-100 text-amber-900" : "bg-emerald-50 text-emerald-800");
+  }
+
+  async function sendProctorEvent(evType, detail) {
+    if (!activeSessionId || !sessionToken) return;
+    try {
+      const resp = await fetch(`/student/quiz/${QUIZ_ID}/proctor-event`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+        body: JSON.stringify({ session_token: sessionToken, session_id: activeSessionId, event_type: evType, detail: detail }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        updateProctorBadge(data.trust_score, data.violation_count);
+        showAlert(`Proctoring warning (${data.violation_count}/${data.max_warnings}): ${detail}`, "warning");
+        if (data.should_auto_submit && data.redirect_url) window.location.href = data.redirect_url;
+      }
+    } catch (e) {}
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && activeSessionId) sendProctorEvent("tab_switch", "Switched browser tab during active session");
+  });
+  document.addEventListener("copy", (e) => {
+    if (activeSessionId) { e.preventDefault(); sendProctorEvent("copy_attempt", "Copy attempt blocked"); }
+  });
+  document.addEventListener("contextmenu", (e) => {
+    if (activeSessionId) { e.preventDefault(); sendProctorEvent("right_click", "Right-click blocked"); }
+  });
+
+  // Boot: auto-resume active session on refresh, or show break/lobby
+  if (lobbyState.active_session_id) {
+    vsStartSession(lobbyState.active_session_id, true);
+  } else {
+    renderLobby();
+  }
+})();
+</script>
+{% endblock %}

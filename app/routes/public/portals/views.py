@@ -30,9 +30,11 @@ from app.models import (
     Receipt,
     ReportCard,
     Section,
+    SessionAttempt,
     Student,
     StudentParent,
     StudyMaterial,
+    TestSession,
     TimetableSlot,
     TransportAssignment,
     TransportTripAlert,
@@ -49,6 +51,17 @@ from app.services.smart.quiz_service import (
     score_and_finalize_attempt,
     serialize_attempt_questions,
     server_remaining_seconds,
+)
+from app.services.smart.session_service import (
+    auto_submit_expired_sessions,
+    build_session_lobby_state,
+    build_session_result_breakdown,
+    ensure_session_attempts,
+    quiz_has_active_sessions,
+    serialize_session_questions,
+    session_remaining_seconds,
+    start_or_resume_session,
+    submit_session_attempt,
 )
 
 portals_bp = Blueprint("portals", __name__)
@@ -438,8 +451,15 @@ def take_quiz(quiz_id):
         .order_by(QuizAttempt.id.desc())
         .first()
     )
-    if active_attempt and auto_submit_if_expired(quiz, active_attempt):
-        active_attempt = None
+    session_mode = quiz_has_active_sessions(quiz, sid, active_attempt)
+    if active_attempt:
+        if session_mode:
+            if auto_submit_expired_sessions(quiz, active_attempt):
+                db.session.commit()
+            if active_attempt.status != "In Progress":
+                active_attempt = None
+        elif auto_submit_if_expired(quiz, active_attempt):
+            active_attempt = None
 
     active_grant = get_active_grant(sid, quiz.id, st.id)
 
@@ -495,6 +515,23 @@ def take_quiz(quiz_id):
         else:
             flash("Exam submitted successfully! Your responses have been recorded.", "success")
         return redirect(url_for("portals.quiz_result", quiz_id=quiz.id))
+
+    if session_mode:
+        lobby_state = build_session_lobby_state(quiz, active_attempt)
+        if active_attempt:
+            db.session.commit()
+        return render_template(
+            "portals/student_quiz_session.html",
+            student=st,
+            quiz=quiz,
+            question_count=len(quiz.questions),
+            has_active_attempt=bool(active_attempt),
+            active_grant=active_grant,
+            attempt=active_attempt,
+            lobby_state=lobby_state,
+            effective_max_warnings=effective_max_warnings(quiz),
+            client_ip=_client_ip(),
+        )
 
     # GET: NEVER send questions or options in HTML before Start!
     rem_sec = server_remaining_seconds(quiz, active_attempt) if active_attempt else int((quiz.duration_minutes or 20) * 60)
@@ -670,7 +707,18 @@ def quiz_save_progress(quiz_id):
         current_app.logger.warning("save-progress: no active attempt quiz=%s student=%s", quiz_id, st.id)
         return jsonify({"ok": False, "error": "No active exam session"}), 404
 
-    if auto_submit_if_expired(quiz, attempt):
+    is_sess_mode = quiz_has_active_sessions(quiz, sid, attempt)
+    if is_sess_mode:
+        if auto_submit_expired_sessions(quiz, attempt):
+            db.session.commit()
+        if attempt.status != "In Progress":
+            return jsonify({
+                "ok": False,
+                "expired": True,
+                "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id),
+                "error": "All exam sessions have expired and were auto-submitted.",
+            }), 409
+    elif auto_submit_if_expired(quiz, attempt):
         return jsonify({
             "ok": False,
             "expired": True,
@@ -691,7 +739,7 @@ def quiz_save_progress(quiz_id):
     valid_qids = {str(q.id) for q in quiz.questions}
     incoming = payload.get("answers")
     if isinstance(incoming, dict):
-        cleaned = {}
+        cleaned = dict(attempt.answers_map) if is_sess_mode else {}
         for k, v in incoming.items():
             sk = str(k)
             if sk not in valid_qids:
@@ -699,6 +747,8 @@ def quiz_save_progress(quiz_id):
             val = str(v or "").strip().upper()[:1]
             if val in ("A", "B", "C", "D"):
                 cleaned[sk] = val
+            elif is_sess_mode and v == "":
+                cleaned.pop(sk, None)
         attempt.answers_json = json.dumps(cleaned)
 
     marked = payload.get("marked_review")
@@ -724,11 +774,23 @@ def quiz_save_progress(quiz_id):
     attempt.last_saved_at = datetime.utcnow()
     db.session.commit()
 
-    rem = server_remaining_seconds(quiz, attempt)
+    sess_expired = False
+    if is_sess_mode:
+        req_sid = payload.get("session_id")
+        sa_row = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id, session_id=req_sid).first() if req_sid else None
+        ts_row = TestSession.query.filter_by(id=req_sid, quiz_id=quiz.id).first() if req_sid else None
+        if sa_row and ts_row:
+            rem = session_remaining_seconds(quiz, attempt, sa_row, ts_row)
+            sess_expired = (sa_row.status in ("Submitted", "Auto-Submitted"))
+        else:
+            rem = server_remaining_seconds(quiz, attempt)
+    else:
+        rem = server_remaining_seconds(quiz, attempt)
     return jsonify({
         "ok": True,
         "saved_count": len(attempt.answers_map),
         "server_remaining_seconds": rem,
+        "session_expired": sess_expired,
         "trust_score": int(attempt.trust_score or 100),
         "violation_count": int(attempt.violation_count or 0),
         "saved_at": attempt.last_saved_at.isoformat() + "Z",
@@ -762,7 +824,18 @@ def quiz_proctor_event(quiz_id):
     if not attempt:
         return jsonify({"ok": False, "error": "No active exam session"}), 404
 
-    if auto_submit_if_expired(quiz, attempt):
+    is_sess_mode = quiz_has_active_sessions(quiz, sid, attempt)
+    if is_sess_mode:
+        if auto_submit_expired_sessions(quiz, attempt):
+            db.session.commit()
+        if attempt.status != "In Progress":
+            return jsonify({
+                "ok": False,
+                "expired": True,
+                "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id),
+                "error": "Exam timer expired.",
+            }), 409
+    elif auto_submit_if_expired(quiz, attempt):
         return jsonify({
             "ok": False,
             "expired": True,
@@ -783,16 +856,32 @@ def quiz_proctor_event(quiz_id):
     detail = (payload.get("detail") or ev_type).strip()[:160]
 
     record_proctor_event(attempt, ev_type, detail, count_as_violation=True)
+    if is_sess_mode:
+        req_sid = payload.get("session_id")
+        if req_sid:
+            sa_row = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id, session_id=req_sid).first()
+            if sa_row:
+                sa_row.violation_count = int(sa_row.violation_count or 0) + 1
     max_w = effective_max_warnings(quiz)
     should_auto = bool(int(attempt.violation_count or 0) >= max_w)
     if should_auto:
-        score_and_finalize_attempt(
-            quiz,
-            attempt,
-            override_answers=None,
-            auto_submitted=True,
-            auto_reason=f"Exceeded {max_w}-warning proctoring limit ({ev_type})",
-        )
+        if is_sess_mode:
+            for s in (quiz.sessions or []):
+                sa_row = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id, session_id=s.id).first()
+                if not sa_row or sa_row.status not in ("Submitted", "Auto-Submitted"):
+                    submit_session_attempt(
+                        quiz, attempt, s.id,
+                        auto_submitted=True,
+                        auto_reason=f"Exceeded {max_w}-warning proctoring limit ({ev_type})",
+                    )
+        else:
+            score_and_finalize_attempt(
+                quiz,
+                attempt,
+                override_answers=None,
+                auto_submitted=True,
+                auto_reason=f"Exceeded {max_w}-warning proctoring limit ({ev_type})",
+            )
     db.session.commit()
 
     return jsonify({
@@ -804,6 +893,223 @@ def quiz_proctor_event(quiz_id):
         "trust_score": int(attempt.trust_score or 100),
         "server_remaining_seconds": server_remaining_seconds(quiz, attempt),
         "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id) if should_auto else None,
+    })
+
+
+
+
+@portals_bp.route("/student/quiz/<int:quiz_id>/session/<int:session_id>/start", methods=["POST"])
+@login_required
+def quiz_start_test_session(quiz_id, session_id):
+    if current_user.role_slug not in ("student", "super_admin"):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        return jsonify({"ok": False, "error": "Student not enrolled"}), 403
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid, is_published=True).first()
+    if not quiz:
+        return jsonify({"ok": False, "error": "Exam not found"}), 404
+    if current_user.role_slug == "student" and quiz.class_id != st.class_id:
+        return jsonify({"ok": False, "error": "This exam is scheduled for a different class."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    fp = (payload.get("device_fingerprint") or "").strip()[:64]
+    req_ip = _client_ip()
+    req_ua = (request.headers.get("User-Agent") or "")[:255]
+
+    attempt = (
+        QuizAttempt.query.filter_by(
+            school_id=sid, quiz_id=quiz.id, student_id=st.id, status="In Progress"
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if not quiz_has_active_sessions(quiz, sid, attempt):
+        return jsonify({"ok": False, "error": "Sessions are not enabled for this exam."}), 400
+
+    now = datetime.utcnow()
+    total_sec = sum(max(60, int((s.duration_minutes or 15) * 60)) for s in (quiz.sessions or []))
+    total_break_sec = max(0, len(quiz.sessions or []) - 1) * int(getattr(quiz, "break_minutes", 0) or 0) * 60
+
+    if not attempt:
+        prev_attempts = (
+            QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id, student_id=st.id)
+            .order_by(QuizAttempt.id.desc())
+            .all()
+        )
+        grant = get_active_grant(sid, quiz.id, st.id)
+        if prev_attempts and not grant:
+            return jsonify({
+                "ok": False,
+                "already_submitted": True,
+                "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id),
+                "error": "You have already completed this exam.",
+            }), 409
+        next_num = max((int(a.attempt_number or 1) for a in prev_attempts), default=0) + 1
+        counting_rule = grant.counting_rule if grant else "best"
+        attempt = QuizAttempt(
+            school_id=sid,
+            quiz_id=quiz.id,
+            student_id=st.id,
+            max_score=quiz.total_marks,
+            status="In Progress",
+            started_at=now,
+            ends_at=now + timedelta(seconds=total_sec + total_break_sec),
+            attempt_number=next_num,
+            counting_rule=counting_rule,
+            client_ip=req_ip,
+            user_agent=req_ua,
+            trust_score=100,
+        )
+        db.session.add(attempt)
+        db.session.flush()
+        if grant:
+            for prev in prev_attempts:
+                if prev.status in ("Submitted", "Auto-Submitted"):
+                    prev.status = "Archived" if grant.action_type == "reset" else "Superseded"
+                    prev.superseded_by_id = attempt.id
+            grant.is_consumed = True
+            grant.consumed_attempt_id = attempt.id
+        ensure_session_attempts(quiz, attempt)
+    else:
+        if payload.get("is_resume"):
+            attempt.refresh_events_count = int(attempt.refresh_events_count or 0) + 1
+            record_proctor_event(attempt, "session_resume", f"Resumed session #{session_id}", count_as_violation=False)
+
+    ok, err, sa = start_or_resume_session(quiz, attempt, session_id)
+    if not ok:
+        db.session.commit()
+        return jsonify({
+            "ok": False,
+            "error": err,
+            "all_done": (attempt.status != "In Progress"),
+            "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id) if attempt.status != "In Progress" else None,
+            "lobby_state": build_session_lobby_state(quiz, attempt),
+        }), 409
+
+    if not attempt.session_token or payload.get("rotate_token", True):
+        attempt.session_token = secrets.token_hex(16)
+    attempt.client_ip = req_ip
+    attempt.user_agent = req_ua
+    if fp:
+        attempt.device_fingerprint = fp
+
+    ts = TestSession.query.filter_by(id=session_id, quiz_id=quiz.id).first()
+    questions_payload = serialize_session_questions(quiz, attempt, session_id)
+    rem = session_remaining_seconds(quiz, attempt, sa, ts)
+    lobby_state = build_session_lobby_state(quiz, attempt)
+    attempt.recalculate_trust_score()
+    db.session.commit()
+
+    return jsonify({
+        "ok": True,
+        "attempt_id": attempt.id,
+        "session_id": session_id,
+        "session_info": {
+            "id": ts.id,
+            "name": ts.name,
+            "duration_minutes": ts.duration_minutes,
+            "marks_per_question": float(ts.marks_per_question or 1.0),
+            "negative_marks": float(ts.negative_marks or 0.0),
+            "instructions": ts.instructions or "",
+        },
+        "remaining_seconds": rem,
+        "session_token": attempt.session_token,
+        "trust_score": int(attempt.trust_score or 100),
+        "violation_count": int(attempt.violation_count or 0),
+        "max_warnings": effective_max_warnings(quiz),
+        "saved_answers": attempt.answers_map,
+        "marked_review": attempt.marked_review_list,
+        "questions": questions_payload,
+        "lobby_state": lobby_state,
+    })
+
+
+@portals_bp.route("/student/quiz/<int:quiz_id>/session/<int:session_id>/submit", methods=["POST"])
+@login_required
+def quiz_submit_test_session(quiz_id, session_id):
+    if current_user.role_slug not in ("student", "super_admin"):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        return jsonify({"ok": False, "error": "Student not enrolled"}), 403
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+    if not quiz:
+        return jsonify({"ok": False, "error": "Exam not found"}), 404
+
+    attempt = (
+        QuizAttempt.query.filter_by(
+            school_id=sid, quiz_id=quiz.id, student_id=st.id, status="In Progress"
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if not attempt:
+        return jsonify({
+            "ok": True,
+            "all_done": True,
+            "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id),
+        })
+
+    payload = request.get_json(silent=True) or {}
+    req_token = (payload.get("session_token") or "").strip()
+    if attempt.session_token and req_token and req_token != attempt.session_token:
+        return jsonify({"ok": False, "session_invalid": True, "error": "Session opened on another tab/device."}), 409
+
+    answers = payload.get("answers") if isinstance(payload.get("answers"), dict) else None
+    auto_sub = bool(payload.get("auto_submitted"))
+    auto_reason = (payload.get("auto_submit_reason") or "").strip()[:120]
+
+    sa, all_done = submit_session_attempt(
+        quiz, attempt, session_id,
+        override_answers=answers,
+        auto_submitted=auto_sub,
+        auto_reason=auto_reason,
+    )
+    if not sa:
+        return jsonify({"ok": False, "error": "Session not found."}), 404
+
+    lobby_state = build_session_lobby_state(quiz, attempt)
+    db.session.commit()
+    return jsonify({
+        "ok": True,
+        "session_id": session_id,
+        "session_status": sa.status,
+        "all_done": all_done,
+        "lobby_state": lobby_state,
+        "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id) if all_done else None,
+    })
+
+
+@portals_bp.route("/student/quiz/<int:quiz_id>/session-state", methods=["GET"])
+@login_required
+def quiz_session_state(quiz_id):
+    if current_user.role_slug not in ("student", "super_admin"):
+        return jsonify({"ok": False, "error": "Unauthorized"}), 403
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        return jsonify({"ok": False, "error": "Student not enrolled"}), 403
+    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+    if not quiz:
+        return jsonify({"ok": False, "error": "Exam not found"}), 404
+    attempt = (
+        QuizAttempt.query.filter_by(
+            school_id=sid, quiz_id=quiz.id, student_id=st.id, status="In Progress"
+        )
+        .order_by(QuizAttempt.id.desc())
+        .first()
+    )
+    if attempt and auto_submit_expired_sessions(quiz, attempt):
+        db.session.commit()
+    all_done = bool(attempt is None or attempt.status != "In Progress")
+    return jsonify({
+        "ok": True,
+        "all_done": all_done,
+        "lobby_state": build_session_lobby_state(quiz, attempt),
+        "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id) if all_done and get_effective_attempt(sid, quiz.id, st.id) else None,
     })
 
 
@@ -823,7 +1129,11 @@ def quiz_result(quiz_id):
     # Auto-submit if expired
     ip_att = QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id, student_id=st.id, status="In Progress").first()
     if ip_att:
-        auto_submit_if_expired(quiz, ip_att)
+        if quiz_has_active_sessions(quiz, sid, ip_att):
+            if auto_submit_expired_sessions(quiz, ip_att):
+                db.session.commit()
+        else:
+            auto_submit_if_expired(quiz, ip_att)
 
     attempt = get_effective_attempt(sid, quiz.id, st.id)
     if not attempt:
@@ -870,6 +1180,7 @@ def quiz_result(quiz_id):
         active_grant=active_grant,
         show_key=show_key,
         review_rows=review_rows,
+        session_breakdown=build_session_result_breakdown(quiz, attempt),
     )
 
 

@@ -28,9 +28,11 @@ from app.models import (
     Route,
     SchoolClass,
     Section,
+    SessionAttempt,
     Student,
     StudyMaterial,
     Subject,
+    TestSession,
     TransportAssignment,
     TransportTripAlert,
 )
@@ -44,6 +46,13 @@ from app.services.smart.quiz_service import (
     log_quiz_admin_action,
     score_and_finalize_attempt,
     server_remaining_seconds,
+)
+from app.services.smart.session_service import (
+    auto_submit_expired_sessions,
+    build_session_analytics,
+    is_global_sessions_enabled,
+    quiz_has_active_sessions,
+    validate_quiz_sessions_for_publish,
 )
 
 smart_bp = Blueprint("smart", __name__, url_prefix="/admin/smart")
@@ -318,6 +327,7 @@ def _parse_dt_local(val: str):
 @roles_required("school_admin", "vice_principal", "teacher")
 def quizzes():
     sid = current_school_id()
+    global_sessions_enabled = is_global_sessions_enabled(sid)
     if request.method == "POST":
         action = request.form.get("action")
         if action == "create_quiz":
@@ -344,18 +354,35 @@ def quizzes():
                 require_webcam=bool(request.form.get("require_webcam")),
                 allow_view_all_questions=bool(request.form.get("allow_view_all_questions")),
                 show_answers_after_submit=bool(request.form.get("show_answers_after_submit", "1")),
+                enable_sessions=bool(request.form.get("enable_sessions")) if global_sessions_enabled else False,
+                session_nav_mode="locked",
+                session_timer_mode="per_session",
+                allow_return_previous=False,
+                break_minutes=0,
+                auto_submit_session=True,
                 is_published=False,
                 created_by=current_user.id,
             )
             db.session.add(q)
+            db.session.flush()
+            if q.enable_sessions:
+                log_quiz_admin_action(sid, q.id, current_user.id, "toggle_quiz_sessions", "Enabled Test Sessions on exam creation")
             db.session.commit()
-            flash(f"Exam draft '{q.title}' created. Add questions & select correct answers, then schedule/publish when ready.", "success")
+            flash(f"Exam draft '{q.title}' created. Add {'sessions & ' if q.enable_sessions else ''}questions, then schedule/publish when ready.", "success")
             return redirect(url_for("smart.edit_quiz", quiz_id=q.id))
         elif action == "toggle_publish":
             quiz_id = request.form.get("quiz_id", type=int)
             quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
             if quiz:
-                if not quiz.is_published and len(quiz.questions) == 0:
+                if not quiz.is_published and global_sessions_enabled and quiz.enable_sessions:
+                    s_ok, s_blockers, _ = validate_quiz_sessions_for_publish(quiz)
+                    if not s_ok:
+                        flash("Cannot publish: " + " | ".join(s_blockers), "warning")
+                    else:
+                        quiz.is_published = True
+                        db.session.commit()
+                        flash(f"Exam '{quiz.title}' is now scheduled & published to students.", "success")
+                elif not quiz.is_published and len(quiz.questions) == 0:
                     flash("Add at least 1 MCQ question with a correct answer before scheduling this exam.", "warning")
                 else:
                     quiz.is_published = not quiz.is_published
@@ -366,6 +393,9 @@ def quizzes():
             quiz_id = request.form.get("quiz_id", type=int)
             quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
             if quiz:
+                att_ids = [a.id for a in QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id).all()]
+                if att_ids:
+                    SessionAttempt.query.filter(SessionAttempt.quiz_attempt_id.in_(att_ids)).delete(synchronize_session=False)
                 QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id).delete()
                 db.session.delete(quiz)
                 db.session.commit()
@@ -440,6 +470,7 @@ def quizzes():
         exams=exams,
         flagged_count=flagged_count,
         live_count=live_count,
+        global_sessions_enabled=global_sessions_enabled,
     )
 
 
@@ -448,6 +479,7 @@ def quizzes():
 def edit_quiz(quiz_id):
     sid = current_school_id()
     quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first_or_404()
+    global_sessions_enabled = is_global_sessions_enabled(sid)
     if request.method == "POST":
         action = request.form.get("action")
         if action == "update_quiz":
@@ -468,26 +500,194 @@ def edit_quiz(quiz_id):
             quiz.require_webcam = bool(request.form.get("require_webcam"))
             quiz.allow_view_all_questions = bool(request.form.get("allow_view_all_questions"))
             quiz.show_answers_after_submit = bool(request.form.get("show_answers_after_submit"))
+            if global_sessions_enabled:
+                prev_en = bool(quiz.enable_sessions)
+                new_en = bool(request.form.get("enable_sessions"))
+                quiz.enable_sessions = new_en
+                nav_mode = (request.form.get("session_nav_mode") or quiz.session_nav_mode or "locked").strip()
+                quiz.session_nav_mode = nav_mode if nav_mode in ("free", "locked") else "locked"
+                t_mode = (request.form.get("session_timer_mode") or quiz.session_timer_mode or "per_session").strip()
+                quiz.session_timer_mode = t_mode if t_mode in ("per_session", "total") else "per_session"
+                quiz.allow_return_previous = bool(request.form.get("allow_return_previous"))
+                quiz.break_minutes = max(0, min(60, request.form.get("break_minutes", 0, type=int) or 0))
+                quiz.auto_submit_session = bool(request.form.get("auto_submit_session"))
+                if prev_en != new_en:
+                    log_quiz_admin_action(
+                        sid, quiz.id, current_user.id, "toggle_quiz_sessions",
+                        f"Set Enable Sessions to {'ON' if new_en else 'OFF'} for '{quiz.title}'",
+                        details=json.dumps({"enable_sessions": new_en}),
+                    )
+                    log_audit("TOGGLE_QUIZ_SESSIONS", "OnlineQuiz", quiz.id, f"enable_sessions={new_en}")
             want_publish = bool(request.form.get("is_published"))
-            if want_publish and len(quiz.questions) == 0:
+            if want_publish and global_sessions_enabled and quiz.enable_sessions:
+                s_ok, s_blockers, _ = validate_quiz_sessions_for_publish(quiz)
+                if not s_ok:
+                    quiz.is_published = False
+                    flash("Settings saved as Draft — " + " | ".join(s_blockers), "warning")
+                else:
+                    quiz.is_published = True
+                    flash("Exam & session settings updated and published.", "success")
+            elif want_publish and len(quiz.questions) == 0:
                 quiz.is_published = False
                 flash("Settings saved as Draft — add at least 1 question before scheduling/publishing.", "warning")
             else:
                 quiz.is_published = want_publish
                 flash("Exam settings & schedule updated.", "success")
             db.session.commit()
+        elif action == "add_session" and global_sessions_enabled:
+            s_name = (request.form.get("session_name") or "").strip()
+            if not s_name:
+                flash("Please enter a session name (e.g. Mathematics, Physics).", "warning")
+            else:
+                next_order = (max([int(s.order_index or 0) for s in (quiz.sessions or [])]) + 1) if quiz.sessions else 1
+                pass_raw = (request.form.get("passing_marks") or "").strip()
+                pass_val = float(pass_raw) if pass_raw else None
+                ts = TestSession(
+                    school_id=sid,
+                    quiz_id=quiz.id,
+                    name=s_name[:120],
+                    order_index=next_order,
+                    duration_minutes=max(1, request.form.get("duration_minutes", 15, type=int) or 15),
+                    marks_per_question=max(0.5, request.form.get("marks_per_question", 2.0, type=float) or 2.0),
+                    negative_marks=max(0.0, request.form.get("negative_marks", 0.0, type=float) or 0.0),
+                    passing_marks=pass_val,
+                    instructions=(request.form.get("instructions") or "").strip(),
+                )
+                db.session.add(ts)
+                db.session.flush()
+                log_quiz_admin_action(
+                    sid, quiz.id, current_user.id, "session_create",
+                    f"Created session '{ts.name}' ({ts.duration_minutes} min)",
+                    details=json.dumps({"session_id": ts.id, "name": ts.name, "duration_minutes": ts.duration_minutes}),
+                )
+                log_audit("CREATE_TEST_SESSION", "TestSession", ts.id, f"quiz={quiz.id} name={ts.name}")
+                db.session.commit()
+                flash(f"Session '{ts.name}' added.", "success")
+        elif action == "update_session" and global_sessions_enabled:
+            sess_id = request.form.get("session_id", type=int)
+            ts = TestSession.query.filter_by(id=sess_id, quiz_id=quiz.id, school_id=sid).first()
+            if ts:
+                ts.name = (request.form.get("session_name") or ts.name).strip()[:120] or ts.name
+                ts.duration_minutes = max(1, request.form.get("duration_minutes", ts.duration_minutes, type=int) or 15)
+                ts.marks_per_question = max(0.5, request.form.get("marks_per_question", ts.marks_per_question, type=float) or 1.0)
+                ts.negative_marks = max(0.0, request.form.get("negative_marks", ts.negative_marks, type=float) or 0.0)
+                pass_raw = (request.form.get("passing_marks") or "").strip()
+                ts.passing_marks = float(pass_raw) if pass_raw else None
+                ts.instructions = (request.form.get("instructions") or "").strip()
+                log_quiz_admin_action(
+                    sid, quiz.id, current_user.id, "session_edit",
+                    f"Updated session '{ts.name}' ({ts.duration_minutes} min)",
+                    details=json.dumps({"session_id": ts.id, "name": ts.name, "duration_minutes": ts.duration_minutes}),
+                )
+                log_audit("UPDATE_TEST_SESSION", "TestSession", ts.id, f"quiz={quiz.id} name={ts.name}")
+                db.session.commit()
+                flash(f"Session '{ts.name}' updated.", "success")
+        elif action == "delete_session" and global_sessions_enabled:
+            sess_id = request.form.get("session_id", type=int)
+            ts = TestSession.query.filter_by(id=sess_id, quiz_id=quiz.id, school_id=sid).first()
+            if ts:
+                has_submitted = SessionAttempt.query.filter(
+                    SessionAttempt.session_id == ts.id,
+                    SessionAttempt.status.in_(("Submitted", "Auto-Submitted")),
+                ).first()
+                if has_submitted:
+                    flash(f"Cannot delete session '{ts.name}' because students have already submitted attempts for it.", "danger")
+                else:
+                    s_name = ts.name
+                    QuizQuestion.query.filter_by(quiz_id=quiz.id, session_id=ts.id).update({"session_id": None})
+                    SessionAttempt.query.filter_by(session_id=ts.id).delete()
+                    db.session.delete(ts)
+                    db.session.flush()
+                    for idx, rem_s in enumerate(TestSession.query.filter_by(quiz_id=quiz.id).order_by(TestSession.order_index.asc(), TestSession.id.asc()).all(), start=1):
+                        rem_s.order_index = idx
+                    log_quiz_admin_action(
+                        sid, quiz.id, current_user.id, "session_delete",
+                        f"Deleted session '{s_name}'",
+                        details=json.dumps({"session_id": sess_id, "name": s_name}),
+                    )
+                    log_audit("DELETE_TEST_SESSION", "TestSession", sess_id, f"quiz={quiz.id} name={s_name}")
+                    db.session.commit()
+                    flash(f"Session '{s_name}' removed (any questions were unassigned).", "info")
+        elif action in ("move_session_up", "move_session_down") and global_sessions_enabled:
+            sess_id = request.form.get("session_id", type=int)
+            ordered = TestSession.query.filter_by(quiz_id=quiz.id, school_id=sid).order_by(TestSession.order_index.asc(), TestSession.id.asc()).all()
+            pos = next((i for i, s in enumerate(ordered) if s.id == sess_id), None)
+            if pos is not None:
+                swap_with = pos - 1 if action == "move_session_up" else pos + 1
+                if 0 <= swap_with < len(ordered):
+                    ordered[pos], ordered[swap_with] = ordered[swap_with], ordered[pos]
+                    for idx, s in enumerate(ordered, start=1):
+                        s.order_index = idx
+                    log_quiz_admin_action(sid, quiz.id, current_user.id, "session_reorder", f"Reordered session '{ordered[swap_with].name}'")
+                    db.session.commit()
+                    flash("Session order updated.", "success")
+        elif action == "import_questions_csv":
+            f = request.files.get("csv_file")
+            if not f or not f.filename:
+                flash("Select a CSV file to import questions.", "warning")
+            else:
+                try:
+                    raw = f.read().decode("utf-8-sig", errors="replace")
+                    reader = csv.DictReader(io.StringIO(raw))
+                    sess_by_name = {s.name.strip().lower(): s for s in (quiz.sessions or [])}
+                    first_sess = quiz.sessions[0] if (quiz.enable_sessions and quiz.sessions) else None
+                    added = 0
+                    for row in reader:
+                        qt = (row.get("question_text") or row.get("question") or "").strip()
+                        oa = (row.get("option_a") or row.get("a") or "").strip()
+                        ob = (row.get("option_b") or row.get("b") or "").strip()
+                        oc = (row.get("option_c") or row.get("c") or "").strip()
+                        od = (row.get("option_d") or row.get("d") or "").strip()
+                        corr = (row.get("correct_option") or row.get("answer") or "A").strip().upper()[:1]
+                        if not qt or not oa or not ob:
+                            continue
+                        if corr not in ("A", "B", "C", "D"):
+                            corr = "A"
+                        s_col = (row.get("session") or row.get("section") or "").strip().lower()
+                        target_sess = sess_by_name.get(s_col) if s_col else first_sess
+                        if quiz.enable_sessions and not target_sess and first_sess:
+                            target_sess = first_sess
+                        try:
+                            m_val = max(0.5, float(row.get("marks") or (target_sess.marks_per_question if target_sess else 2.0)))
+                        except Exception:
+                            m_val = 2.0
+                        db.session.add(QuizQuestion(
+                            quiz_id=quiz.id,
+                            session_id=target_sess.id if (quiz.enable_sessions and target_sess) else None,
+                            question_text=qt,
+                            option_a=oa,
+                            option_b=ob,
+                            option_c=oc or "-",
+                            option_d=od or "-",
+                            correct_option=corr,
+                            marks=m_val,
+                            explanation=(row.get("explanation") or "").strip(),
+                        ))
+                        added += 1
+                    db.session.commit()
+                    flash(f"Imported {added} MCQ question(s) from CSV.", "success" if added else "warning")
+                except Exception as exc:
+                    db.session.rollback()
+                    flash(f"CSV import failed: {exc}", "danger")
         elif action == "add_question":
             q_text = request.form.get("question_text", "").strip()
             if q_text:
+                req_sid = request.form.get("session_id", type=int) or None
+                valid_sids = {s.id for s in (quiz.sessions or [])}
+                if req_sid not in valid_sids:
+                    req_sid = quiz.sessions[0].id if (global_sessions_enabled and quiz.enable_sessions and quiz.sessions) else None
+                sess_obj = next((s for s in (quiz.sessions or []) if s.id == req_sid), None)
+                default_m = float(sess_obj.marks_per_question) if sess_obj else 2.0
                 db.session.add(QuizQuestion(
                     quiz_id=quiz.id,
+                    session_id=req_sid if (global_sessions_enabled and quiz.enable_sessions) else None,
                     question_text=q_text,
                     option_a=request.form.get("option_a", "").strip(),
                     option_b=request.form.get("option_b", "").strip(),
                     option_c=request.form.get("option_c", "").strip(),
                     option_d=request.form.get("option_d", "").strip(),
                     correct_option=request.form.get("correct_option", "A").upper()[:1],
-                    marks=max(0.5, request.form.get("marks", 2.0, type=float) or 2.0),
+                    marks=max(0.5, request.form.get("marks", default_m, type=float) or default_m),
                     explanation=request.form.get("explanation", "").strip(),
                 ))
                 db.session.commit()
@@ -504,6 +704,10 @@ def edit_quiz(quiz_id):
                 qq.correct_option = request.form.get("correct_option", qq.correct_option).upper()[:1]
                 qq.marks = max(0.5, request.form.get("marks", qq.marks, type=float) or 1.0)
                 qq.explanation = request.form.get("explanation", "").strip()
+                if global_sessions_enabled and quiz.enable_sessions and "session_id" in request.form:
+                    req_sid = request.form.get("session_id", type=int) or None
+                    valid_sids = {s.id for s in (quiz.sessions or [])}
+                    qq.session_id = req_sid if req_sid in valid_sids else None
                 db.session.commit()
                 flash("Question & correct answer updated.", "success")
         elif action == "delete_question":
@@ -514,7 +718,15 @@ def edit_quiz(quiz_id):
                 db.session.commit()
                 flash("Question removed.", "info")
         elif action == "publish_now":
-            if len(quiz.questions) == 0:
+            if global_sessions_enabled and quiz.enable_sessions:
+                s_ok, s_blockers, _ = validate_quiz_sessions_for_publish(quiz)
+                if not s_ok:
+                    flash("Cannot publish: " + " | ".join(s_blockers), "warning")
+                else:
+                    quiz.is_published = True
+                    db.session.commit()
+                    flash(f"Exam '{quiz.title}' is now scheduled and visible to enrolled {quiz.school_class.name if quiz.school_class else ''} students!", "success")
+            elif len(quiz.questions) == 0:
                 flash("Add at least 1 question before scheduling this exam.", "warning")
             else:
                 quiz.is_published = True
@@ -526,6 +738,23 @@ def edit_quiz(quiz_id):
     subjects = Subject.query.filter_by(school_id=sid).all()
     exams = Exam.query.filter_by(school_id=sid).all()
     attempts = QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id).order_by(QuizAttempt.updated_at.desc()).all()
+    session_valid, session_blockers, session_summary = (
+        validate_quiz_sessions_for_publish(quiz)
+        if (global_sessions_enabled and quiz.enable_sessions)
+        else (True, [], None)
+    )
+    session_filter = (request.args.get("session_filter") or "all").strip()
+    if global_sessions_enabled and quiz.enable_sessions and session_filter != "all":
+        if session_filter == "unassigned":
+            filtered_questions = [q for q in quiz.questions if not q.session_id]
+        else:
+            try:
+                sf_id = int(session_filter)
+                filtered_questions = [q for q in quiz.questions if q.session_id == sf_id]
+            except ValueError:
+                filtered_questions = list(quiz.questions)
+    else:
+        filtered_questions = list(quiz.questions)
     return render_template(
         "admin/smart/quiz_editor.html",
         quiz=quiz,
@@ -533,6 +762,12 @@ def edit_quiz(quiz_id):
         subjects=subjects,
         exams=exams,
         attempts=attempts,
+        global_sessions_enabled=global_sessions_enabled,
+        session_valid=session_valid,
+        session_blockers=session_blockers,
+        session_summary=session_summary,
+        session_filter=session_filter,
+        filtered_questions=filtered_questions,
     )
 
 
@@ -677,7 +912,11 @@ def quiz_attempts(quiz_id):
 
     # Auto-finalize any expired In Progress attempts on view
     for ip in QuizAttempt.query.filter_by(school_id=sid, quiz_id=quiz.id, status="In Progress").all():
-        auto_submit_if_expired(quiz, ip)
+        if quiz_has_active_sessions(quiz, sid, ip):
+            if auto_submit_expired_sessions(quiz, ip):
+                db.session.commit()
+        else:
+            auto_submit_if_expired(quiz, ip)
 
     if request.method == "POST":
         action = (request.form.get("action") or "").strip()
@@ -825,22 +1064,37 @@ def quiz_attempts(quiz_id):
             continue
         attempts.append(att)
 
+    quiz_sessions_list = list(quiz.sessions or [])
+    att_ids_all = [a.id for a in all_attempts]
+    sa_rows_all = SessionAttempt.query.filter(SessionAttempt.quiz_attempt_id.in_(att_ids_all)).all() if att_ids_all else []
+    attempt_session_map = {}
+    for sa in sa_rows_all:
+        attempt_session_map.setdefault(sa.quiz_attempt_id, {})[sa.session_id] = sa
+    has_sessions_ui = bool(quiz_sessions_list and (is_global_sessions_enabled(sid) or sa_rows_all))
+
     if request.args.get("export") == "csv":
         import csv as _csv
         import io as _io
         buf = _io.StringIO()
         w = _csv.writer(buf)
-        w.writerow([
+        header = [
             "Student Name", "Roll No", "Class", "Attempt #", "Status",
             "Is Best Attempt", "Score", "Max Score", "Percentage",
+        ]
+        if has_sessions_ui:
+            for qs_item in quiz_sessions_list:
+                header.append(f"Session: {qs_item.name} (Score)")
+                header.append(f"Session: {qs_item.name} (%)")
+        header.extend([
             "Warnings", "Trust Score (%)", "Save Errors", "Refreshes",
             "Started (IST)", "Submitted (IST)", "Client IP",
         ])
+        w.writerow(header)
         for att in attempts:
             st = att.student
             s_ist = (att.started_at + timedelta(hours=5, minutes=30)).strftime("%d %b %Y %I:%M %p IST") if att.started_at else ""
             sub_ist = (att.submitted_at + timedelta(hours=5, minutes=30)).strftime("%d %b %Y %I:%M %p IST") if att.submitted_at else ""
-            w.writerow([
+            row = [
                 st.full_name if st else "Unknown",
                 st.roll_number if st else "",
                 st.class_section if st else "",
@@ -850,6 +1104,14 @@ def quiz_attempts(quiz_id):
                 att.score,
                 att.max_score,
                 att.percentage,
+            ]
+            if has_sessions_ui:
+                sa_m = attempt_session_map.get(att.id, {})
+                for qs_item in quiz_sessions_list:
+                    sa_row = sa_m.get(qs_item.id)
+                    row.append(f"{sa_row.score}/{sa_row.max_score}" if sa_row else "-")
+                    row.append(f"{sa_row.percentage}%" if sa_row else "-")
+            row.extend([
                 att.violation_count or 0,
                 att.trust_score if att.trust_score is not None else 100,
                 att.save_failures_count or 0,
@@ -858,6 +1120,7 @@ def quiz_attempts(quiz_id):
                 sub_ist,
                 att.client_ip or "",
             ])
+            w.writerow(row)
         from flask import Response as _Resp
         return _Resp(
             buf.getvalue(),
@@ -895,6 +1158,10 @@ def quiz_attempts(quiz_id):
         active_grants=active_grants,
         audit_logs=audit_logs,
         server_remaining_seconds=server_remaining_seconds,
+        has_sessions_ui=has_sessions_ui,
+        quiz_sessions_list=quiz_sessions_list,
+        attempt_session_map=attempt_session_map,
+        session_analytics=build_session_analytics(quiz) if has_sessions_ui else [],
     )
 
 

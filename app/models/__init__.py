@@ -87,6 +87,8 @@ from app.models.smart.smart_suite import (
     AttendanceScanLog,
     OnlineQuiz,
     QuizQuestion,
+    SessionAttempt,
+    TestSession,
     QuizAttempt,
     QuizAttemptGrant,
     QuizAdminAuditLog,

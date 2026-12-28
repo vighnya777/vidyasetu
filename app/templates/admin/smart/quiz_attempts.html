@@ -172,6 +172,18 @@
                   </div>
                   <div class="text-[11px] text-gray-500">{{ a.percentage }}%</div>
                 {% endif %}
+                {% if has_sessions_ui and attempt_session_map.get(a.id) %}
+                  <div class="flex flex-wrap gap-1 mt-1">
+                    {% for qs_item in quiz_sessions_list %}
+                      {% set sa_row = attempt_session_map.get(a.id, {}).get(qs_item.id) %}
+                      {% if sa_row %}
+                        <span class="px-1.5 py-0.5 rounded bg-[#F7F6F2] border border-gray-200 text-[10px] font-semibold text-[#0D3B26]" title="{{ qs_item.name }} ({{ sa_row.status }})">
+                          {{ qs_item.name[:10] }}: {{ '%g'|format(sa_row.score) }}/{{ '%g'|format(sa_row.max_score) }}
+                        </span>
+                      {% endif %}
+                    {% endfor %}
+                  </div>
+                {% endif %}
               </td>
               <td data-label="Trust & Warnings" class="py-3 pr-3">
                 <div class="flex flex-wrap items-center gap-1 justify-end md:justify-start">
@@ -233,6 +245,60 @@
       </table>
     </div>
   </div>
+
+  {% if has_sessions_ui and session_analytics %}
+  <!-- Per-Session Analytics -->
+  <div class="vs-card p-5 sm:p-6 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-sm text-[#0D3B26]">Session-Wise Performance Analytics</h3>
+        <p class="text-[11px] text-gray-500">Average score, pass rate, and hardest questions per exam session</p>
+      </div>
+      <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-bold">
+        {{ session_analytics|length }} Session{{ '' if session_analytics|length == 1 else 's' }}
+      </span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {% for sa in session_analytics %}
+        <div class="p-4 rounded-xl bg-[#F7F6F2] border border-gray-200 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-extrabold text-sm text-[#0D3B26]">{{ sa.name }}</div>
+            <span class="px-2 py-0.5 rounded-full bg-white border border-gray-200 text-[10px] font-bold text-gray-700">{{ sa.question_count }} Qs &middot; {{ '%g'|format(sa.max_score) }} Marks</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2 rounded-lg bg-white border border-gray-100">
+              <div class="text-[10px] text-gray-500 font-semibold">Avg Score</div>
+              <div class="font-extrabold text-[#0D3B26]">{{ '%g'|format(sa.avg_score) }}</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white border border-gray-100">
+              <div class="text-[10px] text-gray-500 font-semibold">Avg %</div>
+              <div class="font-extrabold text-emerald-700">{{ sa.avg_pct }}%</div>
+            </div>
+            <div class="p-2 rounded-lg bg-white border border-gray-100">
+              <div class="text-[10px] text-gray-500 font-semibold">Pass Rate</div>
+              <div class="font-extrabold {{ 'text-emerald-700' if sa.pass_rate >= 60 else 'text-amber-700' }}">{{ sa.pass_rate }}%</div>
+            </div>
+          </div>
+          {% if sa.hardest_questions %}
+            <div class="pt-1 border-t border-gray-200">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Hardest Questions</div>
+              <ul class="space-y-1">
+                {% for hq in sa.hardest_questions %}
+                  <li class="flex items-center justify-between gap-2 text-[11px]">
+                    <span class="truncate text-gray-700" title="{{ hq.text }}">{{ hq.text }}</span>
+                    <span class="shrink-0 px-1.5 py-0.5 rounded bg-red-50 text-red-700 font-bold">{{ hq.accuracy }}%</span>
+                  </li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% else %}
+            <div class="text-[11px] text-gray-400 italic">No submitted attempts yet for this session.</div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
 
   <!-- Bulk Grant / Reset Panel -->
   <div class="vs-card p-5 sm:p-6 space-y-4">

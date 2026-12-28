@@ -41,6 +41,12 @@ class OnlineQuiz(TimestampMixin, db.Model):
     show_answers_after_submit = db.Column(db.Boolean, default=True)
     is_published = db.Column(db.Boolean, default=False)
     results_published = db.Column(db.Boolean, default=False)
+    enable_sessions = db.Column(db.Boolean, default=False)
+    session_nav_mode = db.Column(db.String(20), default="locked")  # locked | free
+    session_timer_mode = db.Column(db.String(20), default="per_session")  # per_session | total
+    allow_return_previous = db.Column(db.Boolean, default=False)
+    break_minutes = db.Column(db.Integer, default=0)
+    auto_submit_session = db.Column(db.Boolean, default=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
 
     school_class = db.relationship("SchoolClass")
@@ -52,6 +58,12 @@ class OnlineQuiz(TimestampMixin, db.Model):
         back_populates="quiz",
         cascade="all, delete-orphan",
         order_by="QuizQuestion.id.asc()",
+    )
+    sessions = db.relationship(
+        "TestSession",
+        back_populates="quiz",
+        cascade="all, delete-orphan",
+        order_by="TestSession.order_index.asc(), TestSession.id.asc()",
     )
     attempts = db.relationship(
         "QuizAttempt",
@@ -80,6 +92,7 @@ class QuizQuestion(TimestampMixin, db.Model):
     __tablename__ = "quiz_questions"
     id = db.Column(db.Integer, primary_key=True)
     quiz_id = db.Column(db.Integer, db.ForeignKey("online_quizzes.id"), nullable=False, index=True)
+    session_id = db.Column(db.Integer, db.ForeignKey("test_sessions.id"), nullable=True, index=True)
     question_text = db.Column(db.Text, nullable=False)
     option_a = db.Column(db.String(255), nullable=False)
     option_b = db.Column(db.String(255), nullable=False)
@@ -89,6 +102,7 @@ class QuizQuestion(TimestampMixin, db.Model):
     marks = db.Column(db.Float, default=1.0)
     explanation = db.Column(db.Text, default="")
     quiz = db.relationship("OnlineQuiz", back_populates="questions")
+    test_session = db.relationship("TestSession", back_populates="questions")
 
     def option_text(self, letter: str) -> str:
         mapping = {
@@ -336,3 +350,57 @@ class QuizAdminAuditLog(TimestampMixin, db.Model):
     quiz = db.relationship("OnlineQuiz")
     student = db.relationship("Student")
     admin_user = db.relationship("User", foreign_keys=[admin_user_id])
+
+
+class TestSession(TimestampMixin, db.Model):
+    __tablename__ = "test_sessions"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    quiz_id = db.Column(db.Integer, db.ForeignKey("online_quizzes.id"), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    order_index = db.Column(db.Integer, default=1, nullable=False)
+    duration_minutes = db.Column(db.Integer, default=15, nullable=False)
+    marks_per_question = db.Column(db.Float, default=2.0)
+    negative_marks = db.Column(db.Float, default=0.0)
+    passing_marks = db.Column(db.Float, nullable=True)
+    instructions = db.Column(db.Text, default="")
+
+    quiz = db.relationship("OnlineQuiz", back_populates="sessions")
+    questions = db.relationship(
+        "QuizQuestion",
+        back_populates="test_session",
+        order_by="QuizQuestion.id.asc()",
+    )
+
+    @property
+    def total_marks(self) -> float:
+        return round(sum(float(q.marks or self.marks_per_question or 1.0) for q in self.questions), 2)
+
+
+class SessionAttempt(TimestampMixin, db.Model):
+    __tablename__ = "session_attempts"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    quiz_attempt_id = db.Column(db.Integer, db.ForeignKey("quiz_attempts.id"), nullable=False, index=True)
+    session_id = db.Column(db.Integer, db.ForeignKey("test_sessions.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    status = db.Column(db.String(20), default="Not Started", nullable=False)  # Not Started | In Progress | Submitted | Auto-Submitted
+    started_at = db.Column(db.DateTime, nullable=True)
+    last_resumed_at = db.Column(db.DateTime, nullable=True)
+    ends_at = db.Column(db.DateTime, nullable=True)
+    submitted_at = db.Column(db.DateTime, nullable=True)
+    break_ends_at = db.Column(db.DateTime, nullable=True)
+    elapsed_seconds = db.Column(db.Integer, default=0)
+    score = db.Column(db.Float, default=0.0)
+    max_score = db.Column(db.Float, default=0.0)
+    percentage = db.Column(db.Float, default=0.0)
+    correct_count = db.Column(db.Integer, default=0)
+    wrong_count = db.Column(db.Integer, default=0)
+    unanswered_count = db.Column(db.Integer, default=0)
+    violation_count = db.Column(db.Integer, default=0)
+    auto_submitted = db.Column(db.Boolean, default=False)
+    auto_submit_reason = db.Column(db.String(120), default="")
+
+    quiz_attempt = db.relationship("QuizAttempt", backref=db.backref("session_attempts", cascade="all, delete-orphan", order_by="SessionAttempt.id.asc()"))
+    test_session = db.relationship("TestSession")
+    student = db.relationship("Student")

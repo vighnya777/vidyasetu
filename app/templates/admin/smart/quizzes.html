@@ -118,30 +118,25 @@
         </div>
 
         <div class="p-3 rounded-xl bg-[#F7F6F2] space-y-2">
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="strict_proctoring" value="1" checked class="rounded text-emerald-600">
-            <span class="font-semibold text-[#0D3B26]">Strict Anti-Cheat &amp; Fullscreen Proctoring</span>
+          {% if global_sessions_enabled %}
+          <label class="vs-toggle-row bg-emerald-50/70 border border-emerald-200 rounded-lg px-2.5 py-2">
+            <span>
+              <span class="font-bold text-[#0D3B26] block">Enable Sessions (Multi-Section Exam)</span>
+              <span class="text-[10px] text-emerald-800">Split exam into timed sections (e.g. Maths, Physics)</span>
+            </span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="enable_sessions" value="1" class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="shuffle_questions" value="1" checked class="rounded text-emerald-600">
-            <span>Shuffle Question Order per Student</span>
-          </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="shuffle_options" value="1" checked class="rounded text-emerald-600">
-            <span>Shuffle Options (A/B/C/D) per Student</span>
-          </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="allow_view_all_questions" value="1" checked class="rounded text-emerald-600">
-            <span>Allow &ldquo;View All Questions&rdquo; Button for Students</span>
-          </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="require_webcam" value="1" class="rounded text-emerald-600">
-            <span class="font-semibold text-amber-900">Require Live Webcam Proctoring (Optional)</span>
-          </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="show_answers_after_submit" value="1" checked class="rounded text-emerald-600">
-            <span>Show Live Answers &amp; Explanations After Submit</span>
-          </label>
+          {% endif %}
+          <label class="vs-toggle-row "><span class="font-semibold text-[#0D3B26]">Strict Anti-Cheat &amp; Fullscreen Proctoring</span><span class="vs-toggle"><input type="checkbox" name="strict_proctoring" value="1" checked class="vs-toggle-input"><span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span><span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span></span></label>
+          <label class="vs-toggle-row "><span class="text-[#0D3B26]">Shuffle Question Order per Student</span><span class="vs-toggle"><input type="checkbox" name="shuffle_questions" value="1" checked class="vs-toggle-input"><span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span><span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span></span></label>
+          <label class="vs-toggle-row "><span class="text-[#0D3B26]">Shuffle Options (A/B/C/D) per Student</span><span class="vs-toggle"><input type="checkbox" name="shuffle_options" value="1" checked class="vs-toggle-input"><span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span><span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span></span></label>
+          <label class="vs-toggle-row "><span class="text-[#0D3B26]">Allow &ldquo;View All Questions&rdquo; Button</span><span class="vs-toggle"><input type="checkbox" name="allow_view_all_questions" value="1" checked class="vs-toggle-input"><span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span><span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span></span></label>
+          <label class="vs-toggle-row "><span class="font-semibold text-amber-900">Require Live Webcam Proctoring</span><span class="vs-toggle"><input type="checkbox" name="require_webcam" value="1" class="vs-toggle-input"><span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span><span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span></span></label>
+          <label class="vs-toggle-row "><span class="text-[#0D3B26]">Show Live Answers &amp; Explanations</span><span class="vs-toggle"><input type="checkbox" name="show_answers_after_submit" value="1" checked class="vs-toggle-input"><span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span><span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span></span></label>
         </div>
 
         <button type="submit" data-loading-text="Creating exam draft..." class="w-full vs-btn-primary py-2.5 font-bold">Create Draft &amp; Open Question Builder &rarr;</button>
@@ -179,7 +174,12 @@
                 <tr>
                   <td data-label="Exam" class="py-3 pr-3 vs-cell-primary">
                     <div class="font-bold text-[#0D3B26] vs-truncate" title="{{ q.title }}">{{ q.title }}</div>
-                    <div class="text-[11px] text-gray-500 mt-0.5">{{ qcnt }} Qs &middot; {{ q.duration_minutes }} min</div>
+                    <div class="text-[11px] text-gray-500 mt-0.5">
+                      {{ qcnt }} Qs &middot; {{ q.duration_minutes }} min
+                      {% if global_sessions_enabled and q.enable_sessions %}
+                        <span class="ml-1 inline-block px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">{{ q.sessions|length }} Session{{ '' if q.sessions|length == 1 else 's' }}</span>
+                      {% endif %}
+                    </div>
                   </td>
                   <td data-label="Subject / Class" class="py-3 pr-3 whitespace-nowrap">
                     <div class="font-semibold text-[#0D3B26]">{{ q.subject.name if q.subject else '-' }}</div>

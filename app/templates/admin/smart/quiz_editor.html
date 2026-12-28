@@ -13,21 +13,27 @@
 {% endblock %}
 {% block content %}
 {% set qcnt = quiz.questions|length %}
+{% set sessions_active = (global_sessions_enabled and quiz.enable_sessions) %}
 <div class="space-y-6 text-xs">
   <!-- Header Bar -->
   <div class="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
     <div>
-      <div class="flex items-center gap-2 mb-1">
-        <a href="{{ url_for('smart.quizzes') }}" class="text-emerald-700 font-bold hover:underline">← Back to All Exams</a>
+      <div class="flex flex-wrap items-center gap-2 mb-1">
+        <a href="{{ url_for('smart.quizzes') }}" class="text-emerald-700 font-bold hover:underline">&larr; Back to All Exams</a>
         <span class="text-gray-300">|</span>
         {% set st = quiz.schedule_status %}
         <span class="px-2.5 py-0.5 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-900' if st == 'Live' else ('bg-amber-100 text-amber-900' if st == 'Upcoming' else 'bg-slate-100 text-slate-700') }}">
           {{ st }}
         </span>
+        {% if sessions_active %}
+          <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+            Multi-Session ({{ quiz.sessions|length }} Session{{ '' if quiz.sessions|length == 1 else 's' }})
+          </span>
+        {% endif %}
       </div>
       <h2 class="text-lg font-extrabold text-[#0D3B26]">{{ quiz.title }}</h2>
       <p class="text-gray-500 mt-0.5">
-        {{ quiz.school_class.name if quiz.school_class else '' }} · {{ quiz.subject.name if quiz.subject else '' }} · {{ qcnt }} {{ 'Question' if qcnt == 1 else 'Questions' }} · {{ '%g'|format(quiz.total_marks) }} Total Marks
+        {{ quiz.school_class.name if quiz.school_class else '' }} &middot; {{ quiz.subject.name if quiz.subject else '' }} &middot; {{ qcnt }} {{ 'Question' if qcnt == 1 else 'Questions' }} &middot; {{ '%g'|format(quiz.total_marks) }} Total Marks
       </p>
     </div>
     <div class="flex flex-wrap gap-2">
@@ -35,13 +41,50 @@
         <form method="POST">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="publish_now">
-          <button type="submit" data-loading-text="Publishing exam..." class="vs-btn-primary px-5 py-2.5 font-bold">Schedule &amp; Publish to Students →</button>
+          <button type="submit" data-loading-text="Publishing exam..." {{ 'disabled' if (sessions_active and not session_valid) }} class="vs-btn-primary px-5 py-2.5 font-bold {{ 'opacity-50 cursor-not-allowed' if (sessions_active and not session_valid) }}">
+            Schedule &amp; Publish to Students &rarr;
+          </button>
         </form>
       {% else %}
         <span class="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">{{ ui_icon('check_circle', 13) }} Published &amp; Visible to Enrolled Students</span>
       {% endif %}
     </div>
   </div>
+
+  {% if sessions_active and session_summary %}
+  <!-- Pre-Publish Session Summary Banner -->
+  <div class="vs-card p-5 border-l-4 {{ 'border-emerald-600 bg-emerald-50/40' if session_valid else 'border-amber-500 bg-amber-50/50' }}">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="font-extrabold text-sm text-[#0D3B26]">
+          Pre-Publish Session Summary &mdash; {{ 'Ready to Publish' if session_valid else 'Action Needed Before Publish' }}
+        </div>
+        <p class="text-[11px] text-gray-600 mt-0.5">
+          {{ session_summary.session_count }} Session{{ '' if session_summary.session_count == 1 else 's' }} &middot;
+          <strong>{{ session_summary.total_questions }}</strong> Questions &middot;
+          <strong>{{ '%g'|format(session_summary.total_marks) }}</strong> Total Marks &middot;
+          <strong>{{ session_summary.total_minutes }} min</strong> Exam Time
+          {% if session_summary.break_total_minutes > 0 %} + {{ session_summary.break_total_minutes }} min Breaks{% endif %}
+          &middot; Mode: <strong>{{ 'Locked Sequential' if quiz.session_nav_mode == 'locked' else 'Free Switch' }}</strong>
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        {% for ps in session_summary.per_session %}
+          <span class="px-2.5 py-1 rounded-lg border text-[11px] font-bold {{ 'bg-white border-emerald-200 text-[#0D3B26]' if not ps.warnings else 'bg-red-50 border-red-200 text-red-800' }}">
+            {{ ps.name }}: {{ ps.question_count }}Q &middot; {{ '%g'|format(ps.marks) }}M &middot; {{ ps.duration_minutes }}m
+          </span>
+        {% endfor %}
+      </div>
+    </div>
+    {% if session_blockers %}
+      <ul class="mt-3 space-y-1 text-[11px] text-amber-950 list-disc pl-5">
+        {% for b in session_blockers %}
+          <li class="font-semibold">{{ b }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </div>
+  {% endif %}
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     <!-- Left: Exam Settings & Schedule Editor -->
@@ -57,7 +100,7 @@
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Instructions</label>
-          <textarea name="description" rows="3" class="w-full px-3 py-2 border rounded-xl">{{ quiz.description or '' }}</textarea>
+          <textarea name="description" rows="2" class="w-full px-3 py-2 border rounded-xl">{{ quiz.description or '' }}</textarea>
         </div>
         <div class="grid grid-cols-2 gap-2 items-end">
           <div class="min-w-0">
@@ -101,48 +144,279 @@
           <label class="block font-semibold text-[#0D3B26] mb-1">Max Cheating Warnings (Auto-Submit Threshold)</label>
           <input name="max_warnings" type="number" min="1" max="10" value="{{ quiz.max_warnings or 5 }}" class="w-full px-3 py-2 border rounded-xl">
         </div>
+
+        {% if global_sessions_enabled %}
+        <!-- Test Sessions / Sections Per-Test Controls -->
+        <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+          <label class="vs-toggle-row">
+            <span>
+              <span class="font-bold text-[#0D3B26] block">Enable Sessions</span>
+              <span class="text-[10px] text-emerald-800">Split this exam into timed sections</span>
+            </span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="enable_sessions" value="1" {{ 'checked' if quiz.enable_sessions }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
+          </label>
+
+          {% if quiz.enable_sessions %}
+          <div class="pt-2 border-t border-emerald-200/80 space-y-2.5">
+            <div>
+              <label class="block font-semibold text-[#0D3B26] mb-1">Navigation Mode</label>
+              <select name="session_nav_mode" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                <option value="locked" {{ 'selected' if (quiz.session_nav_mode or 'locked') == 'locked' }}>Locked Sequential (Finish one to unlock next)</option>
+                <option value="free" {{ 'selected' if quiz.session_nav_mode == 'free' }}>Free Move Between Sessions</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Timer Mode</label>
+                <select name="session_timer_mode" class="w-full px-2 py-1.5 border rounded-lg bg-white">
+                  <option value="per_session" {{ 'selected' if (quiz.session_timer_mode or 'per_session') == 'per_session' }}>Per-Session Timer</option>
+                  <option value="total" {{ 'selected' if quiz.session_timer_mode == 'total' }}>Shared Total Timer</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Break (Min)</label>
+                <input name="break_minutes" type="number" min="0" max="60" value="{{ quiz.break_minutes or 0 }}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+              </div>
+            </div>
+            <label class="vs-toggle-row">
+              <span class="text-[#0D3B26]">Allow Return to Previous Session</span>
+              <span class="vs-toggle">
+                <input type="checkbox" name="allow_return_previous" value="1" {{ 'checked' if quiz.allow_return_previous }} class="vs-toggle-input">
+                <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+                <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+              </span>
+            </label>
+            <label class="vs-toggle-row">
+              <span class="text-[#0D3B26]">Auto-Submit Session on Timer End</span>
+              <span class="vs-toggle">
+                <input type="checkbox" name="auto_submit_session" value="1" {{ 'checked' if quiz.auto_submit_session is not sameas false }} class="vs-toggle-input">
+                <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+                <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+              </span>
+            </label>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+
         <div class="p-3 rounded-xl bg-[#F7F6F2] space-y-2">
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="strict_proctoring" value="1" {{ 'checked' if quiz.strict_proctoring }}>
-            <span class="font-semibold text-[#0D3B26]">Strict Fullscreen &amp; Anti-Cheat Detection</span>
+          <label class="vs-toggle-row">
+            <span class="font-semibold text-[#0D3B26]">Strict Fullscreen &amp; Anti-Cheat</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="strict_proctoring" value="1" {{ 'checked' if quiz.strict_proctoring }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="shuffle_questions" value="1" {{ 'checked' if quiz.shuffle_questions }}>
-            <span>Shuffle Questions per Student</span>
+          <label class="vs-toggle-row">
+            <span class="text-[#0D3B26]">Shuffle Questions per Student</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="shuffle_questions" value="1" {{ 'checked' if quiz.shuffle_questions }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="shuffle_options" value="1" {{ 'checked' if quiz.shuffle_options }}>
-            <span>Shuffle Options (A/B/C/D) per Student</span>
+          <label class="vs-toggle-row">
+            <span class="text-[#0D3B26]">Shuffle Options (A/B/C/D)</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="shuffle_options" value="1" {{ 'checked' if quiz.shuffle_options }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="allow_view_all_questions" value="1" {{ 'checked' if quiz.allow_view_all_questions is not sameas false }}>
-            <span>Allow &ldquo;View All Questions&rdquo; Button</span>
+          <label class="vs-toggle-row">
+            <span class="text-[#0D3B26]">Allow &ldquo;View All Questions&rdquo;</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="allow_view_all_questions" value="1" {{ 'checked' if quiz.allow_view_all_questions is not sameas false }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="require_webcam" value="1" {{ 'checked' if quiz.require_webcam }}>
-            <span class="font-semibold text-amber-900">Require Live Webcam Proctoring</span>
+          <label class="vs-toggle-row">
+            <span class="font-semibold text-amber-900">Require Live Webcam</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="require_webcam" value="1" {{ 'checked' if quiz.require_webcam }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="show_answers_after_submit" value="1" {{ 'checked' if quiz.show_answers_after_submit }}>
-            <span>Show Live Answers After Submit</span>
+          <label class="vs-toggle-row">
+            <span class="text-[#0D3B26]">Show Live Answers After Submit</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="show_answers_after_submit" value="1" {{ 'checked' if quiz.show_answers_after_submit }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="is_published" value="1" {{ 'checked' if quiz.is_published }}>
-            <span class="font-bold text-emerald-800">Published / Scheduled for Students</span>
+          <label class="vs-toggle-row">
+            <span class="font-bold text-emerald-800">Published for Students</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="is_published" value="1" {{ 'checked' if quiz.is_published }} class="vs-toggle-input">
+              <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
         </div>
         <button type="submit" data-loading-text="Saving settings..." class="w-full vs-btn-primary py-2.5 font-bold">Save Exam Settings</button>
       </form>
     </div>
 
-    <!-- Right 2 Columns: Add Question + Full Editable Question Bank -->
+    <!-- Right 2 Columns: Sessions Setup (if enabled) + Add Question + CSV Import + Question Bank -->
     <div class="lg:col-span-2 space-y-6">
+      {% if sessions_active %}
+      <!-- Session / Section Setup Manager -->
+      <div class="vs-card p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-sm text-[#0D3B26]">Exam Sessions / Sections ({{ quiz.sessions|length }})</h3>
+            <p class="text-[11px] text-gray-500">Define timed sections (e.g. Mathematics, Physics, English) and reorder them below.</p>
+          </div>
+        </div>
+
+        <!-- Existing Sessions List -->
+        <div class="space-y-3">
+          {% for s in quiz.sessions %}
+            <div class="p-4 rounded-xl bg-[#F7F6F2] border border-gray-200 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white font-bold">Session {{ loop.index }}</span>
+                  <span class="font-extrabold text-sm text-[#0D3B26]">{{ s.name }}</span>
+                  <span class="px-2 py-0.5 rounded-full {{ 'bg-emerald-100 text-emerald-900' if s.questions|length > 0 else 'bg-red-100 text-red-800' }} font-bold">
+                    {{ s.questions|length }} Qs &middot; {{ '%g'|format(s.total_marks) }} Marks &middot; {{ s.duration_minutes }} min
+                  </span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  {% if not loop.first %}
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="move_session_up">
+                    <input type="hidden" name="session_id" value="{{ s.id }}">
+                    <button type="submit" title="Move Up" class="px-2 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 font-bold hover:bg-gray-100">&uarr;</button>
+                  </form>
+                  {% endif %}
+                  {% if not loop.last %}
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="move_session_down">
+                    <input type="hidden" name="session_id" value="{{ s.id }}">
+                    <button type="submit" title="Move Down" class="px-2 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 font-bold hover:bg-gray-100">&darr;</button>
+                  </form>
+                  {% endif %}
+                  <form method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="delete_session">
+                    <input type="hidden" name="session_id" value="{{ s.id }}">
+                    <button type="submit" onclick="return confirm('Delete session \'{{ s.name|e }}\'? Questions in it will become unassigned.');" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold hover:bg-red-100">Delete</button>
+                  </form>
+                </div>
+              </div>
+
+              <form method="POST" class="space-y-2.5">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="update_session">
+                <input type="hidden" name="session_id" value="{{ s.id }}">
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                  <div class="sm:col-span-2">
+                    <label class="block text-[10px] font-semibold text-gray-600 mb-0.5">Session Name</label>
+                    <input name="session_name" required value="{{ s.name }}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-semibold text-gray-600 mb-0.5">Duration (Min)</label>
+                    <input name="duration_minutes" type="number" min="1" required value="{{ s.duration_minutes }}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-semibold text-gray-600 mb-0.5">Marks / Q</label>
+                    <input name="marks_per_question" type="number" step="0.5" min="0.5" value="{{ '%g'|format(s.marks_per_question or 1) }}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-semibold text-gray-600 mb-0.5">Neg. Marks</label>
+                    <input name="negative_marks" type="number" step="0.25" min="0" value="{{ '%g'|format(s.negative_marks or 0) }}" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                  <div>
+                    <label class="block text-[10px] font-semibold text-gray-600 mb-0.5">Passing Marks (Opt.)</label>
+                    <input name="passing_marks" type="number" step="0.5" min="0" value="{{ '%g'|format(s.passing_marks) if s.passing_marks is not none else '' }}" placeholder="Optional" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="block text-[10px] font-semibold text-gray-600 mb-0.5">Session Instructions</label>
+                    <input name="instructions" value="{{ s.instructions or '' }}" placeholder="Optional rules for this section..." class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+                  </div>
+                  <div>
+                    <button type="submit" class="w-full px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Save Session</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          {% else %}
+            <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+              No sessions created yet. Add your first session below (e.g., Mathematics, Physics, Aptitude).
+            </div>
+          {% endfor %}
+        </div>
+
+        <!-- Add New Session Form -->
+        <form method="POST" class="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_session">
+          <div class="font-bold text-[#0D3B26]">+ Add New Session</div>
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+            <div class="sm:col-span-2">
+              <label class="block text-[10px] font-semibold text-[#0D3B26] mb-0.5">Session Name *</label>
+              <input name="session_name" required placeholder="e.g. Section A — Mathematics" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-[#0D3B26] mb-0.5">Duration (Min) *</label>
+              <input name="duration_minutes" type="number" min="1" value="15" required class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-[#0D3B26] mb-0.5">Marks / Q</label>
+              <input name="marks_per_question" type="number" step="0.5" min="0.5" value="2" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-[#0D3B26] mb-0.5">Neg. Marks</label>
+              <input name="negative_marks" type="number" step="0.25" min="0" value="0.25" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+            <div>
+              <label class="block text-[10px] font-semibold text-[#0D3B26] mb-0.5">Passing Marks (Opt.)</label>
+              <input name="passing_marks" type="number" step="0.5" min="0" placeholder="Optional" class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[10px] font-semibold text-[#0D3B26] mb-0.5">Instructions (Optional)</label>
+              <input name="instructions" placeholder="Specific instructions for this section..." class="w-full px-2.5 py-1.5 border rounded-lg bg-white">
+            </div>
+            <div>
+              <button type="submit" class="w-full vs-btn-primary py-1.5 font-bold">+ Add Session</button>
+            </div>
+          </div>
+        </form>
+      </div>
+      {% endif %}
+
       <!-- Add New Question -->
       <div class="vs-card p-6 space-y-3">
-        <h3 class="font-bold text-sm text-[#0D3B26]">Add New MCQ Question &amp; Select Correct Answer</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-bold text-sm text-[#0D3B26]">Add New MCQ Question &amp; Select Correct Answer</h3>
+        </div>
         <form method="POST" class="space-y-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="add_question">
+          {% if sessions_active and quiz.sessions %}
+          <div>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Assign to Session *</label>
+            <select name="session_id" class="w-full px-3 py-2 border border-emerald-300 rounded-xl bg-emerald-50/50 font-semibold text-[#0D3B26]">
+              {% for s in quiz.sessions %}
+                <option value="{{ s.id }}">{{ loop.index }}. {{ s.name }} ({{ s.duration_minutes }} min &middot; {{ '%g'|format(s.marks_per_question) }}M/Q)</option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
           <div>
             <label class="block font-semibold text-[#0D3B26] mb-1">Question Statement *</label>
             <textarea name="question_text" rows="2" required placeholder="Enter question statement..." class="w-full px-3 py-2 border rounded-xl"></textarea>
@@ -186,24 +460,66 @@
           </div>
           <button type="submit" data-loading-text="Adding question..." class="vs-btn-primary px-5 py-2.5 font-bold">+ Add Question to Exam</button>
         </form>
+
+        <!-- Bulk CSV Import -->
+        <details class="pt-3 border-t border-gray-200">
+          <summary class="cursor-pointer font-bold text-emerald-800 hover:underline">Bulk Import Questions via CSV</summary>
+          <form method="POST" enctype="multipart/form-data" class="mt-3 p-3.5 rounded-xl bg-[#F7F6F2] space-y-2.5">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="import_questions_csv">
+            <p class="text-[11px] text-gray-600">
+              CSV columns: <code>question_text,option_a,option_b,option_c,option_d,correct_option,marks,explanation{% if sessions_active %},session{% endif %}</code>
+              {% if sessions_active %}<br>Leave <code>session</code> blank to assign to the first session automatically.{% endif %}
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="file" name="csv_file" accept=".csv,text/csv" required class="text-xs">
+              <button type="submit" class="px-4 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Import CSV</button>
+            </div>
+          </form>
+        </details>
       </div>
 
       <!-- Editable Question Bank -->
       <div class="vs-card p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-bold text-sm text-[#0D3B26]">Question Bank ({{ qcnt }} {{ 'Question' if qcnt == 1 else 'Questions' }})</h3>
+          <h3 class="font-bold text-sm text-[#0D3B26]">Question Bank ({{ filtered_questions|length }} of {{ qcnt }} {{ 'Question' if qcnt == 1 else 'Questions' }})</h3>
           <span class="text-[11px] text-gray-500">Edit any question, option, or correct answer directly below</span>
         </div>
 
-        {% for q in quiz.questions %}
+        {% if sessions_active and quiz.sessions %}
+        <!-- Filter Question Bank by Session -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <a href="{{ url_for('smart.edit_quiz', quiz_id=quiz.id, session_filter='all') }}" class="px-3 py-1 rounded-full font-bold border {{ 'bg-[#0D3B26] text-white border-[#0D3B26]' if session_filter == 'all' else 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50' }}">
+            All ({{ qcnt }})
+          </a>
+          {% for s in quiz.sessions %}
+            <a href="{{ url_for('smart.edit_quiz', quiz_id=quiz.id, session_filter=s.id) }}" class="px-3 py-1 rounded-full font-bold border {{ 'bg-[#0D3B26] text-white border-[#0D3B26]' if session_filter == (s.id|string) else 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50' }}">
+              {{ s.name }} ({{ s.questions|length }})
+            </a>
+          {% endfor %}
+          {% set unassigned_cnt = quiz.questions|rejectattr('session_id')|list|length %}
+          {% if unassigned_cnt > 0 %}
+            <a href="{{ url_for('smart.edit_quiz', quiz_id=quiz.id, session_filter='unassigned') }}" class="px-3 py-1 rounded-full font-bold border {{ 'bg-amber-600 text-white border-amber-600' if session_filter == 'unassigned' else 'bg-amber-50 text-amber-900 border-amber-300' }}">
+              Unassigned ({{ unassigned_cnt }})
+            </a>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        {% for q in filtered_questions %}
           <div class="p-4 rounded-xl bg-[#F7F6F2] border border-gray-200 space-y-3">
             <form method="POST" class="space-y-3">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="action" value="update_question">
               <input type="hidden" name="question_id" value="{{ q.id }}">
 
-              <div class="flex items-center justify-between gap-2">
-                <span class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white font-bold">Q{{ loop.index }}</span>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white font-bold">Q{{ loop.index }}</span>
+                  {% if sessions_active and q.test_session %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">{{ q.test_session.name }}</span>
+                  {% endif %}
+                </div>
                 <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">Correct Answer: {{ q.correct_option }}</span>
               </div>
 
@@ -226,7 +542,7 @@
                   <input name="option_d" required value="{{ q.option_d }}" class="w-full px-3 py-1.5 border rounded-lg bg-white">
                 </div>
               </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+              <div class="grid grid-cols-1 sm:grid-cols-{{ '3' if (sessions_active and quiz.sessions) else '2' }} gap-2.5 items-end">
                 <div>
                   <label class="block text-[11px] font-semibold text-emerald-800 mb-0.5">Correct Answer</label>
                   <select name="correct_option" class="w-full px-3 py-1.5 border border-emerald-300 rounded-lg bg-emerald-50 font-bold text-emerald-900">
@@ -239,6 +555,17 @@
                   <label class="block text-[11px] font-semibold text-[#0D3B26] mb-0.5">Marks</label>
                   <input name="marks" type="number" step="0.5" min="0.5" value="{{ '%g'|format(q.marks) }}" class="w-full px-3 py-1.5 border rounded-lg bg-white">
                 </div>
+                {% if sessions_active and quiz.sessions %}
+                <div>
+                  <label class="block text-[11px] font-semibold text-[#0D3B26] mb-0.5">Session</label>
+                  <select name="session_id" class="w-full px-3 py-1.5 border rounded-lg bg-white">
+                    <option value="">-- Unassigned --</option>
+                    {% for s in quiz.sessions %}
+                      <option value="{{ s.id }}" {{ 'selected' if q.session_id == s.id }}>{{ s.name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                {% endif %}
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-[#0D3B26] mb-0.5">Explanation (Optional)</label>
@@ -257,7 +584,7 @@
           </div>
         {% else %}
           <div class="p-8 text-center rounded-xl bg-[#F7F6F2] text-gray-500">
-            No questions added yet. Add your first MCQ question above and select its correct answer.
+            No questions match this filter yet. Add a question above.
           </div>
         {% endfor %}
       </div>

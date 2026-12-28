@@ -327,7 +327,7 @@ def _apply_v47_migrations():
     try:
         from app.core.runtime.toggles import all_toggle_keys
         from app.models import Setting
-        default_false = {"qr_attendance_location_check", "teacher_checkin_location_check"}
+        default_false = {"qr_attendance_location_check", "teacher_checkin_location_check", "enable_test_sessions"}
         keys = all_toggle_keys()
         for sch in School.query.all():
             existing_keys = {r.key for r in Setting.query.filter_by(school_id=sch.id).all()}
@@ -340,6 +340,21 @@ def _apply_v47_migrations():
                 db.session.commit()
     except Exception:
         db.session.rollback()
+
+
+
+
+def _apply_v51_migrations():
+    """Idempotent v51 migrations for MCQ Test Sessions / Sections system."""
+    _safe_add_columns([
+        ("online_quizzes", "enable_sessions", "BOOLEAN DEFAULT FALSE"),
+        ("online_quizzes", "session_nav_mode", "VARCHAR(20) DEFAULT 'locked'"),
+        ("online_quizzes", "session_timer_mode", "VARCHAR(20) DEFAULT 'per_session'"),
+        ("online_quizzes", "allow_return_previous", "BOOLEAN DEFAULT FALSE"),
+        ("online_quizzes", "break_minutes", "INTEGER DEFAULT 0"),
+        ("online_quizzes", "auto_submit_session", "BOOLEAN DEFAULT TRUE"),
+        ("quiz_questions", "session_id", "INTEGER"),
+    ], label="v51")
 
 
 def _audit_and_fix_fourier_quiz_keys():
@@ -692,6 +707,7 @@ def ensure_database_ready(app):
         _apply_safe_migrations()
         _apply_v46_migrations()
         _apply_v47_migrations()
+        _apply_v51_migrations()
         _audit_and_fix_fourier_quiz_keys()
         _deactivate_legacy_parent_accounts()
         _clean_legacy_cms_and_templates()
