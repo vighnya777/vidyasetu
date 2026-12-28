@@ -38,7 +38,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 class="font-bold text-[#0D3B26]">{{ selected_exam.name }} — {{ selected_exam.school_class.name }}</h2>
-            <p class="text-xs text-gray-500">Enter subject marks and publish to notify parents via WhatsApp</p>
+            <p class="text-xs text-gray-500">Enter subject marks and publish to notify students via WhatsApp</p>
           </div>
           <form method="POST" action="{{ url_for('exams.publish_exam', exam_id=selected_exam.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -83,7 +83,7 @@
     {% else %}
       <div class="vs-card p-8 text-center space-y-2">
         <h2 class="font-bold text-base text-[#0D3B26]">Select or Create an Examination</h2>
-        <p class="text-xs text-gray-500 max-w-md mx-auto">Create an examination on the left to enter subject-wise marks, generate Admit Card PDFs, compute class ranks, and publish official Report Cards to parents.</p>
+        <p class="text-xs text-gray-500 max-w-md mx-auto">Create an examination on the left to enter subject-wise marks, generate Admit Card PDFs, compute class ranks, and publish official Report Cards to students.</p>
       </div>
     {% endif %}
   </div>

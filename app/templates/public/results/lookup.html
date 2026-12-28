@@ -50,7 +50,7 @@
 
         <div id="otpBox" class="{{ '' if verify_mode == 'otp' else 'hidden' }} grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block font-semibold text-[#0D3B26] mb-1">Registered Parent/Student Mobile *</label>
+            <label class="block font-semibold text-[#0D3B26] mb-1">Registered Student Mobile *</label>
             <input type="tel" name="mobile" value="{{ mobile_input }}" placeholder="10-digit mobile" class="w-full px-3 py-2.5 border rounded-xl bg-white">
           </div>
           <div>
@@ -66,7 +66,7 @@
       </form>
     {% else %}
       <div class="p-6 rounded-xl bg-[#F7F6F2] text-center text-xs text-gray-600">
-        No official result sessions are currently enabled for public lookup. Please <a href="{{ url_for('auth.login') }}" class="text-emerald-700 font-bold underline">sign in to your Student or Parent Portal</a> to view published results.
+        No official result sessions are currently enabled for public lookup. Please <a href="{{ url_for('auth.login') }}" class="text-emerald-700 font-bold underline">sign in to your Student Portal</a> to view published results.
       </div>
     {% endif %}
   </div>

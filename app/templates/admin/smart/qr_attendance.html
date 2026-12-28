@@ -6,7 +6,7 @@
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
     <div class="vs-card p-6 space-y-4">
       <h2 class="font-bold text-sm text-[#0D3B26]">Scan Student ID / RFID</h2>
-      <p class="text-gray-500">Focus cursor in the box below for USB QR/Barcode/RFID scanners, or enter Roll No / Admission No manually. Instant WhatsApp alert is sent to the parent.</p>
+      <p class="text-gray-500">Focus cursor in the box below for USB QR/Barcode/RFID scanners, or enter Roll No / Admission No manually. Instant WhatsApp alert is sent to the student.</p>
       <form method="POST" class="space-y-3">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div>
@@ -31,7 +31,7 @@
           </div>
         </div>
         <input name="device_label" value="Main Gate Scanner" placeholder="Gate / Reader Name" class="w-full px-3 py-2 border rounded-xl">
-        <button class="w-full vs-btn-primary py-2.5">Record Scan & Notify Parent</button>
+        <button class="w-full vs-btn-primary py-2.5">Record Scan & Notify Student</button>
       </form>
       <div class="pt-3 border-t text-gray-500">
         Enter any enrolled student's Roll Number or scan their ID Card QR code.
@@ -41,7 +41,7 @@
     <div class="lg:col-span-2 vs-card p-6 overflow-x-auto">
       <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Live Gate Check-In / Check-Out Log ({{ logs|length }})</h2>
       <table class="w-full text-xs text-left">
-        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Time</th><th class="pb-2">Student</th><th class="pb-2">Direction</th><th class="pb-2">Method</th><th class="pb-2">Parent Alert</th></tr></thead>
+        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Time</th><th class="pb-2">Student</th><th class="pb-2">Direction</th><th class="pb-2">Method</th><th class="pb-2">Student Alert</th></tr></thead>
         <tbody class="divide-y">
           {% for lg in logs %}
             <tr>

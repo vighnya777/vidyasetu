@@ -1,6 +1,6 @@
 {% extends 'base_public.html' %}
 {% from 'macros/icons.html' import ui_icon %}
-{% block title %}{{ school.name }} — Unified School &amp; College Campus Portal{% endblock %}
+{% block title %}{{ school.name }} — Modern College Campus Portal{% endblock %}
 {% block content %}
 
 <!-- 1. HERO SECTION -->
@@ -10,19 +10,19 @@
       <div class="flex flex-wrap items-center gap-2">
         <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900">
           <span class="vs-live-dot"></span>
-          Admissions Open {{ school.academic_year_label }} • School &amp; College
+          Admissions Open {{ school.academic_year_label }} • College Campus
         </span>
         <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200">
-          K-12 • Junior College • UG Programs
+          Junior College • Undergraduate • Postgraduate
         </span>
       </div>
 
       <h1 class="text-4xl sm:text-5xl font-extrabold text-[#0D3B26] tracking-tight leading-tight">
-        VidyaSetu — A Modern School &amp; College Managed End-to-End Through One Portal
+        VidyaSetu — A Modern College Campus Managed End-to-End Through One Portal
       </h1>
 
       <p class="text-gray-600 text-base sm:text-lg max-w-2xl leading-relaxed">
-        From Foundational Nursery and Secondary Schooling to Junior College (Science, Commerce, Arts) and Undergraduate Degree programs — VidyaSetu brings academics, admissions, attendance, exams, fees, transport, and instant WhatsApp &amp; MailSetu alerts into a single transstudent campus portal.
+        From Junior College (Science, Commerce, Arts) to Undergraduate, Postgraduate, and Diploma degree programs — VidyaSetu brings academics, admissions, attendance, online exams, official results, fees, and instant WhatsApp &amp; MailSetu alerts into a single transparent college portal.
       </p>
 
       <div class="flex flex-wrap gap-3 pt-1">
@@ -145,19 +145,19 @@
         One Integrated Campus. Complete Academic &amp; Digital Continuity.
       </h2>
       <p class="text-sm text-gray-600 leading-relaxed">
-        <strong>VidyaSetu</strong> was built with a single conviction: great schools and colleges should spend their energy mentoring learners, not chasing paper registers, scattered spreadsheets, or missed student messages. Our integrated campus brings K-12 schooling, Junior College, and Undergraduate Degree programs under one cohesive roof — powered by our own purpose-built VidyaSetu Operating Portal.
+        <strong>VidyaSetu</strong> was built with a single conviction: great colleges should spend their energy mentoring students, not chasing paper registers, scattered spreadsheets, or delayed academic notices. Our integrated campus brings Junior College, Undergraduate, Postgraduate, and Diploma programs under one cohesive roof — powered by our own purpose-built VidyaSetu Operating Portal.
       </p>
       <p class="text-sm text-gray-600 leading-relaxed">
-        Every student journey — from creating a verified student portal account and submitting an online admission form to daily QR/RFID attendance, interactive LMS homework, online MCQ assessments, fee receipts, and graduation certificates — is tracked cleanly in real time with full transparency for students, students, teachers, and campus leadership.
+        Every student journey — from creating a verified student portal account and submitting an online admission form to daily QR/RFID attendance, interactive LMS homework, online MCQ assessments, fee receipts, and graduation certificates — is tracked cleanly in real time with full transparency for students, faculty, and campus leadership.
       </p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
         <div class="p-4 rounded-xl bg-white border border-gray-200">
           <div class="text-xs font-bold text-[#0D3B26] mb-1">Our Vision</div>
-          <p class="text-xs text-gray-600 leading-relaxed">To deliver rigorous, future-ready school and college education backed by transstudent, zero-friction digital governance.</p>
+          <p class="text-xs text-gray-600 leading-relaxed">To deliver rigorous, future-ready college education backed by transparent, zero-friction digital governance.</p>
         </div>
         <div class="p-4 rounded-xl bg-white border border-gray-200">
           <div class="text-xs font-bold text-[#0D3B26] mb-1">Our Promise</div>
-          <p class="text-xs text-gray-600 leading-relaxed">Every student stays informed, every student has measurable growth tracking, and every faculty member has modern tools.</p>
+          <p class="text-xs text-gray-600 leading-relaxed">Every student has real-time visibility into attendance, exams, and official results, and every faculty member has modern academic tools.</p>
         </div>
       </div>
     </div>
@@ -165,9 +165,9 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       {% for title, desc, icon_name in [
         ('Structured Governance', 'Role-based dashboards for Principal, Teachers, Accountants, Librarians, and Front Desk — protected by 6-digit OTP security.', 'shield'),
-        ('Academic Continuity', 'Seamless transition from Class 1 through Class 12 Junior College and Degree programs with unified student transcripts.', 'students'),
-        ('Instant Communication', 'Automated 10 AM absence alerts, fee reminders, PTM invites, and exam notices via WhatsApp and MailSetu email.', 'communication'),
-        ('Smart Campus Analytics', 'Early at-risk student alerts, attendance trends, and transstudent fee collection reports available in real time.', 'reports')
+        ('Academic Continuity', 'Seamless progression across Junior College, Undergraduate, and Postgraduate semesters with unified student transcripts.', 'students'),
+        ('Instant Communication', 'Automated attendance alerts, fee reminders, result announcements, and exam notices via WhatsApp and MailSetu email.', 'communication'),
+        ('Smart Campus Analytics', 'Early at-risk student alerts, attendance trends, and transparent fee collection reports available in real time.', 'reports')
       ] %}
         <div class="vs-card p-5 space-y-2.5">
           <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -186,17 +186,17 @@
   <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
     <div>
       <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">Academic Wings</div>
-      <h2 class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26]">Programs From Foundational Years to Degree</h2>
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-[#0D3B26]">Academic Programs &amp; Faculties</h2>
     </div>
     <a href="{{ url_for('public.cms_page', slug='academics') }}" class="text-xs font-bold text-emerald-700 hover:underline">Explore Full Curriculum →</a>
   </div>
 
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
     {% for badge, title, grades, desc, highlights in [
-      ('Wing 01', 'Foundational & Primary', 'Nursery – Class 5', 'Activity-led literacy, numeracy, environmental discovery, phonics, and creative arts in joyful, safe classrooms.', ['Small 1:20 mentor ratio', 'Weekly student progress updates', 'Foundational coding & arts']),
-      ('Wing 02', 'Middle & Secondary', 'Class 6 – Class 10', 'Concept-first STEM, humanities, languages, Olympiad prep, and board exam mastery with continuous digital assessment.', ['Dedicated Physics, Chem & Bio labs', 'Online MCQ practice banks', 'Individual mentor counseling']),
-      ('Wing 03', 'Junior College', 'Class 11 – Class 12', 'Focused streams in Science (PCM/PCB), Commerce, and Arts with integrated JEE, NEET, CET, and CA Foundation guidance.', ['Weekly mock test analytics', 'Smart LMS lecture notes', 'Career & university guidance']),
-      ('Wing 04', 'Undergraduate College', 'B.Sc. CS • B.Com • BBA', 'Industry-aligned 3-year degree programs combining core theory, real software/business projects, and placement training.', ['Live capstone & internship track', 'Coding, Finance & Startup clubs', 'Dedicated placement cell'])
+      ('Wing 01', 'Junior College', 'FYJC – SYJC', 'Focused streams in Science (PCM/PCB), Commerce, and Arts with integrated JEE, NEET, CET, and CA Foundation guidance.', ['Weekly mock test analytics', 'Smart LMS lecture notes', 'Career & university mentoring']),
+      ('Wing 02', 'Engineering & Science', 'B.Sc. CS • BCA • B.Tech', 'Applied computing, mathematics, electronics, and data science programs with hands-on laboratory and project assessments.', ['Dedicated computing & STEM labs', 'Online MCQ & unit test banks', 'Faculty mentor counseling']),
+      ('Wing 03', 'Commerce & Management', 'B.Com • BBA • BMS', 'Industry-aligned finance, accounting, analytics, and business administration programs built for modern careers.', ['Case-study & internship tracks', 'Finance & entrepreneurship clubs', 'Dedicated placement readiness']),
+      ('Wing 04', 'Postgraduate & Diploma', 'M.Sc. • MBA • PG Diploma', 'Advanced specialization, research seminars, and industry capstones backed by digital transcript and placement workflows.', ['Research & capstone projects', 'Verified official transcripts', 'Campus placement cell'])
     ] %}
       <div class="vs-card p-6 flex flex-col justify-between">
         <div>
@@ -225,7 +225,7 @@
   <div class="vs-card p-6 sm:p-8 bg-gradient-to-br from-white to-[#F7F6F2]">
     <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
       <div>
-        <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">Transstudent Paperless Admissions</div>
+        <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1">Transparent Paperless Admissions</div>
         <h2 class="text-2xl font-extrabold text-[#0D3B26]">How to Apply at VidyaSetu (4 Simple Steps)</h2>
         <p class="text-xs text-gray-600 mt-1">To keep every application verified and traceable, students create an account and sign in before opening the Admission Form.</p>
       </div>
@@ -242,7 +242,7 @@
       {% for step_no, title, desc, icon_name in [
         ('Step 01', 'Create Student Account', 'Register in 30 seconds with a unique username, email, and password with live availability verification.', 'students'),
         ('Step 02', 'Sign In to Portal', 'Log in through our unified VidyaSetu Portal to unlock your personal dashboard and the Online Admission Form.', 'shield'),
-        ('Step 03', 'Submit Admission Form', 'Choose your Class, Junior College stream, or UG program, enter student details, and upload supporting documents.', 'admissions'),
+        ('Step 03', 'Submit Admission Form', 'Choose your Junior College stream, UG, or PG program, enter student details, and upload supporting documents.', 'admissions'),
         ('Step 04', 'Review & Enrollment', 'Track status live, receive WhatsApp & MailSetu email approval, pay fees online, and get your Digital Campus ID.', 'certificates')
       ] %}
         <div class="p-5 rounded-xl bg-white border border-gray-200 space-y-2.5">
@@ -267,9 +267,9 @@
       ('Login-Gated Online Admissions', 'Verified student accounts, digital document uploads, automated application numbers, and one-click principal approval.', 'admissions'),
       ('QR / RFID Smart Attendance', 'Fast daily classroom & gate check-ins with automatic 10 AM WhatsApp absence alerts sent straight to students.', 'qr'),
       ('Online MCQ Exams & Report Cards', 'Conduct timed online tests, auto-grade marks, publish OTP-verified results, and generate printable PDF mark sheets.', 'quiz'),
-      ('Transstudent Fee & Receipt Ledger', 'Installment schedules, online fee checkout, automated due reminders, and instant official PDF fee receipts.', 'finance'),
-      ('WhatsApp & MailSetu Engine', 'Instant circulars, holiday notices, birthday wishes, PTM slot confirmations, and bus pickup-drop alerts.', 'communication'),
-      ('Dedicated Role Portals', 'Tailored workspaces for Students, Students, Teachers, Accountants, Librarians, Receptionists, and School Admins.', 'dashboard')
+      ('Transparent Fee & Receipt Ledger', 'Installment schedules, online fee checkout, automated due reminders, and instant official PDF fee receipts.', 'finance'),
+      ('WhatsApp & MailSetu Engine', 'Instant circulars, exam timetables, official result alerts, fee receipts, and campus announcements.', 'communication'),
+      ('Dedicated Role Portals', 'Tailored workspaces for Students, Faculty, Accountants, Librarians, Front Desk, and College Admins.', 'dashboard')
     ] %}
       <div class="vs-card p-6">
         <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3">{{ ui_icon(icon_name, 20) }}</div>

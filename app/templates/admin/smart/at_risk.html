@@ -11,7 +11,7 @@
       </div>
     </div>
     <table class="w-full text-left">
-      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Class</th><th class="pb-2">Attendance</th><th class="pb-2">Risk Indicators</th><th class="pb-2">Parent Alert</th></tr></thead>
+      <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Class</th><th class="pb-2">Attendance</th><th class="pb-2">Risk Indicators</th><th class="pb-2">Student Alert</th></tr></thead>
       <tbody class="divide-y">
         {% for item in flagged %}
           <tr>
@@ -32,7 +32,7 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="student_id" value="{{ item.student.id }}">
                 <input type="hidden" name="reason" value="{{ item.reasons|join(', ') }}">
-                <button class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-semibold hover:bg-emerald-950">Notify Parent (WhatsApp)</button>
+                <button class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-semibold hover:bg-emerald-950">Notify Student (WhatsApp)</button>
               </form>
             </td>
           </tr>

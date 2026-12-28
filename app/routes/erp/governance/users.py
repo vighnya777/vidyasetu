@@ -540,6 +540,9 @@ def detail(user_id):
             return redirect(url_for("users.detail", user_id=target.id))
 
         updates = {**p_clean, **c_clean}
+        for _legacy_k in ("father_name", "mother_name", "guardian_name"):
+            if _legacy_k not in request.form:
+                updates.pop(_legacy_k, None)
         updates["username"] = (request.form.get("username") or "").strip()
         updates["email"] = (request.form.get("email") or "").strip()
         if request.form.get("role_id", type=int):

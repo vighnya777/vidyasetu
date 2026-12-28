@@ -38,7 +38,7 @@
           <select name="remark_type" class="w-full px-3 py-2 border rounded-xl bg-white">
             <option value="Positive">Positive Appreciation</option>
             <option value="Minor">Minor Warning</option>
-            <option value="Serious">Serious (Auto WhatsApp Parent)</option>
+            <option value="Serious">Serious (Auto WhatsApp Student)</option>
           </select>
           <input name="title" required placeholder="Title / Summary" class="w-full px-3 py-2 border rounded-xl">
           <textarea name="description" rows="2" placeholder="Details..." class="w-full px-3 py-2 border rounded-xl"></textarea>
@@ -79,7 +79,7 @@
                 <td class="py-2">
                   <span class="px-2 py-0.5 rounded-full font-semibold {% if d.remark_type == 'Positive' %}bg-emerald-100 text-emerald-800{% elif d.remark_type == 'Serious' %}bg-red-100 text-red-800{% else %}bg-amber-100 text-amber-800{% endif %}">{{ d.remark_type }}</span>
                 </td>
-                <td class="py-2">{{ d.title }}{% if d.parent_notified %} <span class="text-emerald-700 text-[10px] font-semibold">(Parent Notified)</span>{% endif %}</td>
+                <td class="py-2">{{ d.title }}{% if d.parent_notified %} <span class="text-emerald-700 text-[10px] font-semibold">(Student Notified)</span>{% endif %}</td>
               </tr>
             {% else %}
               <tr><td colspan="4" class="py-4 text-center text-gray-400">No discipline records logged yet.</td></tr>

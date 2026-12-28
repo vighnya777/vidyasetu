@@ -232,6 +232,9 @@ def update_personal():
         flash("Please fix the highlighted personal details errors.", "danger")
         return _render_profile(personal_errors=errors, form_overrides=submitted, edit_section="personal", status_code=400)
 
+    for _legacy_k in ("father_name", "mother_name", "guardian_name"):
+        if _legacy_k not in request.form:
+            cleaned.pop(_legacy_k, None)
     ok, err, _ = save_profile_fields(current_user, current_user, cleaned, allow_locked=False)
     if not ok:
         flash(err, "danger")

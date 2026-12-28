@@ -17,7 +17,7 @@
       <h2 class="text-2xl font-extrabold text-[#0D3B26]">{{ student.full_name }}</h2>
       <p class="text-xs text-gray-500 mt-1">{{ student.class_section }} • Roll {{ student.roll_number }} • Adm {{ student.admission_no }} • Blood Group: {{ student.blood_group or 'N/A' }}</p>
       {% if student.primary_parent %}
-        <p class="text-xs text-gray-600 mt-1">Parent: {{ student.primary_parent.father_name }} • WhatsApp: {{ student.primary_parent.whatsapp_number }}</p>
+        <p class="text-xs text-gray-600 mt-1">Contact: {{ student.phone or (student.primary_parent.whatsapp_number if student.primary_parent else "-") }}</p>
       {% endif %}
     </div>
     <div class="flex flex-wrap gap-2 text-xs">

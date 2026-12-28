@@ -37,7 +37,7 @@
               <td class="py-2 font-semibold">{{ a.route.name if a.route else '-' }}</td>
               <td class="py-2"><span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">{{ a.alert_type }}</span></td>
               <td class="py-2 text-gray-600">{{ a.stop_name or 'All Stops' }}</td>
-              <td class="py-2 font-semibold">{{ a.notified_count }} parents</td>
+              <td class="py-2 font-semibold">{{ a.notified_count }} students</td>
             </tr>
           {% else %}
             <tr><td colspan="5" class="py-4 text-center text-gray-400">No transport alerts dispatched yet.</td></tr>

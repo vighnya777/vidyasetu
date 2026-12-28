@@ -238,7 +238,7 @@ def admission_apply():
 
         parent_email = form_data["parent_email"]
         if parent_email and ("@" not in parent_email or "." not in parent_email.split("@")[-1]):
-            field_errors["parent_email"] = "Enter a valid email address (e.g. parent@example.com)."
+            field_errors["parent_email"] = "Enter a valid email address (e.g. student@example.com)."
 
         dob_val = None
         if form_data["dob"]:
