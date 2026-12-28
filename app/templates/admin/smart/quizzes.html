@@ -16,7 +16,7 @@
     <div class="vs-card p-4 sm:p-5">
       <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Exams</div>
       <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ quizzes|length }}</div>
-      <div class="text-xs text-emerald-700 mt-0.5">{{ quizzes|selectattr('is_published')|list|length }} Scheduled / Published</div>
+      <div class="text-xs text-emerald-700 mt-0.5">{{ quizzes|selectattr('schedule_status', 'in', ['Live', 'Upcoming', 'Ended'])|list|length }} Active Published</div>
     </div>
     <div class="vs-card p-4 sm:p-5">
       <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Live Right Now</div>
@@ -197,9 +197,7 @@
                       {% if global_sessions_enabled and q.enable_sessions %}
                         <span class="ml-1 inline-block px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">{{ q.sessions|length }} Session{{ '' if q.sessions|length == 1 else 's' }}</span>
                       {% endif %}
-                      {% if q.is_archived or (q.visibility or 'all_class') == 'hidden' %}
-                        <span class="ml-1 inline-block px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-700 text-[10px] font-bold">Hidden / Archived</span>
-                      {% elif (q.visibility or 'all_class') == 'selected_students' %}
+                      {% if not q.is_archived and (q.visibility or 'all_class') == 'selected_students' %}
                         <span class="ml-1 inline-block px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">Selected Students</span>
                       {% endif %}
                     </div>
@@ -217,7 +215,9 @@
                     {% endif %}
                   </td>
                   <td data-label="Status" class="py-3 pr-3 whitespace-nowrap">
-                    {% if st == 'Live' %}
+                    {% if st in ('Archived', 'Hidden') %}
+                      <span class="inline-block px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-800 font-bold">Archived (Hidden)</span>
+                    {% elif st == 'Live' %}
                       <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold"><span class="vs-live-dot"></span> Live</span>
                     {% elif st == 'Upcoming' %}
                       <span class="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">Upcoming</span>

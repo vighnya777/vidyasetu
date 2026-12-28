@@ -213,6 +213,8 @@ def index():
 @settings_bp.route("/backup")
 @roles_required("school_admin")
 def download_backup():
+    from sqlalchemy.schema import CreateTable
+
     sid = current_school_id()
     uri = (current_app.config.get("SQLALCHEMY_DATABASE_URI") or "").strip()
     fmt = (request.args.get("format") or "auto").strip().lower()
@@ -229,9 +231,31 @@ def download_backup():
             return str(v)
         if isinstance(v, (datetime, date)):
             return "'" + v.isoformat().replace("'", "''") + "'"
-        if isinstance(v, bytes):
-            return "'\\x" + v.hex() + "'"
+        if isinstance(v, (bytes, bytearray, memoryview)):
+            return "'\\x" + bytes(v).hex() + "'"
         return "'" + str(v).replace("'", "''") + "'"
+
+    def _non_empty_tables(conn, all_tables):
+        """On PostgreSQL, skip empty tables via pg_stat_user_tables + fast check to avoid 80+ wasted round-trips."""
+        if not is_pg:
+            return all_tables
+        try:
+            # One single query returns all tables that have ever had inserts/live tuples
+            r = conn.execute(
+                text(
+                    "SELECT relname FROM pg_stat_user_tables "
+                    "WHERE COALESCE(n_live_tup, 0) > 0 OR COALESCE(n_tup_ins, 0) > 0 "
+                    "ORDER BY relname"
+                )
+            )
+            active = [row[0] for row in r.fetchall() if row[0] in set(all_tables)]
+            return active if active else all_tables
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return all_tables
 
     try:
         # 1. SQLite native .db download (unless JSON or SQL explicitly requested)
@@ -254,46 +278,59 @@ def download_backup():
                     download_name=f"vidyasetu-sqlite-backup-{stamp}.db",
                 )
 
-        # 2. PostgreSQL SQL export (.sql) — tries pg_dump first (15s timeout), falls back to clean pure-Python SQL dump
-        if is_pg and fmt != "json":
-            pg_uri = uri.replace("postgresql+psycopg2://", "postgresql://", 1).replace("postgresql+psycopg://", "postgresql://", 1)
-            if pg_uri.startswith("postgres://"):
-                pg_uri = "postgresql://" + pg_uri[len("postgres://"):]
-            pg_dump_bin = shutil.which("pg_dump")
+        # 2. SQL Dump export (.sql) — PostgreSQL (default) or explicit ?format=sql
+        if (is_pg and fmt != "json") or fmt == "sql":
             sql_bytes = None
             dump_mode = "PostgreSQL Logical SQL Dump (.sql)"
-            if pg_dump_bin:
-                try:
-                    env = os.environ.copy()
-                    env["PGCONNECT_TIMEOUT"] = "8"
-                    proc = subprocess.run(
-                        [pg_dump_bin, "--no-owner", "--no-privileges", "--clean", "--if-exists", pg_uri],
-                        capture_output=True,
-                        timeout=15,
-                        check=False,
-                        env=env,
-                    )
-                    if proc.returncode == 0 and proc.stdout and len(proc.stdout) > 32:
-                        sql_bytes = proc.stdout
-                        dump_mode = "PostgreSQL pg_dump (.sql)"
-                except Exception:
-                    sql_bytes = None
+
+            if is_pg:
+                pg_uri = uri.replace("postgresql+psycopg2://", "postgresql://", 1).replace("postgresql+psycopg://", "postgresql://", 1)
+                if pg_uri.startswith("postgres://"):
+                    pg_uri = "postgresql://" + pg_uri[len("postgres://"):]
+                pg_dump_bin = shutil.which("pg_dump")
+                if pg_dump_bin:
+                    try:
+                        env = os.environ.copy()
+                        env["PGCONNECT_TIMEOUT"] = "4"
+                        proc = subprocess.run(
+                            [pg_dump_bin, "--no-owner", "--no-privileges", "--clean", "--if-exists", pg_uri],
+                            capture_output=True,
+                            timeout=6,
+                            check=False,
+                            env=env,
+                        )
+                        if proc.returncode == 0 and proc.stdout and len(proc.stdout) > 32:
+                            sql_bytes = proc.stdout
+                            dump_mode = "PostgreSQL pg_dump (.sql)"
+                    except Exception:
+                        sql_bytes = None
 
             if not sql_bytes:
-                # Pure-Python PostgreSQL logical SQL dump (works on Neon even without pg_dump or across PG versions)
                 insp = inspect(db.engine)
                 table_names = sorted(insp.get_table_names())
                 lines = [
-                    "-- VidyaSetu Campus ERP PostgreSQL Logical Backup",
+                    "-- VidyaSetu Campus ERP Logical SQL Backup (Schema + Data)",
                     f"-- Exported At (UTC): {datetime.utcnow().isoformat()}Z",
                     f"-- Exported By: {current_user.email}",
-                    f"-- Tables: {len(table_names)}",
+                    f"-- Engine: {'postgresql' if is_pg else 'sqlite'}",
+                    f"-- Total Tables: {len(table_names)}",
                     "BEGIN;",
                     "",
                 ]
+                # Include Schema DDL from SQLAlchemy metadata
+                for tbl_obj in db.metadata.sorted_tables:
+                    try:
+                        ddl = str(CreateTable(tbl_obj, if_not_exists=True).compile(dialect=db.engine.dialect)).strip()
+                        if ddl:
+                            lines.append(ddl + ";")
+                    except Exception:
+                        continue
+                lines.append("")
+
                 total_rows = 0
                 with db.engine.connect() as conn:
-                    for tbl in table_names:
+                    target_tables = _non_empty_tables(conn, table_names)
+                    for tbl in target_tables:
                         try:
                             res = conn.execute(text(f'SELECT * FROM "{tbl}"'))
                             cols = list(res.keys())
@@ -302,6 +339,7 @@ def download_backup():
                                 continue
                             col_list = ", ".join(f'"{c}"' for c in cols)
                             lines.append(f'-- Table: "{tbl}" ({len(rows)} rows)')
+                            conflict_tail = " ON CONFLICT DO NOTHING" if is_pg else ""
                             for row in rows:
                                 vals = []
                                 for c, val in zip(cols, row):
@@ -309,16 +347,20 @@ def download_backup():
                                         vals.append(_sql_literal("***REDACTED***"))
                                     else:
                                         vals.append(_sql_literal(val))
-                                lines.append(f'INSERT INTO "{tbl}" ({col_list}) VALUES ({", ".join(vals)}) ON CONFLICT DO NOTHING;')
+                                lines.append(f'INSERT INTO "{tbl}" ({col_list}) VALUES ({", ".join(vals)}){conflict_tail};')
                                 total_rows += 1
                             lines.append("")
                         except Exception:
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                pass
                             continue
                 lines.append("COMMIT;")
                 sql_bytes = ("\n".join(lines) + "\n").encode("utf-8")
-                dump_mode = f"PostgreSQL SQL Dump (.sql, {total_rows} rows)"
+                dump_mode = f"{'PostgreSQL' if is_pg else 'SQLite'} SQL Dump (.sql, {total_rows} rows)"
 
-            if not sql_bytes or len(sql_bytes) < 20:
+            if not sql_bytes or len(sql_bytes) < 40:
                 raise RuntimeError("Generated SQL dump was empty.")
 
             _set_setting_val(sid, "last_backup_at", now_label)
@@ -330,7 +372,7 @@ def download_backup():
                 io.BytesIO(sql_bytes),
                 mimetype="application/sql",
                 as_attachment=True,
-                download_name=f"vidyasetu-postgres-backup-{stamp}.sql",
+                download_name=f"vidyasetu-{'postgres' if is_pg else 'sql'}-backup-{stamp}.sql",
             )
 
         # 3. Portable logical JSON snapshot (works on Neon PostgreSQL & SQLite)
@@ -342,11 +384,12 @@ def download_backup():
             "exported_by": current_user.email,
             "engine": "postgresql" if is_pg else "sqlite",
             "table_count": len(table_names),
-            "tables": {},
+            "tables": {t: [] for t in table_names},
         }
         total_rows = 0
         with db.engine.connect() as conn:
-            for tbl in table_names:
+            target_tables = _non_empty_tables(conn, table_names)
+            for tbl in target_tables:
                 try:
                     res = conn.execute(text(f'SELECT * FROM "{tbl}"'))
                     cols = list(res.keys())
@@ -358,6 +401,10 @@ def download_backup():
                     snapshot["tables"][tbl] = rows
                     total_rows += len(rows)
                 except Exception:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
                     snapshot["tables"][tbl] = []
 
         snapshot["total_rows"] = total_rows
@@ -380,5 +427,5 @@ def download_backup():
     except Exception as exc:
         db.session.rollback()
         current_app.logger.exception("Database backup failed: %s", exc)
-        flash(f"Database backup failed (Last Backup timestamp not updated): {exc}", "danger")
+        flash(f"Database backup failed (Last Backup timestamp was NOT updated): {exc}", "danger")
         return redirect(url_for("settings.index"))

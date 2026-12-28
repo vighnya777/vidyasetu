@@ -85,6 +85,8 @@ def get_admin_analytics(school_id: int, use_cache: bool = True):
     buckets = {"<40%": 0, "40-59%": 0, "60-74%": 0, "75-89%": 0, "90%+": 0}
     class_scores = defaultdict(list)
 
+    official_records_count = 0
+    mcq_records_count = 0
     pub_sessions = {
         s.id: s
         for s in ResultSession.query.filter(
@@ -109,6 +111,7 @@ def get_admin_analytics(school_id: int, use_cache: bool = True):
         for rec in recs:
             pct = float(rec.percentage or 0.0)
             _bucket_pct(buckets, pct)
+            official_records_count += 1
             sess = pub_sessions.get(rec.session_id)
             if sess:
                 class_scores[cls_map.get(sess.class_id, f"Class {sess.class_id}")].append(pct)
@@ -129,6 +132,7 @@ def get_admin_analytics(school_id: int, use_cache: bool = True):
         if rc.exam and rc.exam.is_published:
             pct = float(rc.percentage or 0.0)
             _bucket_pct(buckets, pct)
+            official_records_count += 1
             cname = rc.student.school_class.name if (rc.student and rc.student.school_class) else "General"
             class_scores[cname].append(pct)
 
@@ -160,6 +164,7 @@ def get_admin_analytics(school_id: int, use_cache: bool = True):
         for (qid, _stid), att in best_by_pair.items():
             pct = float(att.percentage or 0.0)
             _bucket_pct(buckets, pct)
+            mcq_records_count += 1
             qz = pub_quizzes.get(qid)
             cname = cls_map_q.get(qz.class_id, f"Class {qz.class_id}") if (qz and qz.class_id) else "General"
             class_scores[cname].append(pct)
@@ -176,6 +181,8 @@ def get_admin_analytics(school_id: int, use_cache: bool = True):
         "result_dist": {"labels": list(buckets.keys()), "values": list(buckets.values())},
         "class_avg": {"labels": class_avg_labels, "values": class_avg_values},
         "published_records_count": sum(buckets.values()),
+        "official_records_count": official_records_count,
+        "mcq_records_count": mcq_records_count,
     }
     cache_set(cache_key, result_payload, ttl_seconds=20.0)
     return result_payload

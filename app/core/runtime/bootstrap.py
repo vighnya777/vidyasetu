@@ -1054,6 +1054,9 @@ def _ensure_perf_indexes():
         "CREATE INDEX IF NOT EXISTS ix_inv_school_student_status ON invoices (school_id, student_id, status)",
         "CREATE INDEX IF NOT EXISTS ix_srr_school_student ON student_result_records (school_id, student_id)",
         "CREATE INDEX IF NOT EXISTS ix_msglog_school_channel_status ON message_logs (school_id, channel, status)",
+        "CREATE INDEX IF NOT EXISTS ix_students_class_id ON students (school_id, class_id, status)",
+        "CREATE INDEX IF NOT EXISTS ix_quiz_attempts_student_id ON quiz_attempts (student_id, quiz_id)",
+        "CREATE INDEX IF NOT EXISTS ix_att_students_class_date ON attendance_students (school_id, class_id, att_date)",
     ]
     for sql in stmts:
         try:
@@ -1063,9 +1066,23 @@ def _ensure_perf_indexes():
             db.session.rollback()
 
 
+_SCHEMA_BOOTSTRAP_STAMP = "2026-12-28-r4"
+
+
 def ensure_database_ready(app):
-    """Initialize schema and minimal institutional setup (zero demo students)."""
+    """Initialize schema and minimal institutional setup (zero demo students).
+    Uses a 1-query fast-path stamp so cold starts on Neon skip 150+ redundant DDL/migration round-trips.
+    """
     with app.app_context():
+        try:
+            row = db.session.execute(
+                text("SELECT value FROM settings WHERE key = 'schema_bootstrap_stamp' LIMIT 1")
+            ).first()
+            if row and row[0] == _SCHEMA_BOOTSTRAP_STAMP:
+                return
+        except Exception:
+            db.session.rollback()
+
         db.create_all()
         _apply_safe_migrations()
         _apply_portal_notification_migrations()
@@ -1083,6 +1100,15 @@ def ensure_database_ready(app):
         existing_school = School.query.first()
         if existing_school:
             _sync_env_admins(existing_school)
+            try:
+                st_row = Setting.query.filter_by(school_id=existing_school.id, key="schema_bootstrap_stamp").first()
+                if not st_row:
+                    db.session.add(Setting(school_id=existing_school.id, key="schema_bootstrap_stamp", value=_SCHEMA_BOOTSTRAP_STAMP))
+                else:
+                    st_row.value = _SCHEMA_BOOTSTRAP_STAMP
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
             return
 
         # 1. Core School Profile

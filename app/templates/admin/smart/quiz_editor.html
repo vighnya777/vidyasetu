@@ -36,8 +36,16 @@
         {{ quiz.school_class.name if quiz.school_class else '' }} &middot; {{ quiz.subject.name if quiz.subject else '' }} &middot; {{ qcnt }} {{ 'Question' if qcnt == 1 else 'Questions' }} &middot; {{ '%g'|format(quiz.total_marks) }} Total Marks
       </p>
     </div>
-    <div class="flex flex-wrap gap-2">
-      {% if not quiz.is_published %}
+    <div class="flex flex-wrap items-center gap-2">
+      {% if quiz.is_archived or (quiz.visibility or 'all_class') == 'hidden' %}
+        <span class="px-4 py-2.5 rounded-xl bg-gray-200 border border-gray-300 text-gray-800 font-bold">Archived (Hidden from Students)</span>
+        <form method="POST" action="{{ url_for('smart.quizzes') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="toggle_archive">
+          <input type="hidden" name="quiz_id" value="{{ quiz.id }}">
+          <button type="submit" class="px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-bold hover:bg-gray-50">Restore Exam</button>
+        </form>
+      {% elif not quiz.is_published %}
         <form method="POST">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="publish_now">
@@ -255,7 +263,7 @@
           <label class="vs-toggle-row">
             <span class="font-bold text-emerald-800">Published for Students</span>
             <span class="vs-toggle">
-              <input type="checkbox" name="is_published" value="1" {{ 'checked' if quiz.is_published }} class="vs-toggle-input">
+              <input type="checkbox" name="is_published" value="1" {{ 'checked' if (quiz.is_published and not quiz.is_archived and (quiz.visibility or 'all_class') != 'hidden') }} class="vs-toggle-input">
               <span class="vs-toggle-track"><span class="vs-toggle-knob"></span></span>
               <span class="vs-toggle-state"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
             </span>

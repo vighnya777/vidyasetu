@@ -322,7 +322,36 @@ def create_app(config_class=Config):
             id="vidyasetu_daily_automations",
             replace_existing=True,
         )
+        def _keepwarm_db(flask_app):
+            from sqlalchemy import text as _sqlt
+            with flask_app.app_context():
+                try:
+                    db.session.execute(_sqlt("SELECT 1"))
+                except Exception:
+                    db.session.rollback()
+
+        scheduler.add_job(
+            func=_keepwarm_db,
+            args=[app],
+            trigger="interval",
+            minutes=4,
+            id="vidyasetu_db_keepwarm",
+            replace_existing=True,
+        )
         scheduler.start()
+
+
+    @app.route("/healthz")
+    def healthz():
+        import time as _t
+        from sqlalchemy import text as _sqlt
+        _t0 = _t.perf_counter()
+        try:
+            db.session.execute(_sqlt("SELECT 1"))
+            ms = round((_t.perf_counter() - _t0) * 1000, 1)
+            return jsonify({"ok": True, "db": "warm", "ms": ms}), 200
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 503
 
     @app.route("/favicon.ico")
     def favicon():

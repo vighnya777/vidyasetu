@@ -88,7 +88,7 @@
     <div class="flex items-center justify-between">
       <div>
         <h3 class="font-bold text-sm text-[#0D3B26]">Published Result % Distribution</h3>
-        <p class="text-[11px] text-gray-500">Student count across score bands</p>
+        <p class="text-[11px] text-gray-500">{{ analytics.get('official_records_count', 0) }} Official Results &middot; {{ analytics.get('mcq_records_count', 0) }} Published MCQ Attempts (excludes Draft/Under Review/Archived)</p>
       </div>
       <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
         {{ analytics.result_dist['values']|sum }} records
