@@ -1,93 +1,379 @@
 {% extends 'base_admin.html' %}
-{% block title %}Attendance{% endblock %}
-{% block page_title %}Daily Attendance & Absence Alerts{% endblock %}
+{% block title %}Student Attendance{% endblock %}
+{% block page_title %}Student Attendance &amp; Analytics{% endblock %}
 {% block content %}
-<div class="space-y-6">
-  <div class="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
-    <form method="GET" class="flex flex-wrap gap-2 text-xs">
-      <select name="section_id" class="px-3 py-2 border rounded-xl bg-white">
-        {% for s in sections %}<option value="{{ s.id }}" {% if s.id == selected_section_id %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
-      </select>
-      <input type="date" name="att_date" value="{{ att_date.isoformat() }}" class="px-3 py-2 border rounded-xl">
-      <button class="vs-btn-primary px-4 py-2">Load Class</button>
-    </form>
+<div class="space-y-6 pb-20">
+
+  <!-- Top Navigation Switcher -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="inline-flex rounded-xl bg-white border p-1 shadow-xs text-xs font-semibold">
+      <a href="{{ url_for('attendance.index') }}" class="px-3.5 py-2 rounded-lg bg-[#0D3B26] text-white">Student Attendance</a>
+      <a href="{{ url_for('attendance.teachers') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Teacher Attendance</a>
+      <a href="{{ url_for('academics.classes_manager') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Manage Classes</a>
+    </div>
     <div class="flex flex-wrap gap-2 text-xs">
       <form method="POST" action="{{ url_for('attendance.trigger_absence_alerts') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
-        <button class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold">⚡ Send Absence WhatsApp Alerts</button>
+        <button class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold">Send Absence Alerts</button>
       </form>
-      <a href="{{ url_for('attendance.export_attendance', fmt='xlsx') }}" class="px-3 py-2 border rounded-xl font-semibold bg-white">Excel</a>
-      <a href="{{ url_for('attendance.export_attendance', fmt='pdf') }}" class="px-3 py-2 border rounded-xl font-semibold bg-white">PDF</a>
+      <a href="{{ url_for('attendance.export_attendance', fmt='xlsx', section_id=selected_section_id) }}" class="px-3 py-2 border rounded-xl font-semibold bg-white hover:bg-gray-50">Excel</a>
+      <a href="{{ url_for('attendance.export_attendance', fmt='pdf', section_id=selected_section_id) }}" class="px-3 py-2 border rounded-xl font-semibold bg-white hover:bg-gray-50">PDF</a>
     </div>
   </div>
 
-  <div class="vs-card p-6">
-    <form method="POST">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="section_id" value="{{ selected_section_id }}">
-      <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="font-bold text-[#0D3B26]">Student Roll Call ({{ students|length }})</h2>
-        <div class="flex gap-2">
-          <button type="button" {% if not students %}disabled{% endif %} onclick="document.querySelectorAll('.att-select').forEach(e=>e.value='Present')" class="px-3 py-1.5 text-xs border rounded-xl font-semibold {% if not students %}opacity-50 cursor-not-allowed{% endif %}">Mark All Present</button>
-          <button type="submit" data-loading-text="Saving..." {% if not students %}disabled{% endif %} class="vs-btn-primary px-4 py-1.5 text-xs {% if not students %}opacity-50 cursor-not-allowed{% endif %}">Save Attendance</button>
+  <!-- Dashboard Summary Widgets -->
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div class="vs-card p-4">
+      <div class="text-[11px] uppercase tracking-wide text-gray-500 font-semibold">Present on {{ att_date.strftime('%d %b') }}</div>
+      <div class="mt-1 text-2xl font-extrabold {% if widgets.today_pct >= 75 %}text-emerald-700{% else %}text-amber-600{% endif %}">{{ widgets.today_pct }}%</div>
+      <div class="text-xs text-gray-500 mt-0.5">{{ widgets.today_present }} / {{ widgets.today_total }} marked</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] uppercase tracking-wide text-gray-500 font-semibold">Defaulters (&lt;75%)</div>
+      <div class="mt-1 text-2xl font-extrabold {% if widgets.defaulters_count > 0 %}text-red-600{% else %}text-emerald-700{% endif %}">{{ widgets.defaulters_count }}</div>
+      <div class="text-xs text-gray-500 mt-0.5">Active students needing follow-up</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] uppercase tracking-wide text-gray-500 font-semibold mb-2">Class-Wise Attendance (30d)</div>
+      {% if widgets.class_bars %}
+        <div class="space-y-1.5">
+          {% for cb in widgets.class_bars[:4] %}
+            <div>
+              <div class="flex justify-between text-[11px]"><span class="font-medium text-gray-700 truncate">{{ cb.label }}</span><span class="font-bold {% if cb.pct >= 75 %}text-emerald-700{% else %}text-red-600{% endif %}">{{ cb.pct }}%</span></div>
+              <div class="h-1.5 bg-gray-100 rounded-full overflow-hidden"><div class="h-full {% if cb.pct >= 75 %}bg-emerald-500{% else %}bg-red-500{% endif %}" style="width: {{ cb.pct }}%"></div></div>
+            </div>
+          {% endfor %}
         </div>
+      {% else %}
+        <div class="text-xs text-gray-400 py-3">Mark attendance to view class bars.</div>
+      {% endif %}
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] uppercase tracking-wide text-gray-500 font-semibold mb-1">30-Day Trend</div>
+      {% if widgets.trend_30d %}
+        {% set pts = widgets.trend_30d %}
+        <svg viewBox="0 0 220 68" class="w-full h-16">
+          <line x1="0" y1="17" x2="220" y2="17" stroke="#F59E0B" stroke-dasharray="3,3" stroke-width="1"/>
+          {% set step = (210 / (pts|length - 1)) if pts|length > 1 else 0 %}
+          <polyline fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+            points="{% for p in pts %}{{ (5 + loop.index0 * step)|round(1) }},{{ (62 - (p.pct * 0.56))|round(1) }} {% endfor %}"/>
+          {% for p in pts %}
+            <circle cx="{{ (5 + loop.index0 * step)|round(1) }}" cy="{{ (62 - (p.pct * 0.56))|round(1) }}" r="2.5" fill="#0D3B26"/>
+          {% endfor %}
+        </svg>
+        <div class="flex justify-between text-[10px] text-gray-400"><span>{{ pts[0].date }}</span><span>75% target</span><span>{{ pts[-1].date }}</span></div>
+      {% else %}
+        <div class="text-xs text-gray-400 py-4">No 30-day trend data yet.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Class / Subject / Date / Period Selector + Quick Utilities -->
+  <div class="vs-card p-5 space-y-4">
+    <form method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs items-end">
+      <div>
+        <label class="block text-gray-500 font-semibold mb-1">Class / Section</label>
+        <select name="section_id" class="w-full min-h-[44px] px-3 py-2 border rounded-xl bg-white font-semibold">
+          {% for s in sections %}<option value="{{ s.id }}" {% if s.id == selected_section_id %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
+        </select>
       </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs text-left">
-          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Roll</th><th class="pb-2">Student Name</th><th class="pb-2">Status</th><th class="pb-2">Alert Sent</th></tr></thead>
-          <tbody class="divide-y">
-            {% for st in students %}
-              {% set cur = existing.get(st.id) %}
-              <tr>
-                <td class="py-2 font-mono font-bold">{{ st.roll_number }}</td>
-                <td class="py-2 font-semibold text-[#0D3B26]">{{ st.full_name }}</td>
-                <td class="py-2">
-                  <select name="status_{{ st.id }}" class="att-select px-2.5 py-1.5 border rounded-lg bg-white">
-                    {% for opt in ['Present','Absent','Late','Half-day','Leave'] %}
-                      <option {% if (cur and cur.status == opt) or (not cur and opt == 'Present') %}selected{% endif %}>{{ opt }}</option>
-                    {% endfor %}
-                  </select>
-                </td>
-                <td class="py-2 text-gray-500">{{ cur.alert_sent_at.strftime('%H:%M') if cur and cur.alert_sent_at else '-' }}</td>
-              </tr>
-            {% else %}
-              <tr><td colspan="4" class="py-6 text-center text-gray-400">No students enrolled in this class section yet.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+      <div>
+        <label class="block text-gray-500 font-semibold mb-1">Subject</label>
+        <select name="subject_id" class="w-full min-h-[44px] px-3 py-2 border rounded-xl bg-white">
+          {% for sub in subjects %}<option value="{{ sub.id }}" {% if sub.id == selected_subject_id %}selected{% endif %}>{{ sub.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-gray-500 font-semibold mb-1">Period / Mode</label>
+        <select name="period_no" class="w-full min-h-[44px] px-3 py-2 border rounded-xl bg-white">
+          <option value="0" {% if period_no == 0 %}selected{% endif %}>Daily Roll Call (Summary)</option>
+          {% for pno in range(1, 9) %}
+            <option value="{{ pno }}" {% if period_no == pno %}selected{% endif %}>Period {{ pno }} (Lecture)</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-gray-500 font-semibold mb-1">Date</label>
+        <input type="date" name="att_date" value="{{ att_date.isoformat() }}" class="w-full min-h-[44px] px-3 py-2 border rounded-xl bg-white">
+      </div>
+      <div>
+        <button class="w-full min-h-[44px] vs-btn-primary px-4 py-2 font-bold">Load Roll Call</button>
       </div>
     </form>
+
+    <!-- Quick Actions Row -->
+    <div class="pt-3 border-t flex flex-wrap items-center gap-2 text-xs">
+      <form method="POST" action="{{ url_for('attendance.copy_yesterday') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="section_id" value="{{ selected_section_id }}">
+        <input type="hidden" name="subject_id" value="{{ selected_subject_id }}">
+        <input type="hidden" name="period_no" value="{{ period_no }}">
+        <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
+        <button class="px-3 py-2 rounded-xl border bg-white hover:bg-emerald-50 font-semibold text-[#0D3B26]">Copy Yesterday</button>
+      </form>
+
+      {% if holiday %}
+        <form method="POST" action="{{ url_for('attendance.toggle_holiday') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="section_id" value="{{ selected_section_id }}">
+          <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
+          <input type="hidden" name="action" value="unmark">
+          <button class="px-3 py-2 rounded-xl bg-amber-100 text-amber-900 font-semibold">Unmark Holiday ({{ holiday.title }})</button>
+        </form>
+      {% else %}
+        <form method="POST" action="{{ url_for('attendance.toggle_holiday') }}" class="flex items-center gap-1.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="section_id" value="{{ selected_section_id }}">
+          <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
+          <input type="hidden" name="action" value="mark">
+          <input type="text" name="title" placeholder="Holiday / No Class reason" class="px-2.5 py-2 border rounded-xl w-44">
+          <button class="px-3 py-2 rounded-xl border bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold">Mark Holiday</button>
+        </form>
+      {% endif %}
+
+      {% if toggles.get('enable_qr_student_attendance', True) %}
+        <form method="POST" action="{{ url_for('attendance.generate_class_qr') }}" class="ml-auto flex items-center gap-1.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="section_id" value="{{ selected_section_id }}">
+          <input type="hidden" name="subject_id" value="{{ selected_subject_id }}">
+          <input type="hidden" name="period_no" value="{{ period_no }}">
+          <input type="hidden" name="ttl_minutes" value="10">
+          <button class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold">Generate Rotating Class QR</button>
+        </form>
+      {% endif %}
+    </div>
+
+    {% if active_qr %}
+      <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center gap-5">
+        <img src="{{ qr_data_uri }}" alt="Live Class QR" class="w-28 h-28 rounded-xl border bg-white p-1">
+        <div class="text-xs space-y-1">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-700 text-white font-bold">LIVE ROTATING QR · ANTI-PROXY ACTIVE</div>
+          <div class="text-lg font-mono font-extrabold text-[#0D3B26] tracking-wider">{{ active_qr.token }}</div>
+          <div class="text-gray-600">Students enter/scan this token in <strong>My Attendance</strong>. One scan per student per period.</div>
+          <div class="text-emerald-800 font-semibold">Expires: {{ fmt_ist(active_qr.expires_at) }}{% if active_qr.require_location %} · Campus Location Required{% endif %}</div>
+        </div>
+      </div>
+    {% endif %}
   </div>
 
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-    <div class="vs-card p-6 text-xs">
-      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Leave Requests</h3>
-      {% for lv in leaves %}
-        <div class="py-2.5 border-b flex items-center justify-between gap-2">
+  <!-- One-Screen Student Roll Call -->
+  <div class="vs-card p-6">
+    {% if holiday %}
+      <div class="p-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm font-semibold text-center">
+        {{ att_date.strftime('%d %b %Y') }} is marked as <strong>{{ holiday.title }}</strong> (No Class — excluded from attendance percentage).
+      </div>
+    {% else %}
+      <form method="POST" id="attRollForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="section_id" value="{{ selected_section_id }}">
+        <input type="hidden" name="subject_id" value="{{ selected_subject_id }}">
+        <input type="hidden" name="period_no" value="{{ period_no }}">
+        <input type="hidden" name="att_date" value="{{ att_date.isoformat() }}">
+
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <strong>{{ lv.student.full_name if lv.student else (lv.staff.full_name if lv.staff else 'Applicant') }}</strong>
-            ({{ lv.from_date }} to {{ lv.to_date }}) — {{ lv.reason }}
+            <h2 class="font-bold text-base text-[#0D3B26]">
+              Student Roll Call ({{ students|length }}) — {% if period_no > 0 %}Period {{ period_no }}{% else %}Daily Roll Call{% endif %}
+            </h2>
+            <p class="text-xs text-gray-500">Tap <strong>Mark All Present</strong>, then tap only Absent or Late students.</p>
           </div>
-          {% if lv.status == 'Pending' %}
-            <div class="flex gap-1">
-              <form method="POST" action="{{ url_for('attendance.review_leave', leave_id=lv.id, decision='Approved') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="px-2 py-1 bg-emerald-100 text-emerald-800 rounded font-semibold">Approve</button></form>
-              <form method="POST" action="{{ url_for('attendance.review_leave', leave_id=lv.id, decision='Rejected') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="px-2 py-1 bg-red-100 text-red-800 rounded font-semibold">Reject</button></form>
+          <div class="flex flex-wrap items-center gap-2">
+            <input type="text" id="stuSearch" oninput="filterAttStudents(this.value)" placeholder="Search roll or name..." class="px-3 py-2 text-xs border rounded-xl w-48">
+            <button type="button" onclick="markAllStatus('Present')" {% if not students %}disabled{% endif %} class="min-h-[44px] px-4 py-2 text-xs rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold hover:bg-emerald-100">Mark All Present</button>
+          </div>
+        </div>
+
+        {% if is_past_date or existing %}
+          <div class="mb-4 p-3 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center gap-2 text-xs">
+            <span class="font-bold text-amber-900">Edit Reason (logged in IST Audit Trail):</span>
+            <input type="text" name="edit_reason" placeholder="e.g., Medical certificate verified / Late entry corrected" class="flex-1 min-w-[220px] px-3 py-1.5 border rounded-lg bg-white">
+          </div>
+        {% endif %}
+
+        <div class="divide-y" id="attStudentList">
+          {% for st in students %}
+            {% set cur = existing.get(st.id) %}
+            {% set st_val = cur.status if cur else 'Present' %}
+            <div class="att-row py-3 flex flex-wrap items-center justify-between gap-3" data-search="{{ (st.roll_number ~ ' ' ~ st.full_name)|lower }}">
+              <div class="flex items-center gap-3 min-w-[200px]">
+                <span class="px-2.5 py-1 rounded-lg bg-gray-100 font-mono text-xs font-bold text-[#0D3B26]">{{ st.roll_number }}</span>
+                <div>
+                  <div class="font-semibold text-sm text-[#0D3B26]">{{ st.full_name }}</div>
+                  <div class="text-[11px] text-gray-400">
+                    {% if cur %}Saved ({{ cur.source or 'Manual' }}){% else %}Default: Present{% endif %}
+                  </div>
+                </div>
+              </div>
+              <input type="hidden" name="status_{{ st.id }}" id="inp_{{ st.id }}" value="{{ st_val }}" class="att-hidden-val">
+              <div class="flex items-center gap-2" role="group" aria-label="Attendance status for {{ st.full_name }}">
+                <button type="button" onclick="setRowStatus({{ st.id }}, 'Present', this)"
+                  class="att-pill min-h-[44px] min-w-[82px] px-3.5 py-2 rounded-xl text-xs font-bold border transition {{ 'bg-emerald-600 text-white border-emerald-600' if st_val == 'Present' else 'bg-white text-gray-600 border-gray-200 hover:border-emerald-400' }}"
+                  data-st="Present">Present</button>
+                <button type="button" onclick="setRowStatus({{ st.id }}, 'Absent', this)"
+                  class="att-pill min-h-[44px] min-w-[82px] px-3.5 py-2 rounded-xl text-xs font-bold border transition {{ 'bg-red-600 text-white border-red-600' if st_val == 'Absent' else 'bg-white text-gray-600 border-gray-200 hover:border-red-400' }}"
+                  data-st="Absent">Absent</button>
+                <button type="button" onclick="setRowStatus({{ st.id }}, 'Late', this)"
+                  class="att-pill min-h-[44px] min-w-[72px] px-3.5 py-2 rounded-xl text-xs font-bold border transition {{ 'bg-amber-500 text-white border-amber-500' if st_val == 'Late' else 'bg-white text-gray-600 border-gray-200 hover:border-amber-400' }}"
+                  data-st="Late">Late</button>
+              </div>
             </div>
           {% else %}
-            <span class="font-semibold text-gray-500">{{ lv.status }}</span>
-          {% endif %}
+            <div class="py-8 text-center text-gray-400 text-sm">No active students enrolled in this class section yet.</div>
+          {% endfor %}
         </div>
-      {% else %}<p class="text-gray-400">No pending leave applications.</p>{% endfor %}
+
+        <!-- Sticky Bottom Save Bar -->
+        {% if students %}
+          <div class="sticky bottom-3 mt-5 z-20 p-3.5 rounded-2xl bg-[#0D3B26] text-white shadow-xl flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-4 text-xs font-semibold">
+              <span class="text-emerald-300">Present: <strong id="cntPresent">0</strong></span>
+              <span class="text-red-300">Absent: <strong id="cntAbsent">0</strong></span>
+              <span class="text-amber-300">Late: <strong id="cntLate">0</strong></span>
+            </div>
+            <button type="submit" data-loading-text="Saving..." class="min-h-[44px] px-6 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0D3B26] font-extrabold text-sm shadow">
+              Save Attendance
+            </button>
+          </div>
+        {% endif %}
+      </form>
+    {% endif %}
+  </div>
+
+  <!-- Bulk CSV Import + Multi-Type Report Builder -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="vs-card p-5 text-xs space-y-3">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Bulk Import Attendance (CSV)</h3>
+      <p class="text-gray-500">Upload a CSV with columns <code>roll_number, date, status, remarks</code>.</p>
+      <form method="POST" action="{{ url_for('attendance.import_csv') }}" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="section_id" value="{{ selected_section_id }}">
+        <input type="hidden" name="subject_id" value="{{ selected_subject_id }}">
+        <input type="file" name="csv_file" accept=".csv" required class="text-xs border rounded-xl p-1.5 bg-white">
+        <button class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-semibold">Import CSV</button>
+        <a href="{{ url_for('attendance.csv_template', section_id=selected_section_id, att_date=att_date.isoformat()) }}" class="px-3 py-2 border rounded-xl font-semibold bg-white hover:bg-gray-50">Download Template</a>
+      </form>
+    </div>
+
+    <div class="vs-card p-5 text-xs space-y-3">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Attendance Reports (Class / Subject / Date-Range)</h3>
+      <form method="GET" action="{{ url_for('attendance.export_attendance', fmt='xlsx') }}" id="attReportForm" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <select name="report_type" class="px-2.5 py-2 border rounded-xl bg-white">
+          <option value="class">Class Summary</option>
+          <option value="subject">Subject Report</option>
+          <option value="date_range">Date-Range Register</option>
+        </select>
+        <select name="section_id" class="px-2.5 py-2 border rounded-xl bg-white">
+          <option value="">All Classes</option>
+          {% for s in sections %}<option value="{{ s.id }}" {% if s.id == selected_section_id %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
+        </select>
+        <input type="date" name="from_date" value="{{ (att_date - timedelta(days=30)).isoformat() if timedelta is defined else att_date.isoformat() }}" class="px-2.5 py-2 border rounded-xl">
+        <input type="date" name="to_date" value="{{ att_date.isoformat() }}" class="px-2.5 py-2 border rounded-xl">
+        <div class="col-span-2 sm:col-span-4 flex gap-2 pt-1">
+          <button type="submit" formaction="{{ url_for('attendance.export_attendance', fmt='xlsx') }}" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold">Export Excel</button>
+          <button type="submit" formaction="{{ url_for('attendance.export_attendance', fmt='pdf') }}" class="px-4 py-2 rounded-xl border bg-white font-semibold text-[#0D3B26]">Export PDF</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Defaulters + Leaves + Audit Log -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="vs-card p-6 text-xs">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h3 class="font-bold text-sm text-[#0D3B26]">Attendance Defaulters (&lt; 75%)</h3>
+        {% if defaulters %}
+          <form method="POST" action="{{ url_for('attendance.alert_defaulters') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold">Alert All (&lt;75%)</button>
+          </form>
+        {% endif %}
+      </div>
+      {% for d in defaulters %}
+        <div class="py-2.5 border-b flex items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold text-[#0D3B26]">{{ d.student.full_name }} <span class="text-gray-400">({{ d.student.class_section }})</span></div>
+            <div class="text-[11px] text-gray-500">Needs next <strong>{{ d.needed }}</strong> lectures to reach 75%</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-red-100 text-red-700 font-extrabold">{{ d.pct }}%</span>
+        </div>
+      {% else %}
+        <p class="text-emerald-700 font-medium">All active students are at or above 75% attendance.</p>
+      {% endfor %}
     </div>
 
     <div class="vs-card p-6 text-xs">
-      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Attendance Defaulters (&lt; 75%)</h3>
-      {% for d in defaulters %}
-        <div class="py-2 border-b flex justify-between"><span>{{ d.student.full_name }} ({{ d.student.class_section }})</span><span class="font-bold text-red-700">{{ d.pct }}%</span></div>
-      {% else %}<p class="text-emerald-700">No students below 75% attendance.</p>{% endfor %}
+      <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Attendance Audit Log (IST)</h3>
+      <div class="space-y-2 max-h-64 overflow-y-auto">
+        {% for lg in audit_logs %}
+          <div class="p-2.5 rounded-xl bg-gray-50 border flex flex-wrap justify-between gap-1">
+            <div>
+              <strong>{{ lg.target_name }}</strong> ({{ lg.attendance_date.strftime('%d %b') }}{% if lg.period_no %} · P{{ lg.period_no }}{% endif %}):
+              <span class="text-gray-500">{{ lg.old_status }}</span> → <span class="font-bold text-[#0D3B26]">{{ lg.new_status }}</span>
+              {% if lg.reason %}<div class="text-[11px] text-gray-500">Reason: {{ lg.reason }}</div>{% endif %}
+            </div>
+            <div class="text-right text-[10px] text-gray-400">
+              <div>{{ lg.changed_by_name }}</div>
+              <div>{{ fmt_ist(lg.created_at) }}</div>
+            </div>
+          </div>
+        {% else %}
+          <p class="text-gray-400">No attendance edits recorded yet.</p>
+        {% endfor %}
+      </div>
     </div>
   </div>
+
 </div>
+
+<script>
+function updateLiveCounts() {
+  let p = 0, a = 0, l = 0;
+  document.querySelectorAll('.att-hidden-val').forEach(el => {
+    if (el.value === 'Present') p++;
+    else if (el.value === 'Absent') a++;
+    else if (el.value === 'Late') l++;
+  });
+  const cp = document.getElementById('cntPresent');
+  if (cp) cp.textContent = p;
+  const ca = document.getElementById('cntAbsent');
+  if (ca) ca.textContent = a;
+  const cl = document.getElementById('cntLate');
+  if (cl) cl.textContent = l;
+}
+function applyPillStyles(group, val) {
+  group.querySelectorAll('.att-pill').forEach(btn => {
+    const st = btn.dataset.st;
+    btn.className = 'att-pill min-h-[44px] min-w-[76px] px-3.5 py-2 rounded-xl text-xs font-bold border transition ';
+    if (st === val) {
+      if (val === 'Present') btn.className += 'bg-emerald-600 text-white border-emerald-600';
+      else if (val === 'Absent') btn.className += 'bg-red-600 text-white border-red-600';
+      else btn.className += 'bg-amber-500 text-white border-amber-500';
+    } else {
+      btn.className += 'bg-white text-gray-600 border-gray-200 hover:border-emerald-400';
+    }
+  });
+}
+function setRowStatus(stuId, val, btn) {
+  document.getElementById('inp_' + stuId).value = val;
+  applyPillStyles(btn.parentElement, val);
+  updateLiveCounts();
+}
+function markAllStatus(val) {
+  document.querySelectorAll('.att-row').forEach(row => {
+    const inp = row.querySelector('.att-hidden-val');
+    if (inp) inp.value = val;
+    const grp = row.querySelector('[role="group"]');
+    if (grp) applyPillStyles(grp, val);
+  });
+  updateLiveCounts();
+}
+function filterAttStudents(q) {
+  const term = (q || '').trim().toLowerCase();
+  document.querySelectorAll('.att-row').forEach(row => {
+    row.style.display = (!term || (row.dataset.search || '').includes(term)) ? '' : 'none';
+  });
+}
+document.addEventListener('DOMContentLoaded', updateLiveCounts);
+</script>
 {% endblock %}

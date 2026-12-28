@@ -1,16 +1,20 @@
 import calendar
+import math
 from collections import defaultdict
 from datetime import date
 from sqlalchemy.orm import joinedload
 from app.core.runtime.toggles import get_library_fine_rate
 from app.models import (
+    AttendanceHoliday,
     AttendanceStudent,
     Book,
     BookIssue,
     BookReservation,
     Invoice,
     Payment,
+    PeriodAttendance,
     Receipt,
+    Student,
 )
 
 
@@ -18,20 +22,50 @@ def build_student_attendance(school_id, student_id, year=None, month=None):
     today = date.today()
     yr = year or today.year
     mo = month or today.month
-    rows = (
+    stu = Student.query.filter_by(id=student_id, school_id=school_id).first()
+    sec_id = stu.section_id if stu else None
+
+    # Holiday dates (not counted in denominator)
+    holidays = AttendanceHoliday.query.filter_by(school_id=school_id).all()
+    holiday_dates = {
+        h.holiday_date for h in holidays
+        if h.section_id is None or (sec_id and h.section_id == sec_id)
+    }
+
+    daily_rows = (
         AttendanceStudent.query.options(joinedload(AttendanceStudent.subject))
         .filter_by(school_id=school_id, student_id=student_id)
         .order_by(AttendanceStudent.attendance_date.desc())
         .all()
     )
-    total = len(rows)
-    present = sum(1 for r in rows if r.status == "Present")
-    late = sum(1 for r in rows if r.status == "Late")
-    absent = sum(1 for r in rows if r.status == "Absent")
-    overall_pct = round(((present + late) / total) * 100, 1) if total else None
+    period_rows = (
+        PeriodAttendance.query.options(joinedload(PeriodAttendance.subject))
+        .filter_by(school_id=school_id, student_id=student_id)
+        .order_by(PeriodAttendance.attendance_date.desc(), PeriodAttendance.period_no.desc())
+        .all()
+    )
 
+    # Filter out holiday dates from countable rows
+    daily_valid = [r for r in daily_rows if r.attendance_date not in holiday_dates]
+    period_valid = [r for r in period_rows if r.attendance_date not in holiday_dates]
+
+    # Use period-level records when available for lecture-accurate %; fall back to daily records
+    primary_rows = period_valid if period_valid else daily_valid
+    total = len(primary_rows)
+    present = sum(1 for r in primary_rows if r.status == "Present")
+    late = sum(1 for r in primary_rows if r.status == "Late")
+    absent = sum(1 for r in primary_rows if r.status == "Absent")
+    attended = present + late
+    overall_pct = round((attended / total) * 100, 1) if total else None
+
+    # Lectures needed to reach 75%: (attended + x) / (total + x) >= 0.75 => x >= 3*total - 4*attended
+    lectures_needed = max(0, math.ceil(3 * total - 4 * attended)) if (total and overall_pct < 75.0) else 0
+    can_miss_safely = max(0, math.floor((attended / 0.75) - total)) if (total and overall_pct >= 75.0) else 0
+
+    # Subject-wise breakdown combines period rows + daily rows with subject_id
+    subj_source = period_valid if period_valid else daily_valid
     by_subj = defaultdict(lambda: {"name": "General / Daily", "present": 0, "late": 0, "absent": 0, "total": 0})
-    for r in rows:
+    for r in subj_source:
         key = r.subject_id or 0
         if r.subject:
             by_subj[key]["name"] = r.subject.name
@@ -45,14 +79,20 @@ def build_student_attendance(school_id, student_id, year=None, month=None):
 
     subject_rows = []
     for v in by_subj.values():
-        pct = round(((v["present"] + v["late"]) / v["total"]) * 100, 1) if v["total"] else 0.0
-        subject_rows.append({**v, "pct": pct})
+        s_att = v["present"] + v["late"]
+        pct = round((s_att / v["total"]) * 100, 1) if v["total"] else 0.0
+        s_need = max(0, math.ceil(3 * v["total"] - 4 * s_att)) if (v["total"] and pct < 75.0) else 0
+        subject_rows.append({**v, "pct": pct, "needed": s_need})
     subject_rows.sort(key=lambda x: x["name"])
 
     status_by_day = {}
-    for r in rows:
+    for h_dt in holiday_dates:
+        if h_dt.year == yr and h_dt.month == mo:
+            status_by_day[h_dt.day] = "Holiday"
+    for r in daily_rows:
         if r.attendance_date and r.attendance_date.year == yr and r.attendance_date.month == mo:
-            status_by_day[r.attendance_date.day] = r.status
+            if r.attendance_date not in holiday_dates:
+                status_by_day[r.attendance_date.day] = r.status
 
     cal = calendar.Calendar(firstweekday=0)
     weeks = []
@@ -73,10 +113,13 @@ def build_student_attendance(school_id, student_id, year=None, month=None):
         "absent": absent,
         "overall_pct": overall_pct,
         "below_75": (overall_pct is not None and overall_pct < 75.0),
+        "lectures_needed_for_75": lectures_needed,
+        "can_miss_safely": can_miss_safely,
         "subject_rows": subject_rows,
         "month_label": date(yr, mo, 1).strftime("%B %Y"),
         "weeks": weeks,
-        "recent": rows[:15],
+        "recent": primary_rows[:15],
+        "has_period_data": bool(period_valid),
     }
 
 

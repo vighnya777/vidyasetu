@@ -695,14 +695,30 @@ function filterMaterials() {
 <!-- TAB 9: MY ATTENDANCE -->
 <div data-st-panel="attendance" class="hidden space-y-5 text-xs">
   {% if att_summary and att_summary.below_75 %}
-    <div class="p-4 rounded-2xl bg-red-50 border-2 border-red-300 text-red-900 flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <div class="font-extrabold text-sm">Defaulter Notice: Attendance Below 75% ({{ att_summary.overall_pct }}%)</div>
-        <p class="mt-0.5">Minimum 75% attendance is required for semester examination eligibility. Please attend upcoming lectures regularly.</p>
+      <div class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="font-extrabold text-sm text-red-800">Attendance Warning: {{ att_summary.overall_pct }}% (Below 75% Requirement)</div>
+          <div class="text-xs text-red-700 mt-0.5">Attend the next <strong>{{ att_summary.lectures_needed_for_75 }} consecutive lectures</strong> to reach 75% eligibility.</div>
+        </div>
+        <span class="px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-extrabold">Attend Next {{ att_summary.lectures_needed_for_75 }} Lectures</span>
       </div>
-      <span class="px-3 py-1 rounded-full bg-red-600 text-white font-extrabold">ACTION NEEDED</span>
+    {% elif att_summary and att_summary.overall_pct is not none %}
+      <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+        <span><strong>On Track ({{ att_summary.overall_pct }}%)</strong> — You meet the 75% college attendance requirement.</span>
+        <span class="font-bold">Safe buffer: {{ att_summary.can_miss_safely }} lecture(s)</span>
+      </div>
+    {% endif %}
+    <div class="vs-card p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-xs">
+        <div class="font-bold text-[#0D3B26]">Live Classroom QR Attendance</div>
+        <div class="text-gray-500">Enter the rotating QR code displayed by your faculty (anti-proxy: 1 scan per period).</div>
+      </div>
+      <form method="POST" action="{{ url_for('portals.student_qr_attendance_scan') }}" class="flex flex-wrap items-center gap-2 text-xs">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="qr_token" required placeholder="e.g., VSQ-A1B2C3D4" class="px-3 py-2 border rounded-xl font-mono uppercase w-44">
+        <button type="submit" class="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">Mark Present</button>
+      </form>
     </div>
-  {% endif %}
 
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
     <div class="vs-card p-5">
