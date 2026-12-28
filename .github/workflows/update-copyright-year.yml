@@ -1,0 +1,54 @@
+name: Update Copyright Year
+
+on:
+  schedule:
+    # Runs at 00:00 UTC on January 1st every year
+    - cron: '0 0 1 1 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-year:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@main
+        with:
+          ref: main
+
+      - name: Update copyright year in README.md
+        run: |
+          CURRENT_YEAR=$(date -u +"%Y")
+          python3 - << EOF
+          import re
+          from pathlib import Path
+
+          readme = Path("README.md")
+          text = readme.read_text(encoding="utf-8")
+          year = "${CURRENT_YEAR}"
+          updated = re.sub(
+              r"(<!-- COPYRIGHT_YEAR_START -->)\d{4}(<!-- COPYRIGHT_YEAR_END -->)",
+              rf"\g<1>{year}\g<2>",
+              text,
+          )
+          if updated != text:
+              readme.write_text(updated, encoding="utf-8")
+              print(f"Updated copyright year to {year}")
+          else:
+              print(f"Copyright year is already {year}")
+          EOF
+
+      - name: Commit and push if changed
+        run: |
+          CURRENT_YEAR=$(date -u +"%Y")
+          if [ -n "$(git status --porcelain README.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md
+            git commit -m "chore(docs): update copyright year to ${CURRENT_YEAR}" -m "Automatically updated the README footer copyright year to ${CURRENT_YEAR} via scheduled workflow."
+            git push
+          else
+            echo "No changes to commit."
+          fi
