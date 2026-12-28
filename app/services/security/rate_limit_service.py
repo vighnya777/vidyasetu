@@ -106,10 +106,24 @@ def check_login_lockout(identifier: str, user: User | None, ip: str = "") -> tup
             db.session.commit()
 
     acct_key, ip_key = _login_keys(identifier, user, ip_addr)
-    lim_acct, rem_acct = is_rate_limited("login_acct", acct_key, limit=LOGIN_MAX_FAILURES, window_minutes=LOGIN_LOCK_MINUTES)
-    lim_ip, rem_ip = is_rate_limited("login_ip", ip_key, limit=LOGIN_MAX_FAILURES, window_minutes=LOGIN_LOCK_MINUTES)
-    if lim_acct or lim_ip:
-        rem = max(rem_acct, rem_ip)
+    cutoff = now - timedelta(minutes=LOGIN_LOCK_MINUTES)
+    rows = (
+        AuthRateLimit.query.filter(
+            AuthRateLimit.created_at >= cutoff,
+            db.or_(
+                db.and_(AuthRateLimit.scope == "login_acct", AuthRateLimit.key == acct_key),
+                db.and_(AuthRateLimit.scope == "login_ip", AuthRateLimit.key == ip_key),
+            ),
+        )
+        .order_by(AuthRateLimit.created_at.asc())
+        .all()
+    )
+    acct_rows = [r for r in rows if r.scope == "login_acct"]
+    ip_rows = [r for r in rows if r.scope == "login_ip"]
+    if len(acct_rows) >= LOGIN_MAX_FAILURES or len(ip_rows) >= LOGIN_MAX_FAILURES:
+        rem_acct = max(1, int(((acct_rows[0].created_at + timedelta(minutes=LOGIN_LOCK_MINUTES)) - now).total_seconds())) if len(acct_rows) >= LOGIN_MAX_FAILURES else 0
+        rem_ip = max(1, int(((ip_rows[0].created_at + timedelta(minutes=LOGIN_LOCK_MINUTES)) - now).total_seconds())) if len(ip_rows) >= LOGIN_MAX_FAILURES else 0
+        rem = max(rem_acct, rem_ip, 1)
         msg = f"Too many failed login attempts. Account locked — please wait {format_wait_time(rem)} before trying again."
         return True, rem, msg
 
@@ -164,14 +178,21 @@ def record_login_failure(identifier: str, user: User | None, ip: str = "") -> tu
 
 def clear_login_failures(user: User | None, identifier: str = "", ip: str = "", commit: bool = False):
     ip_addr = ip or get_client_ip()
+    has_prior_fails = bool(user and ((user.failed_login_count or 0) > 0 or user.locked_until is not None))
     if user:
         user.failed_login_count = 0
         user.locked_until = None
-        clear_rate_hits("login_acct", f"uid:{user.id}", commit=False)
-    if identifier:
-        ident_low = identifier.strip().lower()
-        clear_rate_hits("login_acct", f"ident:{ident_low}", commit=False)
-        clear_rate_hits("login_ip", f"ip:{ip_addr}:{ident_low}", commit=False)
+    # Skip 3 DELETE round-trips when user has zero failed attempts (normal fast login path)
+    if has_prior_fails:
+        conds = []
+        if user:
+            conds.append(db.and_(AuthRateLimit.scope == "login_acct", AuthRateLimit.key == f"uid:{user.id}"))
+        if identifier:
+            ident_low = identifier.strip().lower()
+            conds.append(db.and_(AuthRateLimit.scope == "login_acct", AuthRateLimit.key == f"ident:{ident_low}"))
+            conds.append(db.and_(AuthRateLimit.scope == "login_ip", AuthRateLimit.key == f"ip:{ip_addr}:{ident_low}"))
+        if conds:
+            AuthRateLimit.query.filter(db.or_(*conds)).delete(synchronize_session=False)
     if commit:
         db.session.commit()
 

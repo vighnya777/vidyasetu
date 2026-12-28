@@ -34,7 +34,8 @@ def create_app(config_class=Config):
 
     @login_manager.user_loader
     def load_user(user_id):
-        return db.session.get(User, int(user_id))
+        from sqlalchemy.orm import joinedload
+        return User.query.options(joinedload(User.role)).filter_by(id=int(user_id)).first()
 
     @app.before_request
     def block_public_js_routes():

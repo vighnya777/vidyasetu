@@ -26,6 +26,7 @@ from app.models import (
     PtmBooking,
     PtmSlot,
     QuizAttempt,
+    QuizAttemptGrant,
     Receipt,
     ReportCard,
     Section,
@@ -92,13 +93,41 @@ def student_dashboard():
             flash("Homework submitted successfully!", "success")
         return redirect(url_for("portals.student_dashboard"))
 
-    hw = Homework.query.filter_by(school_id=sid, class_id=st.class_id).order_by(Homework.due_date.desc()).all() if st else []
-    materials = StudyMaterial.query.filter_by(school_id=sid, class_id=st.class_id).order_by(StudyMaterial.created_at.desc()).all() if st else []
-    submissions = {s.homework_id: s for s in HomeworkSubmission.query.filter_by(school_id=sid, student_id=st.id).all()} if st else {}
+    import time as _t
+    from sqlalchemy.orm import joinedload, selectinload
+    _t0 = _t.perf_counter()
+
+    hw = (
+        Homework.query.options(joinedload(Homework.subject))
+        .filter_by(school_id=sid, class_id=st.class_id)
+        .order_by(Homework.due_date.desc())
+        .all()
+        if st
+        else []
+    )
+    materials = (
+        StudyMaterial.query.options(joinedload(StudyMaterial.subject))
+        .filter_by(school_id=sid, class_id=st.class_id)
+        .order_by(StudyMaterial.created_at.desc())
+        .all()
+        if st
+        else []
+    )
+    submissions = (
+        {s.homework_id: s for s in HomeworkSubmission.query.filter_by(school_id=sid, student_id=st.id).all()}
+        if st
+        else {}
+    )
+    _t1 = _t.perf_counter()
+
     quizzes = (
         [
             q
-            for q in OnlineQuiz.query.filter_by(school_id=sid, class_id=st.class_id, is_published=True)
+            for q in OnlineQuiz.query.options(
+                selectinload(OnlineQuiz.questions),
+                joinedload(OnlineQuiz.subject),
+            )
+            .filter_by(school_id=sid, class_id=st.class_id, is_published=True)
             .order_by(OnlineQuiz.scheduled_start.desc(), OnlineQuiz.created_at.desc())
             .all()
             if len(q.questions) > 0
@@ -110,31 +139,65 @@ def student_dashboard():
     in_progress_attempts = {}
     quiz_grants = {}
     published_quiz_results = []
-    if st:
-        for q in quizzes:
-            ip_att = (
-                QuizAttempt.query.filter_by(
-                    school_id=sid, quiz_id=q.id, student_id=st.id, status="In Progress"
-                )
-                .order_by(QuizAttempt.id.desc())
-                .first()
+    if st and quizzes:
+        q_ids = [q.id for q in quizzes]
+        all_atts = (
+            QuizAttempt.query.filter(
+                QuizAttempt.school_id == sid,
+                QuizAttempt.student_id == st.id,
+                QuizAttempt.quiz_id.in_(q_ids),
             )
+            .order_by(QuizAttempt.id.desc())
+            .all()
+        )
+        atts_by_q = {}
+        for a in all_atts:
+            atts_by_q.setdefault(a.quiz_id, []).append(a)
+
+        all_grants = (
+            QuizAttemptGrant.query.filter(
+                QuizAttemptGrant.school_id == sid,
+                QuizAttemptGrant.student_id == st.id,
+                QuizAttemptGrant.quiz_id.in_(q_ids),
+                QuizAttemptGrant.is_consumed.is_(False),
+            )
+            .order_by(QuizAttemptGrant.id.desc())
+            .all()
+        )
+        for gr in all_grants:
+            quiz_grants.setdefault(gr.quiz_id, gr)
+
+        for q in quizzes:
+            q_atts = atts_by_q.get(q.id, [])
+            ip_att = next((a for a in q_atts if a.status == "In Progress"), None)
             if ip_att and not auto_submit_if_expired(q, ip_att):
                 in_progress_attempts[q.id] = ip_att
-            eff = get_effective_attempt(sid, q.id, st.id)
+            done_atts = [a for a in q_atts if a.status in ("Submitted", "Auto-Submitted")]
+            eff = max(done_atts, key=lambda a: (float(a.score or 0.0), a.id)) if done_atts else None
             if eff:
                 attempts[q.id] = eff
                 if getattr(q, "results_published", False):
                     published_quiz_results.append({"quiz": q, "attempt": eff})
-            gr = get_active_grant(sid, q.id, st.id)
-            if gr:
-                quiz_grants[q.id] = gr
-    tt = TimetableSlot.query.filter_by(school_id=sid, section_id=st.section_id).all() if st else []
+    _t2 = _t.perf_counter()
+
+    tt = (
+        TimetableSlot.query.options(joinedload(TimetableSlot.subject), joinedload(TimetableSlot.teacher))
+        .filter_by(school_id=sid, section_id=st.section_id)
+        .all()
+        if st
+        else []
+    )
     from app.models.results import ResultSession, StudentResultRecord
     from app.services.results import check_and_publish_scheduled_sessions
-    check_and_publish_scheduled_sessions(sid, base_url=request.url_root.rstrip("/"))
+    _sched_cache = getattr(current_app, "_vs_sched_pub_ts", {})
+    if _t.monotonic() - _sched_cache.get(sid, 0.0) > 30.0:
+        check_and_publish_scheduled_sessions(sid, base_url=request.url_root.rstrip("/"))
+        _sched_cache[sid] = _t.monotonic()
+        current_app._vs_sched_pub_ts = _sched_cache
+
     official_result_records = (
-        StudentResultRecord.query.join(ResultSession, StudentResultRecord.session_id == ResultSession.id)
+        StudentResultRecord.query.options(joinedload(StudentResultRecord.session))
+        .join(ResultSession, StudentResultRecord.session_id == ResultSession.id)
         .filter(
             StudentResultRecord.school_id == sid,
             StudentResultRecord.student_id == st.id,
@@ -142,20 +205,41 @@ def student_dashboard():
         )
         .order_by(ResultSession.published_at.desc(), ResultSession.id.desc())
         .all()
-    ) if st else []
+        if st
+        else []
+    )
     unseen_official_results = [r for r in official_result_records if r.seen_at is None]
-    cards = [
-        rc
-        for rc in ReportCard.query.filter_by(school_id=sid, student_id=st.id)
+
+    all_cards = (
+        ReportCard.query.options(joinedload(ReportCard.exam))
+        .filter_by(school_id=sid, student_id=st.id)
         .order_by(ReportCard.id.desc())
         .all()
-        if rc.exam and rc.exam.is_published
-    ] if st else []
-    report_marks = {
-        rc.id: Mark.query.filter_by(school_id=sid, exam_id=rc.exam_id, student_id=st.id).all()
-        for rc in cards
-    } if st else {}
-    books = BookIssue.query.filter_by(school_id=sid, student_id=st.id).all() if st else []
+        if st
+        else []
+    )
+    cards = [rc for rc in all_cards if rc.exam and rc.exam.is_published]
+    report_marks = {}
+    if st and cards:
+        exam_ids = [rc.exam_id for rc in cards]
+        marks_by_exam = {}
+        for mk in (
+            Mark.query.options(joinedload(Mark.subject))
+            .filter(Mark.school_id == sid, Mark.student_id == st.id, Mark.exam_id.in_(exam_ids))
+            .all()
+        ):
+            marks_by_exam.setdefault(mk.exam_id, []).append(mk)
+        for rc in cards:
+            report_marks[rc.id] = marks_by_exam.get(rc.exam_id, [])
+
+    books = (
+        BookIssue.query.options(joinedload(BookIssue.book))
+        .filter_by(school_id=sid, student_id=st.id)
+        .all()
+        if st
+        else []
+    )
+    _t3 = _t.perf_counter()
     if st and st.class_id:
         notices = (
             Notice.query.filter(
@@ -196,7 +280,9 @@ def student_dashboard():
                 .order_by(Admission.created_at.desc())
                 .all()
             )
-    return render_template(
+    _t_tpl0 = _t.perf_counter()
+    from flask import make_response as _mk_resp
+    _html = render_template(
         "portals/student_dashboard.html",
         student=st,
         my_admissions=my_admissions,
@@ -216,6 +302,12 @@ def student_dashboard():
         books=books,
         notices=notices,
     )
+    _t_end = _t.perf_counter()
+    _perf = f"academics={(_t1-_t0)*1000:.0f}ms quizzes={(_t2-_t1)*1000:.0f}ms results={(_t3-_t2)*1000:.0f}ms template={(_t_end-_t_tpl0)*1000:.0f}ms total={(_t_end-_t0)*1000:.0f}ms"
+    current_app.logger.info("[PERF] GET /student/ %s", _perf)
+    _resp = _mk_resp(_html)
+    _resp.headers["X-VidyaSetu-Perf"] = _perf
+    return _resp
 
 
 def _client_ip() -> str:

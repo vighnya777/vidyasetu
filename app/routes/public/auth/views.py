@@ -1,6 +1,6 @@
 import re
 from datetime import datetime, timedelta
-from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
+from flask import current_app, Blueprint, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import func
 from app.core.security.decorators import ADMIN_ROLES
@@ -72,13 +72,15 @@ def _resolve_user_by_identifier(identifier: str):
     if not ident:
         return None
     ident_low = ident.lower()
+    from sqlalchemy.orm import joinedload
+    base_uq = User.query.options(joinedload(User.role))
     if "@" in ident_low:
         return (
-            User.query.filter_by(email=ident_low, is_active=True).first()
-            or User.query.filter(func.lower(User.email) == ident_low, User.is_active.is_(True)).first()
+            base_uq.filter_by(email=ident_low, is_active=True).first()
+            or base_uq.filter(func.lower(User.email) == ident_low, User.is_active.is_(True)).first()
         )
     # Fast indexed exact lowercase username lookup first
-    u = User.query.filter_by(username=ident_low, is_active=True).first()
+    u = base_uq.filter_by(username=ident_low, is_active=True).first()
     if u:
         return u
     if ident != ident_low:
@@ -138,13 +140,19 @@ def login():
             if not identifier or not password:
                 flash("Please enter both your Username/Email/Roll Number and password.", "danger")
                 return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 400
+            import time as _t
+            _t0 = _t.perf_counter()
             client_ip = get_client_ip()
             user = _resolve_user_by_identifier(identifier)
+            _t1 = _t.perf_counter()
             locked, rem_secs, lock_msg = check_login_lockout(identifier, user, ip=client_ip)
+            _t2 = _t.perf_counter()
             if locked:
                 flash(lock_msg, "danger")
                 return render_template("auth/login.html", mode="password", step=step, phone=phone, identifier=identifier, otp_preview=otp_preview), 429
-            if user and user.check_password(password):
+            pwd_ok = bool(user and user.check_password(password))
+            _t3 = _t.perf_counter()
+            if pwd_ok:
                 ban_msg = _check_user_ban_message(user)
                 if ban_msg:
                     flash(ban_msg, "danger")
@@ -166,9 +174,14 @@ def login():
                 user.last_login_at = datetime.utcnow()
                 log_audit("LOGIN", "User", user.id, f"{user.email} signed in via unified login", school_id=user.school_id, commit=False)
                 db.session.commit()
+                _t4 = _t.perf_counter()
+                perf_str = f"resolve={(_t1-_t0)*1000:.0f}ms lockout={(_t2-_t1)*1000:.0f}ms pwd={(_t3-_t2)*1000:.0f}ms commit={(_t4-_t3)*1000:.0f}ms total={(_t4-_t0)*1000:.0f}ms"
+                current_app.logger.info("[PERF] POST /auth/login (%s) %s", user.role_slug, perf_str)
                 if user.role_slug in ADMIN_ROLES:
                     flash(f"Signed in as {user.full_name}. Click '{user.role.name} Panel' in the top bar and verify OTP to unlock your dashboard.", "info")
-                return _post_login_redirect(user)
+                resp = _post_login_redirect(user)
+                resp.headers["X-VidyaSetu-Perf"] = perf_str
+                return resp
             now_locked, rem_secs, lock_msg = record_login_failure(identifier, user, ip=client_ip)
             if now_locked:
                 flash(lock_msg, "danger")
@@ -314,7 +327,7 @@ def register():
             sid = g.school.id if getattr(g, "school", None) else 1
             student_role = Role.query.filter_by(school_id=sid, slug="student").first() or Role.query.filter_by(slug="student").first()
             if not student_role:
-                flash("Student role is not configured yet. Please contact the school administrator.", "danger")
+                flash("Student role is not configured yet. Please contact the campus administrator.", "danger")
                 return render_template("auth/register.html", errors=errors, form_data=form_data), 500
             try:
                 u = User(

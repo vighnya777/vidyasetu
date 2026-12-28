@@ -82,6 +82,9 @@ def _render_profile(
     edit_section="",
     status_code=200,
 ):
+    import time as _t
+    from flask import current_app as _capp, make_response as _mk_resp
+    _t0 = _t.perf_counter()
     saved_ctx = get_user_profile_data(current_user)
     completion = _compute_profile_completion(saved_ctx)
     ctx = dict(saved_ctx)
@@ -102,25 +105,33 @@ def _render_profile(
         .all()
     )
 
-    return (
-        render_template(
-            "portals/profile.html",
-            base_tpl=base_tpl,
-            profile=ctx,
-            saved_profile=saved_ctx,
-            completion=completion,
-            my_history=my_history,
-            edit_section=edit_section,
-            blood_groups=BLOOD_GROUPS,
-            genders=GENDERS,
-            personal_errors=personal_errors or {},
-            contact_errors=contact_errors or {},
-            password_errors=password_errors or {},
-            email_error=email_error or "",
-            dashboard_url=_dashboard_url_for_user(),
-        ),
-        status_code,
+    _t1 = _t.perf_counter()
+    _html = render_template(
+        "portals/profile.html",
+        base_tpl=base_tpl,
+        profile=ctx,
+        saved_profile=saved_ctx,
+        completion=completion,
+        my_history=my_history,
+        edit_section=edit_section,
+        blood_groups=BLOOD_GROUPS,
+        genders=GENDERS,
+        personal_errors=personal_errors or {},
+        contact_errors=contact_errors or {},
+        password_errors=password_errors or {},
+        email_error=email_error or "",
+        dashboard_url=_dashboard_url_for_user(),
     )
+    _t2 = _t.perf_counter()
+    _perf = (
+        f"db={(_t1 - _t0) * 1000:.1f}ms "
+        f"template={(_t2 - _t1) * 1000:.1f}ms "
+        f"total={(_t2 - _t0) * 1000:.1f}ms"
+    )
+    _capp.logger.info("[PERF] GET /profile user=%s %s", current_user.id, _perf)
+    _resp = _mk_resp(_html, status_code)
+    _resp.headers["X-VidyaSetu-Perf"] = _perf
+    return _resp
 
 
 @profile_bp.route("/student/profile", methods=["GET"])
@@ -210,7 +221,7 @@ def update_photo():
 def update_personal():
     tampered = LOCKED_SELF_FIELDS.intersection(request.form.keys())
     if tampered:
-        flash("Locked institutional fields cannot be modified here. Contact school office to change.", "warning")
+        flash("Locked institutional fields cannot be modified here. Contact college office to change.", "warning")
 
     ctx = get_user_profile_data(current_user)
     is_student = bool(ctx["student"]) or current_user.role_slug == "student"
@@ -249,7 +260,7 @@ def update_personal():
 def update_contact():
     tampered = LOCKED_SELF_FIELDS.intersection(request.form.keys())
     if tampered:
-        flash("Locked institutional fields cannot be modified here. Contact school office to change.", "warning")
+        flash("Locked institutional fields cannot be modified here. Contact college office to change.", "warning")
 
     submitted = {
         "phone": request.form.get("phone", ""),
