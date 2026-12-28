@@ -37,7 +37,9 @@ TOGGLE_GROUPS = [
     (
         "Automations & Public Portals",
         [
+            ("auto_email_notifications", "Master Email Notifications (MailSetu)"),
             ("auto_whatsapp_notifications", "Master WhatsApp Notifications"),
+            ("auto_push_notifications", "In-App Bell Notifications"),
             ("auto_absence_alerts", "Daily Absence WhatsApp Alerts"),
             ("auto_fee_reminders", "Scheduled Fee Due Reminders"),
             ("auto_birthday_wishes", "Auto Student Birthday Wishes"),
@@ -90,3 +92,27 @@ def save_feature_toggles(school_id, form_data):
             row.value = "1" if enabled else "0"
     db.session.commit()
     _TOGGLE_CACHE.pop(school_id, None)
+
+
+def get_library_fine_rate(school_id):
+    if not school_id:
+        return 5.0
+    row = Setting.query.filter_by(school_id=school_id, key="library_fine_per_day").first()
+    try:
+        return max(0.0, float(row.value)) if row else 5.0
+    except Exception:
+        return 5.0
+
+
+def save_library_fine_rate(school_id, rate):
+    try:
+        val = max(0.0, round(float(rate), 2))
+    except Exception:
+        val = 5.0
+    row = Setting.query.filter_by(school_id=school_id, key="library_fine_per_day").first()
+    if not row:
+        db.session.add(Setting(school_id=school_id, key="library_fine_per_day", value=str(val)))
+    else:
+        row.value = str(val)
+    db.session.commit()
+    return val

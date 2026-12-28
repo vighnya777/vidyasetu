@@ -3,6 +3,15 @@
 {% block page_title %}Communication, Notices & Message Logs{% endblock %}
 {% block content %}
 <div class="space-y-6">
+{% if not whatsapp_live %}
+  <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <strong>WhatsApp Gateway Offline:</strong> Outgoing WhatsApp messages are logged as <em>Queued (Gateway Offline)</em> and are <strong>NOT delivered to phones</strong> until the gateway is connected in Campus Settings. Email (MailSetu) &amp; In-App Bell notifications remain active.
+    </div>
+    <a href="{{ url_for('settings.index') }}" class="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700">Configure Gateway</a>
+  </div>
+{% endif %}
+
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     <div class="vs-card p-6 text-xs space-y-4">
       <h2 class="font-bold text-sm text-[#0D3B26]">Broadcast Notice (WhatsApp + Website)</h2>

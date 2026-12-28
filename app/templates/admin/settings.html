@@ -102,7 +102,13 @@
           {% if whatsapp_status.connected %}Connected{% else %}{{ whatsapp_status.mode or 'Offline' }}{% endif %}
         </span>
       </div>
-      <p class="text-gray-600">{{ whatsapp_status.message or 'Set WHATSAPP_GATEWAY_URL and WHATSAPP_GATEWAY_API_KEY in your environment to connect the private WhatsApp gateway.' }}</p>
+      {% if not whatsapp_status.connected %}
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+          <strong>Gateway Offline:</strong> WhatsApp messages are logged as <em>Queued (Gateway Offline)</em> and are <strong>NOT delivered to phones</strong> until <code>WHATSAPP_GATEWAY_URL</code> is connected. Email (MailSetu) and In-App Notifications remain active.
+        </div>
+      {% else %}
+        <p class="text-gray-600">{{ whatsapp_status.message or 'WhatsApp gateway is connected and delivering live messages.' }}</p>
+      {% endif %}
       {% if whatsapp_status.qr_data_url %}
         <div class="p-3 bg-white border rounded-xl text-center">
           <img src="{{ whatsapp_status.qr_data_url }}" alt="WhatsApp QR" class="w-44 h-44 mx-auto">
@@ -143,6 +149,7 @@
         <div><label class="text-gray-500">Email</label><input name="email" value="{{ school.email }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Academic Year</label><input name="academic_year_label" value="{{ school.academic_year_label }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Campus Timings</label><input name="timings" value="{{ school.timings }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">Library Overdue Fine (₹ / day)</label><input type="number" step="0.5" min="0" name="library_fine_per_day" value="{{ library_fine_per_day|default(5) }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div class="md:col-span-2"><label class="text-gray-500">Address</label><input name="address" value="{{ school.address }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Primary Theme Color</label><input name="theme_color" value="{{ school.theme_color }}" class="w-full mt-1 px-3 py-2 border rounded-xl font-mono"></div>
         <div><label class="text-gray-500">Sidebar Color</label><input name="sidebar_color" value="{{ school.sidebar_color }}" class="w-full mt-1 px-3 py-2 border rounded-xl font-mono"></div>

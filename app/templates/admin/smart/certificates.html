@@ -33,7 +33,7 @@
                   <button class="px-2.5 py-1 rounded-lg bg-red-100 text-red-800 font-semibold">Reject</button>
                 </form>
               {% else %}
-                <span class="text-gray-400">Processed</span>
+                {% if cr.status == "Approved" and cr.certificate_no %}<a href="{{ url_for('smart.download_certificate_pdf_admin', req_id=cr.id) }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700">Download PDF</a>{% else %}<span class="text-gray-400">{{ cr.status }}</span>{% endif %}
               {% endif %}
             </td>
           </tr>

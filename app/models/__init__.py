@@ -53,6 +53,7 @@ from app.models.academic.exams import (
 )
 from app.models.campus.communication import (
     Notice,
+    InAppNotification,
     MessageTemplate,
     MessageLog,
     PtmSlot,
@@ -64,7 +65,7 @@ from app.models.campus.operations import (
     Vehicle,
     TransportAssignment,
     Book,
-    BookIssue,
+    BookIssue, BookReservation,
     HostelRoom,
     HostelAllocation,
     Visitor,

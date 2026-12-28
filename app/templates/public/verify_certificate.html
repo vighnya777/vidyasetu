@@ -1,0 +1,21 @@
+{% extends 'base_public.html' %}
+{% block title %}Verify Certificate{% endblock %}
+{% block content %}
+<div class="max-w-lg mx-auto py-12 px-4">
+  <div class="vs-card p-6 space-y-4 text-xs">
+    {% if cert %}
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold">Verified Authentic Certificate</div>
+      <h1 class="text-lg font-extrabold text-[#0D3B26]">{{ cert.cert_type }}</h1>
+      <div class="grid grid-cols-2 gap-3 p-4 rounded-xl bg-[#F7F6F2]">
+        <div><div class="text-gray-500">Serial No.</div><div class="font-bold font-mono text-[#0D3B26]">{{ cert.serial_no }}</div></div>
+        <div><div class="text-gray-500">Student</div><div class="font-bold text-[#0D3B26]">{{ cert.student.full_name if cert.student else '-' }}</div></div>
+        <div><div class="text-gray-500">Class</div><div class="font-bold">{{ cert.student.class_section if cert.student else '-' }}</div></div>
+        <div><div class="text-gray-500">Issued On</div><div class="font-bold">{{ cert.created_at.strftime('%d %b %Y') if cert.created_at else '-' }}</div></div>
+      </div>
+    {% else %}
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-100 text-red-700 font-bold">Certificate Not Found</div>
+      <p class="text-gray-600">No issued certificate matches verification code <code>{{ token }}</code>.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

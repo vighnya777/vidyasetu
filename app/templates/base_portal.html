@@ -21,6 +21,12 @@
         </div>
       </div>
       <div class="flex items-center gap-2 sm:gap-3 text-xs">
+                <a href="{{ url_for('portals.notifications_list') }}" title="Notifications" aria-label="Notifications" class="relative inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100" style="min-height:36px;min-width:36px;">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+          {% if unread_notifications_count > 0 %}
+            <span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#0D3B26] text-[10px] font-extrabold flex items-center justify-center">{{ unread_notifications_count if unread_notifications_count < 100 else '99+' }}</span>
+          {% endif %}
+        </a>
         <a href="{{ url_for('profile.index') }}" class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-900/90 hover:bg-emerald-800 text-emerald-100 font-semibold">
           {% if current_user.photo_url %}
             <img src="{{ current_user.photo_url }}" alt="" aria-hidden="true" class="vs-avatar-topbar" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;" onerror="this.classList.add('hidden');this.style.display='none';if(this.nextElementSibling){this.nextElementSibling.classList.remove('hidden');this.nextElementSibling.style.display='inline-flex';}"><span class="vs-avatar-topbar hidden" style="display:none;width:36px;height:36px;border-radius:9999px;">{{ current_user.initials }}</span>

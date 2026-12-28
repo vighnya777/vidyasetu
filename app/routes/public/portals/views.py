@@ -71,27 +71,59 @@ def student_dashboard():
         st = Student.query.filter_by(school_id=sid).first()
 
     if request.method == "POST" and st:
+        from app.services.documents.upload_helper import save_verified_upload
         hw_id = request.form.get("homework_id", type=int)
+        hw_obj = Homework.query.filter_by(id=hw_id, school_id=sid, class_id=st.class_id).first() if hw_id else None
+        if not hw_obj:
+            flash("Invalid assignment selected.", "danger")
+            return redirect(url_for("portals.student_dashboard"))
         ans = request.form.get("answer_text", "").strip()
-        fname = ""
-        file = request.files.get("attachment")
-        if file and file.filename and _allowed_file(file.filename):
-            up_dir = os.path.join(current_app.config["UPLOAD_FOLDER"], "submissions")
-            os.makedirs(up_dir, exist_ok=True)
-            fname = secure_filename(f"hw_{hw_id}_{st.roll_number}_{file.filename}")
-            file.save(os.path.join(up_dir, fname))
-        if hw_id and (ans or fname):
+        fname, rel_path, err = save_verified_upload(
+            request.files.get("attachment"),
+            current_app.config["UPLOAD_FOLDER"],
+            "submissions",
+            prefix=f"hw{hw_id}_s{st.id}",
+        )
+        if err:
+            flash(err, "danger")
+            return redirect(url_for("portals.student_dashboard") + "#assignments")
+        if not ans and not fname:
+            flash("Please attach a file or enter an answer before submitting.", "warning")
+            return redirect(url_for("portals.student_dashboard") + "#assignments")
+        today = date.today()
+        is_late = bool(hw_obj.due_date and today > hw_obj.due_date)
+        existing_sub = HomeworkSubmission.query.filter_by(
+            school_id=sid, homework_id=hw_id, student_id=st.id
+        ).first()
+        if existing_sub:
+            if is_late and existing_sub.status in ("Graded", "Reviewed"):
+                flash("This assignment is already graded and past its deadline.", "warning")
+                return redirect(url_for("portals.student_dashboard") + "#assignments")
+            if ans:
+                existing_sub.answer_text = ans
+            if fname:
+                existing_sub.attachment_name = fname
+                existing_sub.attachment_path = rel_path
+            existing_sub.submitted_at = datetime.utcnow()
+            existing_sub.is_late = is_late
+            existing_sub.status = "Late" if is_late else "Submitted"
+            db.session.commit()
+            flash("Assignment resubmitted successfully!" + (" (Marked Late)" if is_late else ""), "success")
+        else:
             db.session.add(HomeworkSubmission(
                 school_id=sid,
                 homework_id=hw_id,
                 student_id=st.id,
                 answer_text=ans,
                 attachment_name=fname,
-                status="Submitted",
+                attachment_path=rel_path,
+                submitted_at=datetime.utcnow(),
+                is_late=is_late,
+                status="Late" if is_late else "Submitted",
             ))
             db.session.commit()
-            flash("Homework submitted successfully!", "success")
-        return redirect(url_for("portals.student_dashboard"))
+            flash("Assignment submitted successfully!" + (" (Marked Late)" if is_late else ""), "success")
+        return redirect(url_for("portals.student_dashboard") + "#assignments")
 
     import time as _t
     from sqlalchemy.orm import joinedload, selectinload
@@ -280,6 +312,34 @@ def student_dashboard():
                 .order_by(Admission.created_at.desc())
                 .all()
             )
+    from app.services.academic.student_portal_service import (
+        build_student_attendance,
+        build_student_fees,
+        build_student_library,
+        build_student_progress_points,
+    )
+    att_summary = build_student_attendance(sid, st.id) if st else None
+    fee_summary = build_student_fees(sid, st.id) if st else None
+    lib_summary = build_student_library(sid, st.id) if st else None
+    cert_requests = (
+        CertificateRequest.query.filter_by(school_id=sid, student_id=st.id)
+        .order_by(CertificateRequest.created_at.desc())
+        .all()
+        if st
+        else []
+    )
+    progress_points = build_student_progress_points(official_result_records, published_quiz_results, cards)
+
+    # Group timetable by day with today highlighted
+    day_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    today_day_name = date.today().strftime("%A")
+    timetable_by_day = {d: [] for d in day_order}
+    for sl in tt:
+        timetable_by_day.setdefault(sl.day_of_week, []).append(sl)
+    timetable_days = [(d, timetable_by_day.get(d, [])) for d in day_order if timetable_by_day.get(d)]
+
+    material_subjects = sorted({m.subject.name for m in materials if m.subject})
+
     _t_tpl0 = _t.perf_counter()
     from flask import make_response as _mk_resp
     _html = render_template(
@@ -288,6 +348,7 @@ def student_dashboard():
         my_admissions=my_admissions,
         homework=hw,
         materials=materials,
+        material_subjects=material_subjects,
         submissions=submissions,
         quizzes=quizzes,
         attempts=attempts,
@@ -295,12 +356,20 @@ def student_dashboard():
         quiz_grants=quiz_grants,
         published_quiz_results=published_quiz_results,
         timetable=tt,
+        timetable_days=timetable_days,
+        today_day_name=today_day_name,
         official_result_records=official_result_records,
         unseen_official_results=unseen_official_results,
         report_cards=cards,
         report_marks=report_marks,
         books=books,
         notices=notices,
+        att_summary=att_summary,
+        fee_summary=fee_summary,
+        lib_summary=lib_summary,
+        cert_requests=cert_requests,
+        progress_points=progress_points,
+        today_date=date.today(),
     )
     _t_end = _t.perf_counter()
     _perf = f"academics={(_t1-_t0)*1000:.0f}ms quizzes={(_t2-_t1)*1000:.0f}ms results={(_t3-_t2)*1000:.0f}ms template={(_t_end-_t_tpl0)*1000:.0f}ms total={(_t_end-_t0)*1000:.0f}ms"
@@ -805,3 +874,262 @@ def teacher_dashboard():
     tt = TimetableSlot.query.filter_by(school_id=sid, teacher_id=current_user.id).all()
     hw = Homework.query.filter_by(school_id=sid).order_by(Homework.due_date.desc()).limit(8).all()
     return render_template("portals/teacher_dashboard.html", sections=sections, students=students, timetable=tt, homework=hw)
+
+
+# ==============================================================================
+# v46 End-to-End Student Portal & In-App Notification Routes (Strictly IDOR-Safe)
+# ==============================================================================
+
+@portals_bp.route("/notifications")
+@login_required
+def notifications_list():
+    from app.models import InAppNotification
+    from app.core.security.decorators import ADMIN_ROLES
+    flt = request.args.get("filter", "all")
+    q = InAppNotification.query.filter_by(user_id=current_user.id)
+    if flt == "unread":
+        q = q.filter_by(is_read=False)
+    items = q.order_by(InAppNotification.created_at.desc()).limit(100).all()
+    unread_count = InAppNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    use_admin = current_user.role_slug in ADMIN_ROLES and bool(session.get("privileged_verified"))
+    base_tpl = "base_admin.html" if use_admin else "base_portal.html"
+    back_url = url_for("dashboard.index") if use_admin else url_for("portals.student_dashboard")
+    return render_template(
+        "portals/notifications.html",
+        base_tpl=base_tpl,
+        notifications=items,
+        unread_count=unread_count,
+        flt=flt,
+        back_url=back_url,
+    )
+
+
+@portals_bp.route("/notifications/<int:notif_id>/read", methods=["POST"])
+@login_required
+def notification_mark_read(notif_id):
+    from app.models import InAppNotification
+    n = InAppNotification.query.filter_by(id=notif_id, user_id=current_user.id).first_or_404()
+    n.is_read = True
+    n.read_at = datetime.utcnow()
+    db.session.commit()
+    return redirect(request.referrer or url_for("portals.notifications_list"))
+
+
+@portals_bp.route("/notifications/read-all", methods=["POST"])
+@login_required
+def notifications_read_all():
+    from app.models import InAppNotification
+    InAppNotification.query.filter_by(user_id=current_user.id, is_read=False).update(
+        {"is_read": True, "read_at": datetime.utcnow()}, synchronize_session=False
+    )
+    db.session.commit()
+    flash("All notifications marked as read.", "success")
+    return redirect(url_for("portals.notifications_list"))
+
+
+@portals_bp.route("/student/id-card")
+@login_required
+def student_id_card():
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        flash("Student profile not linked yet.", "warning")
+        return redirect(url_for("portals.student_dashboard"))
+    import base64
+    import io
+    import qrcode
+    qr_payload = f"VIDYASETU|ID|{st.admission_no}|ROLL:{st.roll_number}|{st.full_name}"
+    img = qrcode.make(qr_payload)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    qr_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return render_template("portals/student_id_card.html", student=st, qr_b64=qr_b64)
+
+
+@portals_bp.route("/student/id-card/pdf")
+@login_required
+def student_id_card_pdf():
+    from app.services.documents.pdf_service import generate_student_id_card_pdf
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        abort(404)
+    buf = generate_student_id_card_pdf(g.school, st)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"ID_Card_{st.roll_number or st.id}.pdf")
+
+
+@portals_bp.route("/student/certificates/request", methods=["POST"])
+@login_required
+def student_request_certificate():
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        flash("Student profile not linked.", "danger")
+        return redirect(url_for("portals.student_dashboard"))
+    cert_type = request.form.get("cert_type", "Bonafide Certificate").strip()
+    reason = request.form.get("reason", "").strip()
+    if cert_type not in ("Bonafide Certificate", "Transfer Certificate (TC)", "Leaving Certificate (LC)", "Character Certificate"):
+        cert_type = "Bonafide Certificate"
+    db.session.add(CertificateRequest(
+        school_id=sid,
+        student_id=st.id,
+        requested_by_user_id=current_user.id,
+        cert_type=cert_type,
+        reason=reason[:255],
+        status="Pending",
+    ))
+    db.session.commit()
+    flash(f"{cert_type} request submitted! Track approval status below.", "success")
+    return redirect(url_for("portals.student_dashboard") + "#certificates")
+
+
+@portals_bp.route("/student/certificates/<int:req_id>/pdf")
+@login_required
+def student_certificate_pdf(req_id):
+    from app.services.documents.pdf_service import generate_certificate_pdf
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        abort(403)
+    # Strictly IDOR-proof: student can only download own approved certificate
+    cr = CertificateRequest.query.filter_by(id=req_id, school_id=sid, student_id=st.id).first_or_404()
+    if cr.status != "Approved" or not cr.certificate_no:
+        flash("Certificate PDF will unlock once approved by the college office.", "warning")
+        return redirect(url_for("portals.student_dashboard") + "#certificates")
+    cert = Certificate.query.filter_by(school_id=sid, serial_no=cr.certificate_no, student_id=st.id).first_or_404()
+    buf = generate_certificate_pdf(g.school, cert)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"{cert.serial_no}.pdf")
+
+
+@portals_bp.route("/verify/certificate/<token>")
+def verify_certificate_public(token):
+    cert = Certificate.query.filter_by(verify_token=token).first()
+    if not cert:
+        cert = Certificate.query.filter_by(serial_no=token).first()
+    return render_template("public/verify_certificate.html", cert=cert, token=token)
+
+
+@portals_bp.route("/student/materials/<int:mat_id>/download")
+@login_required
+def student_download_material(mat_id):
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        abort(403)
+    mat = StudyMaterial.query.filter_by(id=mat_id, school_id=sid, class_id=st.class_id).first_or_404()
+    mat.downloads_count = (mat.downloads_count or 0) + 1
+    db.session.commit()
+    rel = mat.file_path or (os.path.join("materials", mat.file_name) if mat.file_name else "")
+    full = os.path.join(current_app.config["UPLOAD_FOLDER"], rel) if rel else ""
+    if full and os.path.isfile(full):
+        return send_file(full, as_attachment=True, download_name=mat.file_name or os.path.basename(full))
+    if mat.resource_url:
+        return redirect(mat.resource_url)
+    flash("Material file is not attached yet.", "warning")
+    return redirect(url_for("portals.student_dashboard") + "#materials")
+
+
+@portals_bp.route("/student/homework/<int:hw_id>/download")
+@login_required
+def student_download_homework(hw_id):
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        abort(403)
+    hw = Homework.query.filter_by(id=hw_id, school_id=sid, class_id=st.class_id).first_or_404()
+    full = os.path.join(current_app.config["UPLOAD_FOLDER"], hw.attachment_path) if hw.attachment_path else ""
+    if full and os.path.isfile(full):
+        return send_file(full, as_attachment=True, download_name=os.path.basename(full))
+    if hw.attachment_url:
+        return redirect(hw.attachment_url)
+    flash("No attachment on this assignment.", "info")
+    return redirect(url_for("portals.student_dashboard") + "#assignments")
+
+
+@portals_bp.route("/student/fees/<int:invoice_id>/pay", methods=["POST"])
+@login_required
+def student_pay_fee_upi(invoice_id):
+    from app.models import Payment
+    from app.services.messaging.notification_service import notify_user
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        abort(403)
+    inv = Invoice.query.filter_by(id=invoice_id, school_id=sid, student_id=st.id).first_or_404()
+    due = round(max(0.0, float(inv.total_amount or 0) - float(inv.discount_amount or 0) + float(inv.late_fee or 0) - float(inv.paid_amount or 0)), 2)
+    if due <= 0:
+        flash("This invoice is already paid.", "info")
+        return redirect(url_for("portals.student_dashboard") + "#fees")
+    utr = (request.form.get("utr_number") or f"UPI{secrets.token_hex(5).upper()}").strip()
+    pay = Payment(
+        school_id=sid,
+        invoice_id=inv.id,
+        student_id=st.id,
+        amount=due,
+        mode="UPI Online",
+        status="Success",
+        gateway="VidyaSetu UPI Portal",
+        gateway_payment_id=utr,
+        remarks=f"Paid inside Student Portal (UTR: {utr})",
+    )
+    db.session.add(pay)
+    db.session.flush()
+    inv.paid_amount = round(float(inv.paid_amount or 0) + due, 2)
+    inv.status = "Paid"
+    rec_no = f"RCPT-{date.today().year}-{Receipt.query.filter_by(school_id=sid).count() + 1001}"
+    rec = Receipt(
+        school_id=sid,
+        receipt_no=rec_no,
+        payment_id=pay.id,
+        student_id=st.id,
+        amount=due,
+        mode="UPI Online",
+    )
+    db.session.add(rec)
+    db.session.commit()
+    notify_user(
+        sid,
+        current_user.id,
+        category="fee_paid",
+        title=f"Fee Payment Confirmed — ₹{due:,.0f}",
+        body=f"Receipt {rec_no} generated for {inv.fee_label}. Download your PDF receipt in the Fees tab.",
+        link_url="/student/#fees",
+        send_email_copy=True,
+    )
+    flash(f"Payment of ₹{due:,.0f} confirmed! Receipt {rec_no} is ready to download.", "success")
+    return redirect(url_for("portals.student_dashboard") + "#fees")
+
+
+@portals_bp.route("/student/fees/receipt/<int:receipt_id>/pdf")
+@login_required
+def student_fee_receipt_pdf(receipt_id):
+    from app.services.documents.pdf_service import generate_fee_receipt_pdf
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        abort(403)
+    # Strictly IDOR-proof
+    rec = Receipt.query.filter_by(id=receipt_id, school_id=sid, student_id=st.id).first_or_404()
+    buf = generate_fee_receipt_pdf(g.school, rec)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"{rec.receipt_no}.pdf")
+
+
+@portals_bp.route("/student/library/reserve/<int:book_id>", methods=["POST"])
+@login_required
+def student_reserve_book(book_id):
+    from app.models import Book, BookReservation
+    sid = current_school_id()
+    st = _resolve_portal_student(sid)
+    if not st:
+        abort(403)
+    book = Book.query.filter_by(id=book_id, school_id=sid).first_or_404()
+    existing = BookReservation.query.filter_by(
+        school_id=sid, book_id=book.id, student_id=st.id, status="Active"
+    ).first()
+    if existing:
+        flash(f"You already reserved '{book.title}'.", "info")
+    else:
+        db.session.add(BookReservation(school_id=sid, book_id=book.id, student_id=st.id, status="Active"))
+        db.session.commit()
+        flash(f"Reserved '{book.title}'. You'll be notified when a copy returns.", "success")
+    return redirect(url_for("portals.student_dashboard") + "#library")

@@ -1,4 +1,5 @@
 {% extends 'base_admin.html' %}
+{% from 'macros/analytics_charts.html' import render_analytics_grid %}
 {% from 'macros/icons.html' import ui_icon %}
 {% block title %}Admin Dashboard{% endblock %}
 {% block page_title %}{{ ist_greeting }}, {{ current_user.full_name }}{% endblock %}
@@ -162,6 +163,27 @@
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  {{ render_analytics_grid(analytics) }}
+
+  <div class="vs-card p-4 px-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div>
+      <span class="font-bold text-[#0D3B26]">Campus Demo Data (Optional)</span>
+      <span class="text-gray-500 ml-2">Seed clearly marked [DEMO] timetable, assignment, material, library issue &amp; 5-day attendance for testing — 100% deletable.</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <form method="POST" action="{{ url_for('dashboard.manage_demo_data') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="demo_action" value="seed">
+        <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700">Seed [DEMO] Data</button>
+      </form>
+      <form method="POST" action="{{ url_for('dashboard.manage_demo_data') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="demo_action" value="clear">
+        <button type="submit" class="px-3 py-1.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-semibold hover:bg-gray-50">Clear [DEMO] Data</button>
+      </form>
     </div>
   </div>
 

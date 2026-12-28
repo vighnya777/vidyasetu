@@ -4,7 +4,7 @@ from app.core.config.settings import Config
 from app.core.security.decorators import current_school_id, roles_required
 from app.core.runtime.extensions import db
 from app.core.security.rbac import RBAC_MODULES, RBAC_ROLES, get_rbac_matrix, reset_rbac_matrix, save_rbac_matrix
-from app.core.runtime.toggles import TOGGLE_GROUPS, get_feature_toggles, save_feature_toggles
+from app.core.runtime.toggles import TOGGLE_GROUPS, get_feature_toggles, get_library_fine_rate, save_feature_toggles, save_library_fine_rate
 from app.models import AuditLog, Permission, Role, School, User
 from app.services.system.audit_service import log_audit
 from app.services.messaging.channels import get_whatsapp_gateway_status, send_email, send_whatsapp
@@ -42,6 +42,8 @@ def index():
             school.sidebar_color = request.form.get("sidebar_color", school.sidebar_color).strip()
             school.academic_year_label = request.form.get("academic_year_label", school.academic_year_label).strip()
             school.timings = request.form.get("timings", school.timings).strip()
+            if "library_fine_per_day" in request.form:
+                save_library_fine_rate(sid, request.form.get("library_fine_per_day", 5.0))
             db.session.commit()
             log_audit("UPDATE", "School", school.id, "Updated school profile and theme")
             flash("School settings saved.", "success")
@@ -80,8 +82,8 @@ def index():
                 flash(f"User {u.full_name} created.", "success")
         return redirect(url_for("settings.index"))
 
-    users = User.query.filter_by(school_id=sid).all()
-    roles = Role.query.all()
+    roles = Role.query.filter(Role.slug != "parent").order_by(Role.name.asc()).all()
+    users = [u for u in User.query.filter_by(school_id=sid).all() if u.role_slug != "parent"]
     permissions = Permission.query.all()
     audit_logs = AuditLog.query.filter_by(school_id=sid).order_by(AuditLog.created_at.desc()).limit(35).all()
     whatsapp_status = get_whatsapp_gateway_status()
@@ -106,6 +108,7 @@ def index():
         rbac_roles=RBAC_ROLES,
         rbac_modules=RBAC_MODULES,
         rbac_matrix=get_rbac_matrix(sid),
+        library_fine_per_day=get_library_fine_rate(sid),
     )
 
 

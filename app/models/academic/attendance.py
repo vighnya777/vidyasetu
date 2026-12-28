@@ -16,6 +16,8 @@ class AttendanceStudent(TimestampMixin, db.Model):
     remarks = db.Column(db.String(255), default="")
 
     student = db.relationship("Student")
+    subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), nullable=True, index=True)
+    subject = db.relationship("Subject")
     __table_args__ = (
         db.UniqueConstraint("student_id", "attendance_date", name="uq_student_att_date"),
     )

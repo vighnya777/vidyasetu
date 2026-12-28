@@ -1,5 +1,5 @@
 from datetime import datetime
-from flask import Blueprint, flash, g, redirect, render_template, request, send_file, url_for
+from flask import current_app, Blueprint, flash, g, redirect, render_template, request, send_file, url_for
 from app.core.runtime.extensions import db
 from app.models import ClassSubject, Homework, Role, SchoolClass, Section, Subject, TimetableSlot, User
 from app.services.system.audit_service import log_audit
@@ -61,24 +61,46 @@ def add_subject():
 @academics_bp.route("/homework/add", methods=["POST"])
 @roles_required("school_admin", "vice_principal", "teacher")
 def add_homework():
+    from flask_login import current_user
+    from app.services.documents.upload_helper import save_verified_upload
+    from app.services.messaging.notification_service import notify_class_students
+
     sid = current_school_id()
     due_str = request.form.get("due_date", "").strip()
     due_dt = datetime.strptime(due_str, "%Y-%m-%d").date() if due_str else datetime.utcnow().date()
+    max_marks = request.form.get("max_marks", 100.0, type=float) or 100.0
+    att_file = request.files.get("attachment_file")
+    _, rel_path, err = save_verified_upload(att_file, current_app.config["UPLOAD_FOLDER"], "homework", prefix="hw")
+    if err:
+        flash(err, "danger")
+        return redirect(request.referrer or url_for("academics.index"))
+
     hw = Homework(
         school_id=sid,
         class_id=request.form.get("class_id", type=int),
         subject_id=request.form.get("subject_id", type=int),
+        teacher_id=current_user.id,
         title=request.form.get("title", "").strip(),
         description=request.form.get("description", "").strip(),
         due_date=due_dt,
-        kind=request.form.get("kind", "Homework"),
+        max_marks=max(1.0, max_marks),
+        kind=request.form.get("kind", "Assignment"),
         attachment_url=request.form.get("attachment_url", "").strip(),
+        attachment_path=rel_path,
     )
     db.session.add(hw)
     db.session.commit()
+    notify_class_students(
+        sid,
+        hw.class_id,
+        category="assignment_created",
+        title=f"New {hw.kind}: {hw.title}",
+        body=f"Due on {hw.due_date.strftime('%d %b %Y')} • Max Marks: {hw.max_marks:g}",
+        link_url="/student/#assignments",
+    )
     log_audit("CREATE", "Homework", hw.id, f"Posted {hw.kind}: {hw.title}")
-    flash(f"{hw.kind} '{hw.title}' published.", "success")
-    return redirect(url_for("academics.index"))
+    flash(f"{hw.kind} '{hw.title}' published and students notified.", "success")
+    return redirect(request.referrer or url_for("academics.index"))
 
 
 @academics_bp.route("/timetable", methods=["GET", "POST"])
@@ -126,21 +148,89 @@ def timetable():
             flash("Timetable period added without clashes.", "success")
         return redirect(url_for("academics.timetable", section_id=selected_section_id))
 
-    slots = (
-        TimetableSlot.query.filter_by(school_id=sid, section_id=selected_section_id)
-        .order_by(TimetableSlot.day_of_week, TimetableSlot.period_no)
-        .all()
-        if selected_section_id
-        else []
-    )
+    view_mode = request.args.get("view", "class")
+    selected_teacher_id = request.args.get("teacher_id", type=int) or (teachers[0].id if teachers else None)
+    if view_mode == "teacher" and selected_teacher_id:
+        slots = (
+            TimetableSlot.query.filter_by(school_id=sid, teacher_id=selected_teacher_id)
+            .order_by(TimetableSlot.day_of_week, TimetableSlot.period_no)
+            .all()
+        )
+    else:
+        slots = (
+            TimetableSlot.query.filter_by(school_id=sid, section_id=selected_section_id)
+            .order_by(TimetableSlot.day_of_week, TimetableSlot.period_no)
+            .all()
+            if selected_section_id
+            else []
+        )
     return render_template(
         "admin/timetable.html",
         sections=sections,
         subjects=subjects,
         teachers=teachers,
         selected_section_id=selected_section_id,
+        selected_teacher_id=selected_teacher_id,
+        view_mode=view_mode,
         slots=slots,
     )
+
+
+@academics_bp.route("/timetable/<int:slot_id>/edit", methods=["POST"])
+@roles_required("school_admin", "vice_principal", "teacher")
+def edit_timetable_slot(slot_id):
+    sid = current_school_id()
+    slot = TimetableSlot.query.filter_by(id=slot_id, school_id=sid).first_or_404()
+    day = request.form.get("day_of_week", slot.day_of_week)
+    period = request.form.get("period_no", slot.period_no, type=int)
+    teacher_id = request.form.get("teacher_id", type=int)
+    subject_id = request.form.get("subject_id", type=int) or slot.subject_id
+
+    if teacher_id:
+        clash = TimetableSlot.query.filter(
+            TimetableSlot.school_id == sid,
+            TimetableSlot.day_of_week == day,
+            TimetableSlot.period_no == period,
+            TimetableSlot.teacher_id == teacher_id,
+            TimetableSlot.id != slot.id,
+        ).first()
+        if clash:
+            flash(f"Timetable clash! Teacher is already booked on {day} Period {period} ({clash.section.full_name}).", "danger")
+            return redirect(url_for("academics.timetable", section_id=slot.section_id))
+
+    sec_clash = TimetableSlot.query.filter(
+        TimetableSlot.school_id == sid,
+        TimetableSlot.section_id == slot.section_id,
+        TimetableSlot.day_of_week == day,
+        TimetableSlot.period_no == period,
+        TimetableSlot.id != slot.id,
+    ).first()
+    if sec_clash:
+        flash(f"Section clash! Period {period} on {day} is already assigned for this class.", "danger")
+        return redirect(url_for("academics.timetable", section_id=slot.section_id))
+
+    slot.day_of_week = day
+    slot.period_no = period
+    slot.start_time = request.form.get("start_time", slot.start_time).strip()
+    slot.end_time = request.form.get("end_time", slot.end_time).strip()
+    slot.subject_id = subject_id
+    slot.teacher_id = teacher_id
+    slot.room_no = request.form.get("room_no", slot.room_no).strip()
+    db.session.commit()
+    flash("Timetable period updated.", "success")
+    return redirect(url_for("academics.timetable", section_id=slot.section_id))
+
+
+@academics_bp.route("/timetable/<int:slot_id>/delete", methods=["POST"])
+@roles_required("school_admin", "vice_principal", "teacher")
+def delete_timetable_slot(slot_id):
+    sid = current_school_id()
+    slot = TimetableSlot.query.filter_by(id=slot_id, school_id=sid).first_or_404()
+    sec_id = slot.section_id
+    db.session.delete(slot)
+    db.session.commit()
+    flash("Timetable period deleted.", "info")
+    return redirect(url_for("academics.timetable", section_id=sec_id))
 
 
 @academics_bp.route("/timetable/pdf/<int:section_id>")

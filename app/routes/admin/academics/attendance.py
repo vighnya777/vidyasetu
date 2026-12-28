@@ -50,6 +50,14 @@ def index():
                 )
         db.session.commit()
         log_audit("MARK_ATTENDANCE", "AttendanceStudent", sec.id, f"Saved attendance for {sec.full_name} on {att_date}")
+        from app.services.messaging.notification_service import notify_user as _nuser
+        for _st in students:
+            if _st.user_id:
+                _recs = AttendanceStudent.query.filter_by(school_id=sid, student_id=_st.id).all()
+                if len(_recs) >= 3:
+                    _pct = round(sum(1 for _a in _recs if _a.status in ("Present", "Late")) / len(_recs) * 100, 1)
+                    if _pct < 75.0:
+                        _nuser(sid, _st.user_id, "attendance_low", f"Attendance Alert: {_pct}% (Below 75%)", "Your overall attendance is below the 75% requirement. Please review My Attendance.", "/student/#attendance")
         flash(f"Attendance saved for {sec.full_name} ({att_date.strftime('%d %b %Y')}).", "success")
         return redirect(url_for("attendance.index", section_id=selected_section_id, att_date=att_date.isoformat()))
 

@@ -3,7 +3,7 @@ from app.core.runtime.extensions import db
 from app.models import Setting
 
 RBAC_ROLES = [
-    ("school_admin", "School Admin"),
+    ("school_admin", "Campus Admin"),
     ("teacher", "Teacher"),
     ("accountant", "Accountant"),
     ("librarian", "Librarian"),

@@ -1,0 +1,149 @@
+{% macro render_analytics_grid(analytics) %}
+{% if analytics %}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <!-- 1. Attendance Trend (30 Days) -->
+  <div class="vs-card p-5 space-y-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="font-bold text-sm text-[#0D3B26]">Attendance Trend (Last 30 Days)</h3>
+        <p class="text-[11px] text-gray-500">Daily percentage of present/late students</p>
+      </div>
+      <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+        {% set vals = analytics.attendance_30d['values'] %}
+        {{ ('%.1f'|format(vals[-1]) ~ '%') if vals else '0%' }} latest
+      </span>
+    </div>
+    {% set labels = analytics.attendance_30d['labels'] %}
+    {% set vals = analytics.attendance_30d['values'] %}
+    {% set n = vals|length %}
+    <div class="w-full overflow-x-auto">
+      <svg viewBox="0 0 460 160" class="w-full h-40" role="img" aria-label="Attendance Trend Chart">
+        <defs>
+          <linearGradient id="vsAttGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#059669" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#059669" stop-opacity="0.02"/>
+          </linearGradient>
+        </defs>
+        {% for yv in [0, 25, 50, 75, 100] %}
+          {% set py = 130 - (yv * 1.1) %}
+          <line x1="34" y1="{{ py }}" x2="446" y2="{{ py }}" stroke="{{ '#F59E0B' if yv == 75 else '#E2E8F0' }}" stroke-width="{{ '1.2' if yv == 75 else '1' }}" stroke-dasharray="{{ '4 3' if yv == 75 else '' }}"/>
+          <text x="28" y="{{ py + 3 }}" text-anchor="end" font-size="9" fill="#64748B">{{ yv }}%</text>
+        {% endfor %}
+        {% if n > 0 %}
+          {% set pts = [] %}
+          {% for i in range(n) %}
+            {% set px = 44 + (i * (392 / (n - 1 if n > 1 else 1))) %}
+            {% set py = 130 - ((vals[i] or 0) * 1.1) %}
+            {% set _ = pts.append((px, py)) %}
+          {% endfor %}
+          <polygon fill="url(#vsAttGrad)" points="{{ pts[0][0] }},130 {% for x, y in pts %}{{ '%.1f'|format(x) }},{{ '%.1f'|format(y) }} {% endfor %}{{ pts[-1][0] }},130"/>
+          <polyline fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="{% for x, y in pts %}{{ '%.1f'|format(x) }},{{ '%.1f'|format(y) }} {% endfor %}"/>
+          {% for i in range(n) %}
+            <circle cx="{{ '%.1f'|format(pts[i][0]) }}" cy="{{ '%.1f'|format(pts[i][1]) }}" r="3.2" fill="#0D3B26" stroke="#fff" stroke-width="1.2">
+              <title>{{ labels[i] }}: {{ vals[i] }}%</title>
+            </circle>
+            {% if n <= 8 or i == 0 or i == n - 1 or i % 4 == 0 %}
+              <text x="{{ '%.1f'|format(pts[i][0]) }}" y="148" text-anchor="middle" font-size="9" fill="#64748B">{{ labels[i] }}</text>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      </svg>
+    </div>
+  </div>
+
+  <!-- 2. Fee Collection by Month -->
+  <div class="vs-card p-5 space-y-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="font-bold text-sm text-[#0D3B26]">Fee Collection by Month</h3>
+        <p class="text-[11px] text-gray-500">Confirmed fee payments (last 6 months, ₹)</p>
+      </div>
+      <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+        ₹{{ '%.0f'|format(analytics.fee_monthly['values']|sum) }} total
+      </span>
+    </div>
+    {% set flabels = analytics.fee_monthly['labels'] %}
+    {% set fvals = analytics.fee_monthly['values'] %}
+    {% set fmax = (fvals|max) if fvals and (fvals|max) > 0 else 1000 %}
+    <div class="w-full overflow-x-auto">
+      <svg viewBox="0 0 460 160" class="w-full h-40" role="img" aria-label="Fee Collection by Month Chart">
+        <line x1="34" y1="130" x2="446" y2="130" stroke="#CBD5E1" stroke-width="1"/>
+        {% for i in range(flabels|length) %}
+          {% set bw = 42 %}
+          {% set bx = 50 + i * 66 %}
+          {% set bh = ((fvals[i] or 0) / fmax) * 102 %}
+          {% set by = 130 - bh %}
+          <rect x="{{ bx }}" y="{{ '%.1f'|format(by) }}" width="{{ bw }}" height="{{ '%.1f'|format(bh if bh > 2 else 2) }}" rx="6" fill="{{ '#059669' if fvals[i] > 0 else '#E2E8F0' }}">
+            <title>{{ flabels[i] }}: ₹{{ '%.0f'|format(fvals[i]) }}</title>
+          </rect>
+          <text x="{{ bx + bw/2 }}" y="{{ '%.1f'|format(by - 4) }}" text-anchor="middle" font-size="9" font-weight="700" fill="#0D3B26">₹{{ '%.0f'|format(fvals[i]) }}</text>
+          <text x="{{ bx + bw/2 }}" y="148" text-anchor="middle" font-size="9" fill="#64748B">{{ flabels[i] }}</text>
+        {% endfor %}
+      </svg>
+    </div>
+  </div>
+
+  <!-- 3. Result % Distribution -->
+  <div class="vs-card p-5 space-y-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="font-bold text-sm text-[#0D3B26]">Published Result % Distribution</h3>
+        <p class="text-[11px] text-gray-500">Student count across score bands</p>
+      </div>
+      <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+        {{ analytics.result_dist['values']|sum }} records
+      </span>
+    </div>
+    {% set rlabels = analytics.result_dist['labels'] %}
+    {% set rvals = analytics.result_dist['values'] %}
+    {% set rmax = (rvals|max) if rvals and (rvals|max) > 0 else 1 %}
+    {% set rcolors = ['#DC2626', '#F59E0B', '#10B981', '#059669', '#0D3B26'] %}
+    <div class="w-full overflow-x-auto">
+      <svg viewBox="0 0 460 155" class="w-full h-36" role="img" aria-label="Result Percentage Distribution Chart">
+        <line x1="28" y1="125" x2="446" y2="125" stroke="#CBD5E1" stroke-width="1"/>
+        {% for i in range(rlabels|length) %}
+          {% set bw = 54 %}
+          {% set bx = 42 + i * 80 %}
+          {% set bh = ((rvals[i] or 0) / rmax) * 96 %}
+          {% set by = 125 - bh %}
+          <rect x="{{ bx }}" y="{{ '%.1f'|format(by) }}" width="{{ bw }}" height="{{ '%.1f'|format(bh if bh > 2 else 2) }}" rx="6" fill="{{ rcolors[i % 5] if rvals[i] > 0 else '#E2E8F0' }}">
+            <title>{{ rlabels[i] }}: {{ rvals[i] }} student(s)</title>
+          </rect>
+          <text x="{{ bx + bw/2 }}" y="{{ '%.1f'|format(by - 4) }}" text-anchor="middle" font-size="10" font-weight="700" fill="#0D3B26">{{ rvals[i] }}</text>
+          <text x="{{ bx + bw/2 }}" y="143" text-anchor="middle" font-size="10" fill="#64748B">{{ rlabels[i] }}</text>
+        {% endfor %}
+      </svg>
+    </div>
+  </div>
+
+  <!-- 4. Class-wise Average % -->
+  <div class="vs-card p-5 space-y-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="font-bold text-sm text-[#0D3B26]">Class-Wise Result Average (%)</h3>
+        <p class="text-[11px] text-gray-500">Mean percentage from published exam results</p>
+      </div>
+    </div>
+    {% set clabels = analytics.class_avg['labels'] %}
+    {% set cvals = analytics.class_avg['values'] %}
+    {% if clabels %}
+      <div class="space-y-2.5 pt-1">
+        {% for i in range(clabels|length) %}
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <span class="font-semibold text-[#0D3B26]">{{ clabels[i] }}</span>
+              <span class="font-bold text-emerald-700">{{ cvals[i] }}%</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-gray-100 overflow-hidden">
+              <div class="h-full rounded-full bg-emerald-600" style="width: {{ cvals[i] }}%;"></div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="py-8 text-center text-xs text-gray-400">Publish an Official Result session or Exam to see class-wise averages.</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endmacro %}

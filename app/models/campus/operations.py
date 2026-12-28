@@ -222,6 +222,7 @@ class Certificate(TimestampMixin, db.Model):
     serial_no = db.Column(db.String(50), unique=True, nullable=False)
     student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False)
     cert_type = db.Column(db.String(60), nullable=False)  # Bonafide, Transfer Certificate, Character, Sports
+    verify_token = db.Column(db.String(64), default="", index=True)
     remarks = db.Column(db.Text, default="")
     issued_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
     student = db.relationship("Student")
@@ -234,3 +235,15 @@ class CmsPage(TimestampMixin, db.Model):
     slug = db.Column(db.String(60), nullable=False, index=True)  # about, facilities, gallery
     title = db.Column(db.String(160), nullable=False)
     body = db.Column(db.Text, default="")
+
+
+class BookReservation(TimestampMixin, db.Model):
+    __tablename__ = "book_reservations"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    book_id = db.Column(db.Integer, db.ForeignKey("books.id"), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    status = db.Column(db.String(20), default="Active")  # Active, Fulfilled, Cancelled
+
+    book = db.relationship("Book")
+    student = db.relationship("Student")

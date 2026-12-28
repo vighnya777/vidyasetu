@@ -253,7 +253,7 @@ def trigger_reminders():
     sid = current_school_id()
     sent = send_fee_due_reminders(sid)
     log_audit("FEE_REMINDERS", "Invoice", sid, f"Triggered {sent} fee due reminders")
-    flash(f"Fee reminder automation finished: {sent} new WhatsApp reminders logged.", "success")
+    flash(f"Fee reminder automation finished: {sent} in-app, email & WhatsApp reminders processed.", "success")
     return redirect(url_for("finance.index"))
 
 

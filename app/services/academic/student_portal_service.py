@@ -1,0 +1,165 @@
+import calendar
+from collections import defaultdict
+from datetime import date
+from sqlalchemy.orm import joinedload
+from app.core.runtime.toggles import get_library_fine_rate
+from app.models import (
+    AttendanceStudent,
+    Book,
+    BookIssue,
+    BookReservation,
+    Invoice,
+    Payment,
+    Receipt,
+)
+
+
+def build_student_attendance(school_id, student_id, year=None, month=None):
+    today = date.today()
+    yr = year or today.year
+    mo = month or today.month
+    rows = (
+        AttendanceStudent.query.options(joinedload(AttendanceStudent.subject))
+        .filter_by(school_id=school_id, student_id=student_id)
+        .order_by(AttendanceStudent.attendance_date.desc())
+        .all()
+    )
+    total = len(rows)
+    present = sum(1 for r in rows if r.status == "Present")
+    late = sum(1 for r in rows if r.status == "Late")
+    absent = sum(1 for r in rows if r.status == "Absent")
+    overall_pct = round(((present + late) / total) * 100, 1) if total else None
+
+    by_subj = defaultdict(lambda: {"name": "General / Daily", "present": 0, "late": 0, "absent": 0, "total": 0})
+    for r in rows:
+        key = r.subject_id or 0
+        if r.subject:
+            by_subj[key]["name"] = r.subject.name
+        by_subj[key]["total"] += 1
+        if r.status == "Present":
+            by_subj[key]["present"] += 1
+        elif r.status == "Late":
+            by_subj[key]["late"] += 1
+        elif r.status == "Absent":
+            by_subj[key]["absent"] += 1
+
+    subject_rows = []
+    for v in by_subj.values():
+        pct = round(((v["present"] + v["late"]) / v["total"]) * 100, 1) if v["total"] else 0.0
+        subject_rows.append({**v, "pct": pct})
+    subject_rows.sort(key=lambda x: x["name"])
+
+    status_by_day = {}
+    for r in rows:
+        if r.attendance_date and r.attendance_date.year == yr and r.attendance_date.month == mo:
+            status_by_day[r.attendance_date.day] = r.status
+
+    cal = calendar.Calendar(firstweekday=0)
+    weeks = []
+    for week in cal.monthdayscalendar(yr, mo):
+        w_cells = []
+        for d_num in week:
+            w_cells.append({
+                "day": d_num,
+                "status": status_by_day.get(d_num, ""),
+                "is_today": (d_num == today.day and mo == today.month and yr == today.year),
+            })
+        weeks.append(w_cells)
+
+    return {
+        "total": total,
+        "present": present,
+        "late": late,
+        "absent": absent,
+        "overall_pct": overall_pct,
+        "below_75": (overall_pct is not None and overall_pct < 75.0),
+        "subject_rows": subject_rows,
+        "month_label": date(yr, mo, 1).strftime("%B %Y"),
+        "weeks": weeks,
+        "recent": rows[:15],
+    }
+
+
+def build_student_fees(school_id, student_id):
+    invoices = (
+        Invoice.query.filter_by(school_id=school_id, student_id=student_id)
+        .order_by(Invoice.due_date.asc(), Invoice.id.desc())
+        .all()
+    )
+    receipts = (
+        Receipt.query.filter_by(school_id=school_id, student_id=student_id)
+        .order_by(Receipt.created_at.desc())
+        .all()
+    )
+    payments = (
+        Payment.query.filter_by(school_id=school_id, student_id=student_id)
+        .order_by(Payment.created_at.desc())
+        .all()
+    )
+    total_fee = round(sum(float(i.total_amount or 0) - float(i.discount_amount or 0) + float(i.late_fee or 0) for i in invoices), 2)
+    total_paid = round(sum(float(i.paid_amount or 0) for i in invoices), 2)
+    total_due = round(max(0.0, total_fee - total_paid), 2)
+    return {
+        "invoices": invoices,
+        "receipts": receipts,
+        "payments": payments,
+        "total_fee": total_fee,
+        "total_paid": total_paid,
+        "total_due": total_due,
+    }
+
+
+def build_student_library(school_id, student_id):
+    fine_rate = get_library_fine_rate(school_id)
+    today = date.today()
+    issues = (
+        BookIssue.query.options(joinedload(BookIssue.book))
+        .filter_by(school_id=school_id, student_id=student_id)
+        .order_by(BookIssue.issue_date.desc())
+        .all()
+    )
+    active_issues = []
+    history_issues = []
+    total_live_fine = 0.0
+    for iss in issues:
+        if iss.status == "Issued":
+            od_days = max(0, (today - iss.due_date).days) if iss.due_date else 0
+            live_fine = round(od_days * fine_rate, 2)
+            total_live_fine += live_fine
+            active_issues.append({"issue": iss, "overdue_days": od_days, "live_fine": live_fine})
+        else:
+            history_issues.append(iss)
+
+    reservable_books = (
+        Book.query.filter(Book.school_id == school_id, Book.available_copies <= 0)
+        .order_by(Book.title.asc())
+        .all()
+    )
+    my_reservations = (
+        BookReservation.query.options(joinedload(BookReservation.book))
+        .filter_by(school_id=school_id, student_id=student_id, status="Active")
+        .all()
+    )
+    reserved_book_ids = {r.book_id for r in my_reservations}
+    return {
+        "active_issues": active_issues,
+        "history_issues": history_issues,
+        "total_live_fine": round(total_live_fine, 2),
+        "fine_rate": fine_rate,
+        "reservable_books": reservable_books,
+        "my_reservations": my_reservations,
+        "reserved_book_ids": reserved_book_ids,
+    }
+
+
+def build_student_progress_points(official_result_records, published_quiz_results, report_cards):
+    points = []
+    for rec in reversed(official_result_records or []):
+        label = rec.session.name[:18] if rec.session else f"Result #{rec.id}"
+        points.append({"label": label, "pct": round(float(rec.percentage or 0), 1), "kind": "Official"})
+    for q, att in reversed(published_quiz_results or []):
+        points.append({"label": (q.title or "Quiz")[:18], "pct": round(float(att.percentage or 0), 1), "kind": "MCQ"})
+    for rc in reversed(report_cards or []):
+        label = rc.exam.name[:18] if rc.exam else f"Exam #{rc.id}"
+        points.append({"label": label, "pct": round(float(rc.percentage or 0), 1), "kind": "Exam"})
+    return points[-10:]

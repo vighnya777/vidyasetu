@@ -904,18 +904,39 @@ def lms():
                 description=request.form.get("description", "").strip(),
                 resource_url=request.form.get("resource_url", "").strip(),
                 file_name=fname,
+                file_path=os.path.join("materials", fname) if fname else "",
                 uploaded_by=current_user.id,
             ))
             db.session.commit()
             flash("Study material published.", "success")
         elif action == "review_submission":
+            from app.services.messaging.notification_service import notify_user
             sub = HomeworkSubmission.query.filter_by(id=request.form.get("submission_id", type=int), school_id=sid).first()
             if sub:
                 sub.teacher_remarks = request.form.get("teacher_remarks", "").strip()
                 sub.grade = request.form.get("grade", "A").strip()
-                sub.status = "Reviewed"
+                marks_raw = request.form.get("marks_obtained", "").strip()
+                if marks_raw != "":
+                    try:
+                        sub.marks_obtained = float(marks_raw)
+                    except ValueError:
+                        pass
+                sub.status = "Graded"
+                sub.graded_at = datetime.utcnow()
+                sub.graded_by = current_user.id
                 db.session.commit()
-                flash("Homework feedback saved.", "success")
+                if sub.student and sub.student.user_id:
+                    score_txt = f"{sub.marks_obtained:g}/{sub.homework.max_marks:g}" if (sub.marks_obtained is not None and sub.homework) else sub.grade
+                    notify_user(
+                        sid,
+                        sub.student.user_id,
+                        category="assignment_graded",
+                        title=f"Assignment Graded: {sub.homework.title if sub.homework else 'Assignment'}",
+                        body=f"Marks/Grade: {score_txt}. Feedback: {sub.teacher_remarks or 'Reviewed by faculty.'}",
+                        link_url="/student/#assignments",
+                        send_email_copy=True,
+                    )
+                flash("Assignment graded and student notified.", "success")
         return redirect(url_for("smart.lms"))
 
     materials = StudyMaterial.query.filter_by(school_id=sid).order_by(StudyMaterial.created_at.desc()).all()
@@ -983,6 +1004,7 @@ def certificates():
             cr.status = decision
             cr.reviewed_by = current_user.id
             if decision == "Approved" and not cr.certificate_no:
+                import secrets as _sec
                 cnt = Certificate.query.filter_by(school_id=sid).count() + 101
                 cr.certificate_no = f"CERT-{date.today().year}-{cnt:04d}"
                 db.session.add(Certificate(
@@ -990,18 +1012,23 @@ def certificates():
                     student_id=cr.student_id,
                     serial_no=cr.certificate_no,
                     cert_type=cr.cert_type,
+                    remarks=cr.reason or "",
+                    verify_token=_sec.token_hex(8),
                     issued_by=current_user.id,
                 ))
             db.session.commit()
-            if cr.student and cr.student.primary_parent:
-                send_whatsapp(
+            if cr.student and cr.student.user_id:
+                from app.services.messaging.notification_service import notify_user
+                notify_user(
                     sid,
-                    cr.student.primary_parent.whatsapp_number,
-                    f"Certificate Update ({g.school.name}): Your {cr.cert_type} request for {cr.student.full_name} is {decision}. Download PDF from Parent Portal.",
-                    template_code="certificate_status",
-                    recipient_name=cr.student.primary_parent.father_name or "Parent",
+                    cr.student.user_id,
+                    category="certificate_approved" if decision == "Approved" else "certificate_update",
+                    title=f"{cr.cert_type} Request {decision}",
+                    body=(f"Certificate {cr.certificate_no} is ready for PDF download in your Student Portal." if decision == "Approved" else "Your certificate request was reviewed by the college office."),
+                    link_url="/student/#certificates",
+                    send_email_copy=True,
                 )
-            flash(f"Certificate request marked {decision}.", "success")
+            flash(f"Certificate request marked {decision}." + (f" Certificate {cr.certificate_no} generated." if decision == "Approved" else ""), "success")
         return redirect(url_for("smart.certificates"))
 
     requests_list = CertificateRequest.query.filter_by(school_id=sid).order_by(CertificateRequest.created_at.desc()).all()
@@ -1116,3 +1143,30 @@ def activity_receipt_pdf(fee_id):
     af = ActivityFee.query.filter_by(id=fee_id, school_id=current_school_id(), status="Paid").first_or_404()
     buf = generate_activity_receipt_pdf(g.school, af)
     return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"{af.receipt_no}.pdf")
+
+
+@smart_bp.route("/certificates/<int:req_id>/pdf")
+@roles_required("school_admin", "vice_principal", "receptionist")
+def download_certificate_pdf_admin(req_id):
+    from app.services.documents.pdf_service import generate_certificate_pdf
+    sid = current_school_id()
+    cr = CertificateRequest.query.filter_by(id=req_id, school_id=sid).first_or_404()
+    cert = Certificate.query.filter_by(school_id=sid, serial_no=cr.certificate_no).first() if cr.certificate_no else None
+    if not cert:
+        flash("Certificate PDF is available only after approval.", "warning")
+        return redirect(url_for("smart.certificates"))
+    buf = generate_certificate_pdf(g.school, cert)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"{cert.serial_no}.pdf")
+
+
+@smart_bp.route("/lms/submission/<int:sub_id>/download")
+@roles_required("school_admin", "vice_principal", "teacher")
+def download_submission_file(sub_id):
+    sid = current_school_id()
+    sub = HomeworkSubmission.query.filter_by(id=sub_id, school_id=sid).first_or_404()
+    rel = sub.attachment_path or (os.path.join("submissions", sub.attachment_name) if sub.attachment_name else "")
+    full = os.path.join(current_app.config["UPLOAD_FOLDER"], rel) if rel else ""
+    if not full or not os.path.isfile(full):
+        flash("Submission attachment file not found.", "warning")
+        return redirect(url_for("smart.lms"))
+    return send_file(full, as_attachment=True, download_name=sub.attachment_name or os.path.basename(full))

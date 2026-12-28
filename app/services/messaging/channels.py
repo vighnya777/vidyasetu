@@ -113,9 +113,9 @@ def send_whatsapp(school_id, to_phone, body, template_code="custom", recipient_n
         db.session.commit()
         return log, False
 
-    status = "Mock Preview"
-    provider_id = "MOCK-WA"
-    error_message = ""
+    status = "Queued (Gateway Offline)"
+    provider_id = "WA-OFFLINE"
+    error_message = "WhatsApp gateway is offline — message queued locally and NOT delivered to phone."
 
     if async_send and Config.whatsapp_live():
         from flask import current_app, has_app_context

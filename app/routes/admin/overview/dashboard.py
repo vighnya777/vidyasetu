@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-from flask import Blueprint, render_template, request
+from flask import flash, redirect, url_for, Blueprint, render_template, request
 from sqlalchemy import func
 from app.core.runtime.extensions import db
 from app.models import (
@@ -15,7 +15,7 @@ from app.models import (
     Staff,
     Student,
 )
-from app.core.security.decorators import admin_access_required, current_school_id
+from app.core.security.decorators import roles_required, admin_access_required, current_school_id
 
 dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/admin")
 
@@ -128,8 +128,11 @@ def index():
             ).limit(5).all(),
         }
 
+    from app.services.system.analytics_service import get_admin_analytics
+    analytics = get_admin_analytics(sid)
     return render_template(
         "admin/dashboard.html",
+        analytics=analytics,
         total_students=total_students,
         total_staff=total_staff,
         new_admissions=new_admissions,
@@ -149,3 +152,22 @@ def index():
         q=q,
         search_results=search_results,
     )
+
+
+@dashboard_bp.route("/demo-data", methods=["POST"])
+@roles_required("school_admin")
+def manage_demo_data():
+    from flask_login import current_user
+    from app.services.system.analytics_service import seed_demo_campus_data, clear_demo_campus_data
+    sid = current_school_id()
+    action = request.form.get("demo_action", "seed")
+    if action == "clear":
+        clear_demo_campus_data(sid)
+        flash("All [DEMO] campus data removed cleanly.", "info")
+    else:
+        res = seed_demo_campus_data(sid, actor_user_id=current_user.id)
+        if res.get("ok"):
+            flash(f"Demo campus data seeded for {res['student_name']}'s class (clearly tagged [DEMO] and deletable).", "success")
+        else:
+            flash(res.get("message", "Could not seed demo data."), "warning")
+    return redirect(request.referrer or url_for("dashboard.index"))

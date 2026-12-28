@@ -62,7 +62,17 @@
   </div>
 
   <!-- 4 Admin-Style KPI Cards -->
-  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+    <div class="vs-card p-5 cursor-pointer hover:border-emerald-300 transition" data-st-jump="attendance">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Attendance %</div>
+      {% if att_summary and att_summary.overall_pct is not none %}
+        <div class="text-2xl font-extrabold mt-1 {{ 'text-red-600' if att_summary.below_75 else 'text-emerald-700' }}">{{ att_summary.overall_pct }}%</div>
+        <div class="text-xs {{ 'text-red-600 font-bold' if att_summary.below_75 else 'text-emerald-700' }} mt-0.5">{{ 'Below 75% Warning' if att_summary.below_75 else 'Good Standing' }}</div>
+      {% else %}
+        <div class="text-2xl font-extrabold text-gray-400 mt-1">—</div>
+        <div class="text-xs text-gray-500 mt-0.5">No records yet</div>
+      {% endif %}
+    </div>
     <div class="vs-card p-5 cursor-pointer hover:border-emerald-300 transition" data-st-jump="homework">
       <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Homework</div>
       <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ homework|length }}</div>
@@ -273,58 +283,169 @@
 
 <!-- TAB 3: STUDY MATERIALS -->
 <div data-st-panel="materials" class="hidden space-y-4">
-  <div class="vs-card p-6 space-y-3">
-    {% for m in materials %}
-      <div class="p-4 rounded-xl bg-[#F7F6F2] text-xs flex items-center justify-between gap-3">
-        <div>
-          <div class="font-bold text-sm text-[#0D3B26]">{{ m.subject.name if m.subject else '' }} — {{ m.title }}</div>
-          <div class="text-gray-600 mt-0.5">{{ m.description }}</div>
-        </div>
-        {% if m.resource_url %}
-          <a href="{{ m.resource_url }}" target="_blank" class="vs-btn-primary px-3.5 py-2 text-xs whitespace-nowrap">Open Resource ↗</a>
-        {% endif %}
+  <div class="vs-card p-6 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-extrabold text-sm text-[#0D3B26]">Study Materials &amp; Lecture Notes ({{ materials|length }})</h3>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <input type="search" id="matSearchInput" placeholder="Search title or subject..." oninput="filterMaterials()" class="px-3 py-1.5 border rounded-xl bg-white">
+        <select id="matSubjectFilter" onchange="filterMaterials()" class="px-3 py-1.5 border rounded-xl bg-white">
+          <option value="">All Subjects</option>
+          {% for sname in material_subjects %}<option value="{{ sname|lower }}">{{ sname }}</option>{% endfor %}
+        </select>
       </div>
-    {% else %}
-      <p class="text-xs text-gray-500 py-4 text-center">No study materials uploaded for your class yet.</p>
-    {% endfor %}
+    </div>
+    <div id="matList" class="space-y-2.5">
+      {% for m in materials %}
+        <div class="mat-card p-4 rounded-xl bg-[#F7F6F2] border text-xs flex flex-wrap items-center justify-between gap-3" data-title="{{ (m.title ~ ' ' ~ (m.subject.name if m.subject else ''))|lower }}" data-subj="{{ (m.subject.name if m.subject else '')|lower }}">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">{{ m.subject.name if m.subject else 'General' }}</span>
+              <span class="text-[11px] text-gray-400">{{ m.downloads_count or 0 }} downloads</span>
+            </div>
+            <div class="font-bold text-sm text-[#0D3B26] mt-1">{{ m.title }}</div>
+            {% if m.description %}<div class="text-gray-600 mt-0.5">{{ m.description }}</div>{% endif %}
+          </div>
+          {% if m.file_name or m.file_path or m.resource_url %}
+            <a href="{{ url_for('portals.student_download_material', mat_id=m.id) }}" class="vs-btn-primary px-3.5 py-2 text-xs font-bold whitespace-nowrap">
+              {{ 'Download File ↓' if (m.file_name or m.file_path) else 'Open Resource ↗' }}
+            </a>
+          {% endif %}
+        </div>
+      {% else %}
+        <p class="text-xs text-gray-500 py-4 text-center">No study materials uploaded for your class yet.</p>
+      {% endfor %}
+    </div>
   </div>
 </div>
+<script>
+function filterMaterials() {
+  var q = (document.getElementById('matSearchInput') && document.getElementById('matSearchInput').value || '').toLowerCase().trim();
+  var subj = (document.getElementById('matSubjectFilter') && document.getElementById('matSubjectFilter').value || '').toLowerCase();
+  document.querySelectorAll('#matList .mat-card').forEach(function(el) {
+    var okQ = !q || (el.getAttribute('data-title') || '').indexOf(q) !== -1;
+    var okS = !subj || (el.getAttribute('data-subj') || '') === subj;
+    el.style.display = (okQ && okS) ? '' : 'none';
+  });
+}
+</script>
 
-<!-- TAB 4: HOMEWORK & ONLINE SUBMISSIONS -->
+<!-- TAB 4: ASSIGNMENTS & ONLINE SUBMISSIONS -->
 <div data-st-panel="homework" class="hidden space-y-4">
   <div class="vs-card p-6 space-y-4">
+    <h3 class="font-extrabold text-sm text-[#0D3B26]">Assignments &amp; Online Submissions ({{ homework|length }})</h3>
     {% for h in homework %}
       {% set sub = submissions.get(h.id) %}
-      <div class="p-4 rounded-xl bg-[#F7F6F2] text-xs space-y-2.5">
-        <div class="flex justify-between items-center">
-          <span class="font-bold text-sm text-[#0D3B26]">{{ h.subject.name }} — {{ h.title }}</span>
-          <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold">Due {{ h.due_date.strftime('%d %b') }}</span>
-        </div>
-        <div class="text-gray-600">{{ h.description }}</div>
-        {% if sub %}
-          <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900">
-            <strong>{{ sub.status }}</strong>{% if sub.grade %} · Grade: {{ sub.grade }}{% endif %}{% if sub.teacher_remarks %} — "{{ sub.teacher_remarks }}"{% endif %}
+      {% set is_past_due = (h.due_date and today_date and today_date > h.due_date) %}
+      <div class="p-4 rounded-xl bg-[#F7F6F2] border text-xs space-y-2.5">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <span class="font-bold text-sm text-[#0D3B26]">{{ h.subject.name if h.subject else 'Subject' }} — {{ h.title }}</span>
+            <span class="ml-2 text-[11px] text-gray-500">Max Marks: {{ '%g'|format(h.max_marks or 100) }}</span>
           </div>
+          <div class="flex items-center gap-1.5">
+            {% if h.attachment_path or h.attachment_url %}
+              <a href="{{ url_for('portals.student_download_homework', hw_id=h.id) }}" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[#0D3B26] font-semibold hover:bg-emerald-50">Attachment ↓</a>
+            {% endif %}
+            <span class="px-2.5 py-0.5 rounded-full font-bold {{ 'bg-red-100 text-red-700' if is_past_due else 'bg-emerald-100 text-emerald-900' }}">
+              Due {{ h.due_date.strftime('%d %b %Y') if h.due_date else '-' }}
+            </span>
+          </div>
+        </div>
+        {% if h.description %}<div class="text-gray-600">{{ h.description }}</div>{% endif %}
+
+        {% if sub %}
+          <div class="p-3 rounded-xl {{ 'bg-emerald-50 border border-emerald-200 text-emerald-900' if sub.status in ('Graded','Reviewed') else ('bg-amber-50 border border-amber-200 text-amber-900' if sub.is_late else 'bg-blue-50 border border-blue-200 text-blue-900') }} space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong>{{ sub.status }}</strong>{% if sub.is_late %} <span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[10px] font-bold">LATE</span>{% endif %}
+                {% if sub.marks_obtained is not none %} &middot; <strong>Marks: {{ '%g'|format(sub.marks_obtained) }} / {{ '%g'|format(h.max_marks or 100) }}</strong>{% endif %}
+                {% if sub.grade %} &middot; Grade: <strong>{{ sub.grade }}</strong>{% endif %}
+              </div>
+              <span class="text-[11px] opacity-80">Submitted: {{ (sub.submitted_at or sub.created_at).strftime('%d %b %Y, %I:%M %p') if (sub.submitted_at or sub.created_at) else '-' }}</span>
+            </div>
+            {% if sub.attachment_name %}<div class="text-[11px]">File: <span class="font-mono font-semibold">{{ sub.attachment_name }}</span></div>{% endif %}
+            {% if sub.teacher_remarks %}<div class="text-xs italic">Faculty Feedback: "{{ sub.teacher_remarks }}"</div>{% endif %}
+          </div>
+          {% if not is_past_due and sub.status not in ('Graded', 'Reviewed') %}
+            <details class="pt-1">
+              <summary class="cursor-pointer text-emerald-700 font-bold">Resubmit before deadline &rarr;</summary>
+              <form method="POST" enctype="multipart/form-data" class="space-y-2 pt-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="homework_id" value="{{ h.id }}">
+                <input name="answer_text" value="{{ sub.answer_text or '' }}" placeholder="Update notes or answer..." class="w-full px-3 py-2 border rounded-xl bg-white">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx" class="text-[11px]">
+                  <button type="submit" class="vs-btn-primary px-4 py-1.5 text-xs font-bold">Resubmit Assignment</button>
+                </div>
+              </form>
+            </details>
+          {% endif %}
         {% else %}
           <form method="POST" enctype="multipart/form-data" class="space-y-2 pt-1">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="homework_id" value="{{ h.id }}">
-            <input name="answer_text" required placeholder="Type answer or notes..." class="w-full px-3 py-2 border rounded-xl bg-white">
-            <div class="flex items-center justify-between gap-2">
-              <input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg" class="text-[11px]">
-              <button class="vs-btn-primary px-4 py-1.5 text-xs">Submit Homework</button>
+            <input name="answer_text" placeholder="Type answer or submission notes..." class="w-full px-3 py-2 border rounded-xl bg-white">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx" class="text-[11px]">
+              <button type="submit" class="vs-btn-primary px-4 py-1.5 text-xs font-bold">{{ 'Submit Late' if is_past_due else 'Submit Assignment' }}</button>
             </div>
           </form>
         {% endif %}
       </div>
     {% else %}
-      <p class="text-xs text-gray-500 py-4 text-center">No homework assigned right now.</p>
+      <p class="text-xs text-gray-500 py-4 text-center">No assignments posted right now.</p>
     {% endfor %}
   </div>
 </div>
 
 <!-- TAB 5: PUBLISHED RESULTS -->
 <div data-st-panel="results" class="hidden space-y-4">
+  <!-- Student Progress Graph (Published Results & MCQ Scores) -->
+  <div class="vs-card p-5 sm:p-6 space-y-3 border-emerald-200">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Performance Trend</span>
+        <h3 class="text-base font-extrabold text-[#0D3B26]">Student Academic Progress Graph</h3>
+      </div>
+      <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">{{ progress_points|length }} published score(s)</span>
+    </div>
+    {% if progress_points %}
+      {% set pn = progress_points|length %}
+      <div class="w-full overflow-x-auto">
+        <svg viewBox="0 0 560 175" class="w-full h-44" role="img" aria-label="Student Progress Graph">
+          <defs>
+            <linearGradient id="stProgGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#059669" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="#059669" stop-opacity="0.02"/>
+            </linearGradient>
+          </defs>
+          {% for yv in [0, 25, 50, 75, 100] %}
+            {% set py = 140 - (yv * 1.15) %}
+            <line x1="36" y1="{{ py }}" x2="540" y2="{{ py }}" stroke="#E2E8F0" stroke-width="1"/>
+            <text x="30" y="{{ py + 3 }}" text-anchor="end" font-size="9" fill="#64748B">{{ yv }}%</text>
+          {% endfor %}
+          {% set ppts = [] %}
+          {% for i in range(pn) %}
+            {% set px = 60 + (i * (460 / (pn - 1 if pn > 1 else 1))) %}
+            {% set py = 140 - ((progress_points[i].pct or 0) * 1.15) %}
+            {% set _ = ppts.append((px, py)) %}
+          {% endfor %}
+          {% if pn > 1 %}
+            <polygon fill="url(#stProgGrad)" points="{{ ppts[0][0] }},140 {% for x, y in ppts %}{{ '%.1f'|format(x) }},{{ '%.1f'|format(y) }} {% endfor %}{{ ppts[-1][0] }},140"/>
+            <polyline fill="none" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="{% for x, y in ppts %}{{ '%.1f'|format(x) }},{{ '%.1f'|format(y) }} {% endfor %}"/>
+          {% endif %}
+          {% for i in range(pn) %}
+            <circle cx="{{ '%.1f'|format(ppts[i][0]) }}" cy="{{ '%.1f'|format(ppts[i][1]) }}" r="5" fill="#0D3B26" stroke="#fff" stroke-width="2"/>
+            <text x="{{ '%.1f'|format(ppts[i][0]) }}" y="{{ '%.1f'|format(ppts[i][1] - 9) }}" text-anchor="middle" font-size="10" font-weight="700" fill="#0D3B26">{{ progress_points[i].pct }}%</text>
+            <text x="{{ '%.1f'|format(ppts[i][0]) }}" y="160" text-anchor="middle" font-size="9" fill="#64748B">{{ progress_points[i].label }}</text>
+          {% endfor %}
+        </svg>
+      </div>
+    {% else %}
+      <p class="text-xs text-gray-500 py-4 text-center">Your progress graph will appear automatically once your first exam or official result is published.</p>
+    {% endif %}
+  </div>
+
   {% set off_recs = official_result_records if official_result_records is defined else [] %}
   <div class="vs-card p-5 sm:p-6 space-y-4 border-emerald-200">
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -449,43 +570,111 @@
   {% endif %}
 </div>
 
-<!-- TAB 6: CLASS TIMETABLE -->
+<!-- TAB 6: CLASS TIMETABLE (DAY-WISE WITH TODAY HIGHLIGHTED) -->
 <div data-st-panel="timetable" class="hidden space-y-4">
-  <div class="vs-card p-6">
-    <div class="divide-y text-xs">
-      {% for t in timetable %}
-        <div class="py-3 flex justify-between items-center">
-          <div>
-            <span class="font-bold text-[#0D3B26]">{{ t.day_of_week }} — Period {{ t.period_no }}</span>
-            <span class="text-gray-500 ml-2">{{ t.start_time }} – {{ t.end_time }}</span>
+  {% if timetable_days %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+      {% for day_name, day_slots in timetable_days %}
+        {% set is_today = (day_name == today_day_name) %}
+        <div class="vs-card p-5 space-y-3 {{ 'border-2 border-emerald-600 bg-emerald-50/30' if is_today else '' }}">
+          <div class="flex items-center justify-between border-b pb-2">
+            <h3 class="font-extrabold text-sm text-[#0D3B26]">{{ day_name }}</h3>
+            {% if is_today %}
+              <span class="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">TODAY</span>
+            {% endif %}
           </div>
-          <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-900 font-bold">{{ t.subject.name }}</span>
+          <div class="space-y-2">
+            {% for sl in day_slots %}
+              <div class="p-3 rounded-xl bg-white border flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-bold text-[#0D3B26]">{{ sl.subject.name if sl.subject else 'Subject' }}</div>
+                  <div class="text-[11px] text-gray-500">
+                    P{{ sl.period_no }} &middot; {{ sl.start_time }}–{{ sl.end_time }}
+                    {% if sl.teacher %} &middot; {{ sl.teacher.full_name }}{% endif %}
+                  </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-[#F7F6F2] text-[#0D3B26] font-semibold shrink-0">{{ sl.room_no or 'TBA' }}</span>
+              </div>
+            {% endfor %}
+          </div>
         </div>
-      {% else %}
-        <p class="text-xs text-gray-500 py-4 text-center">No timetable slots configured for your section yet.</p>
       {% endfor %}
     </div>
-  </div>
+  {% else %}
+    <div class="vs-card p-8 text-center text-xs text-gray-500">No timetable periods scheduled for your class yet.</div>
+  {% endif %}
 </div>
 
-<!-- TAB 7: LIBRARY BOOKS -->
-<div data-st-panel="library" class="hidden space-y-4">
-  <div class="vs-card p-6 space-y-3">
-    {% for b in books %}
-      <div class="p-4 rounded-xl bg-[#F7F6F2] text-xs flex justify-between items-center">
-        <div class="flex items-center gap-2.5">
-          {{ ui_icon('library', 16) }}
+<!-- TAB 7: LIBRARY BOOKS (ISSUED, DUE, FINE, HISTORY & RESERVE) -->
+<div data-st-panel="library" class="hidden space-y-4 text-xs">
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="vs-card p-4"><div class="text-gray-500 font-bold uppercase text-[10px]">Currently Issued</div><div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ lib_summary.active_issues|length if lib_summary else 0 }}</div></div>
+    <div class="vs-card p-4"><div class="text-gray-500 font-bold uppercase text-[10px]">Live Fine Due</div><div class="text-2xl font-extrabold mt-1 {{ 'text-red-600' if lib_summary and lib_summary.total_live_fine > 0 else 'text-emerald-700' }}">₹{{ '%.0f'|format(lib_summary.total_live_fine if lib_summary else 0) }}</div><div class="text-[11px] text-gray-400">Rate: ₹{{ '%g'|format(lib_summary.fine_rate if lib_summary else 5) }}/day</div></div>
+    <div class="vs-card p-4"><div class="text-gray-500 font-bold uppercase text-[10px]">Returned History</div><div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ lib_summary.history_issues|length if lib_summary else 0 }}</div></div>
+  </div>
+
+  <div class="vs-card p-5 space-y-3">
+    <h3 class="font-extrabold text-sm text-[#0D3B26]">Currently Issued Books</h3>
+    {% if lib_summary and lib_summary.active_issues %}
+      {% for item in lib_summary.active_issues %}
+        <div class="p-4 rounded-xl {{ 'bg-red-50 border border-red-200' if item.overdue_days > 0 else 'bg-[#F7F6F2] border' }} flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div class="font-bold text-[#0D3B26]">{{ b.book.title }}</div>
-            <div class="text-gray-500">Issued: {{ b.issue_date.strftime('%d %b %Y') if b.issue_date else '-' }}</div>
+            <div class="font-bold text-sm text-[#0D3B26]">{{ item.issue.book.title if item.issue.book else 'Book' }}</div>
+            <div class="text-gray-600 mt-0.5">
+              Issued: {{ item.issue.issue_date.strftime('%d %b %Y') if item.issue.issue_date else '-' }} &middot;
+              Due: <strong class="{{ 'text-red-700' if item.overdue_days > 0 else '' }}">{{ item.issue.due_date.strftime('%d %b %Y') if item.issue.due_date else '-' }}</strong>
+            </div>
+          </div>
+          <div class="text-right">
+            {% if item.overdue_days > 0 %}
+              <span class="px-2.5 py-1 rounded-full bg-red-600 text-white font-bold">Overdue {{ item.overdue_days }}d &middot; Fine ₹{{ '%.0f'|format(item.live_fine) }}</span>
+            {% else %}
+              <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold">Issued (On Time)</span>
+            {% endif %}
           </div>
         </div>
-        <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-bold">{{ b.status }}</span>
-      </div>
+      {% endfor %}
     {% else %}
-      <p class="text-xs text-gray-500 py-4 text-center">No library books issued to your account right now.</p>
+      <p class="text-gray-500 py-3 text-center">No library books currently issued to you.</p>
+    {% endif %}
+  </div>
+
+  {% if lib_summary and lib_summary.history_issues %}
+  <div class="vs-card p-5 space-y-2.5">
+    <h3 class="font-extrabold text-sm text-[#0D3B26]">Return History</h3>
+    {% for h in lib_summary.history_issues %}
+      <div class="p-3 rounded-xl bg-[#F7F6F2] flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <div class="font-bold text-[#0D3B26]">{{ h.book.title if h.book else 'Book' }}</div>
+          <div class="text-gray-500">Returned: {{ h.return_date.strftime('%d %b %Y') if h.return_date else '-' }}</div>
+        </div>
+        <span class="px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-700 font-bold">Returned{% if h.fine_amount %} · Fine ₹{{ '%.0f'|format(h.fine_amount) }}{% endif %}</span>
+      </div>
     {% endfor %}
   </div>
+  {% endif %}
+
+  {% if lib_summary and lib_summary.reservable_books %}
+  <div class="vs-card p-5 space-y-2.5">
+    <h3 class="font-extrabold text-sm text-[#0D3B26]">Reserve Checked-Out Books</h3>
+    {% for bk in lib_summary.reservable_books %}
+      <div class="p-3 rounded-xl bg-[#F7F6F2] flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <div class="font-bold text-[#0D3B26]">{{ bk.title }}</div>
+          <div class="text-gray-500">{{ bk.author }} &middot; 0 copies currently available</div>
+        </div>
+        {% if bk.id in lib_summary.reserved_book_ids %}
+          <span class="px-3 py-1 rounded-xl bg-amber-100 text-amber-800 font-bold">Reserved</span>
+        {% else %}
+          <form method="POST" action="{{ url_for('portals.student_reserve_book', book_id=bk.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Reserve Book</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
 </div>
 
 <!-- TAB 8: CAMPUS NOTICES -->
@@ -498,6 +687,186 @@
       </div>
     {% else %}
       <p class="text-xs text-gray-500 py-4 text-center">No campus notices posted yet.</p>
+    {% endfor %}
+  </div>
+</div>
+
+
+<!-- TAB 9: MY ATTENDANCE -->
+<div data-st-panel="attendance" class="hidden space-y-5 text-xs">
+  {% if att_summary and att_summary.below_75 %}
+    <div class="p-4 rounded-2xl bg-red-50 border-2 border-red-300 text-red-900 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <div class="font-extrabold text-sm">Defaulter Notice: Attendance Below 75% ({{ att_summary.overall_pct }}%)</div>
+        <p class="mt-0.5">Minimum 75% attendance is required for semester examination eligibility. Please attend upcoming lectures regularly.</p>
+      </div>
+      <span class="px-3 py-1 rounded-full bg-red-600 text-white font-extrabold">ACTION NEEDED</span>
+    </div>
+  {% endif %}
+
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="vs-card p-5">
+      <div class="text-[10px] font-bold uppercase text-gray-500">Overall Attendance</div>
+      <div class="text-2xl font-extrabold mt-1 {{ 'text-red-600' if att_summary and att_summary.below_75 else 'text-emerald-700' }}">
+        {{ (att_summary.overall_pct ~ '%') if (att_summary and att_summary.overall_pct is not none) else '—' }}
+      </div>
+    </div>
+    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Present</div><div class="text-2xl font-extrabold text-emerald-700 mt-1">{{ att_summary.present if att_summary else 0 }}</div></div>
+    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Late</div><div class="text-2xl font-extrabold text-amber-600 mt-1">{{ att_summary.late if att_summary else 0 }}</div></div>
+    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Absent</div><div class="text-2xl font-extrabold text-red-600 mt-1">{{ att_summary.absent if att_summary else 0 }}</div></div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+    <!-- Subject-wise Attendance -->
+    <div class="vs-card p-5 space-y-3">
+      <h3 class="font-extrabold text-sm text-[#0D3B26]">Subject-Wise Attendance</h3>
+      {% if att_summary and att_summary.subject_rows %}
+        <div class="space-y-3">
+          {% for sr in att_summary.subject_rows %}
+            <div class="space-y-1">
+              <div class="flex justify-between">
+                <span class="font-bold text-[#0D3B26]">{{ sr.name }}</span>
+                <span class="font-extrabold {{ 'text-red-600' if sr.pct < 75 else 'text-emerald-700' }}">{{ sr.pct }}% ({{ sr.present + sr.late }}/{{ sr.total }})</span>
+              </div>
+              <div class="w-full h-2.5 rounded-full bg-gray-100 overflow-hidden">
+                <div class="h-full rounded-full {{ 'bg-red-500' if sr.pct < 75 else 'bg-emerald-600' }}" style="width: {{ sr.pct }}%;"></div>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-gray-500 py-4 text-center">No attendance marked yet.</p>
+      {% endif %}
+    </div>
+
+    <!-- Month Calendar -->
+    <div class="vs-card p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-[#0D3B26]">Attendance Calendar — {{ att_summary.month_label if att_summary else '' }}</h3>
+        <div class="flex items-center gap-2 text-[10px] font-bold">
+          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">P</span>
+          <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800">L</span>
+          <span class="px-2 py-0.5 rounded bg-red-100 text-red-700">A</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-7 gap-1.5 text-center text-[11px]">
+        {% for wd in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}
+          <div class="font-bold text-gray-400 py-1">{{ wd }}</div>
+        {% endfor %}
+        {% if att_summary %}
+          {% for week in att_summary.weeks %}
+            {% for cell in week %}
+              {% if cell.day == 0 %}
+                <div class="h-9"></div>
+              {% else %}
+                <div class="h-9 rounded-xl flex flex-col items-center justify-center border {{ 'bg-emerald-100 border-emerald-300 text-emerald-900 font-bold' if cell.status == 'Present' else ('bg-amber-100 border-amber-300 text-amber-900 font-bold' if cell.status == 'Late' else ('bg-red-100 border-red-300 text-red-800 font-bold' if cell.status == 'Absent' else 'bg-white border-gray-100 text-gray-600')) }} {{ 'ring-2 ring-[#0D3B26]' if cell.is_today else '' }}">
+                  <span>{{ cell.day }}</span>
+                  {% if cell.status %}<span class="text-[9px] leading-none">{{ cell.status[0] }}</span>{% endif %}
+                </div>
+              {% endif %}
+            {% endfor %}
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 10: FEES & ONLINE UPI PAYMENT -->
+<div data-st-panel="fees" class="hidden space-y-5 text-xs">
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Total Fees</div><div class="text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ '%.0f'|format(fee_summary.total_fee if fee_summary else 0) }}</div></div>
+    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Total Paid</div><div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ '%.0f'|format(fee_summary.total_paid if fee_summary else 0) }}</div></div>
+    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Balance Due</div><div class="text-2xl font-extrabold mt-1 {{ 'text-red-600' if fee_summary and fee_summary.total_due > 0 else 'text-emerald-700' }}">₹{{ '%.0f'|format(fee_summary.total_due if fee_summary else 0) }}</div></div>
+  </div>
+
+  <div class="vs-card p-5 space-y-3">
+    <h3 class="font-extrabold text-sm text-[#0D3B26]">Fee Invoices (Pay Directly via UPI — No OTP Required)</h3>
+    <div class="space-y-2.5">
+      {% if fee_summary and fee_summary.invoices %}
+        {% for inv in fee_summary.invoices %}
+          {% set inv_due = (inv.total_amount or 0) - (inv.discount_amount or 0) + (inv.late_fee or 0) - (inv.paid_amount or 0) %}
+          <div class="p-4 rounded-xl bg-[#F7F6F2] border flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-bold text-sm text-[#0D3B26]">{{ inv.fee_label }}</div>
+              <div class="text-gray-500 mt-0.5">Invoice: <span class="font-mono">{{ inv.invoice_no }}</span> &middot; Due: {{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '-' }}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-1 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-800' if inv_due <= 0 else 'bg-amber-100 text-amber-900' }}">
+                {{ 'Paid' if inv_due <= 0 else ('Due ₹' ~ ('%.0f'|format(inv_due))) }}
+              </span>
+              {% if inv_due > 0 %}
+                <form method="POST" action="{{ url_for('portals.student_pay_fee_upi', invoice_id=inv.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="vs-btn-primary px-4 py-2 text-xs font-bold">Pay ₹{{ '%.0f'|format(inv_due) }} via UPI &rarr;</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="text-gray-500 py-4 text-center">No fee invoices generated for your account yet.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="vs-card p-5 space-y-3">
+    <h3 class="font-extrabold text-sm text-[#0D3B26]">Payment History &amp; Official Receipts</h3>
+    {% if fee_summary and fee_summary.receipts %}
+      <div class="space-y-2">
+        {% for rec in fee_summary.receipts %}
+          <div class="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-[#0D3B26]">Receipt {{ rec.receipt_no }} &middot; ₹{{ '%.0f'|format(rec.amount) }}</div>
+              <div class="text-gray-500">{{ rec.mode }} &middot; {{ rec.created_at.strftime('%d %b %Y, %I:%M %p') if rec.created_at else '' }}</div>
+            </div>
+            <a href="{{ url_for('portals.student_fee_receipt_pdf', receipt_id=rec.id) }}" class="px-3.5 py-1.5 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Download Receipt PDF &darr;</a>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-gray-500 py-3 text-center">No fee receipts yet. Paid invoices will appear here for PDF download.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- TAB 11: CERTIFICATES (REQUEST, TRACK & DOWNLOAD PDF) -->
+<div data-st-panel="certificates" class="hidden space-y-5 text-xs">
+  <div class="vs-card p-5 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-extrabold text-sm text-[#0D3B26]">Request Official Certificate (Bonafide / Leaving TC)</h3>
+      <a href="{{ url_for('portals.student_id_card') }}" class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0D3B26] font-bold hover:bg-emerald-100">Open My ID Card &rarr;</a>
+    </div>
+    <form method="POST" action="{{ url_for('portals.student_request_certificate') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="cert_type" class="px-3 py-2 border rounded-xl bg-white font-semibold">
+        <option value="Bonafide Certificate">Bonafide Certificate</option>
+        <option value="Transfer Certificate (TC)">Transfer Certificate (TC)</option>
+        <option value="Leaving Certificate (LC)">Leaving Certificate (LC)</option>
+        <option value="Character Certificate">Character Certificate</option>
+      </select>
+      <input name="reason" required placeholder="Purpose (e.g. Scholarship / Passport / Bank)" class="px-3 py-2 border rounded-xl bg-white">
+      <button type="submit" class="vs-btn-primary py-2 font-bold">Submit Certificate Request</button>
+    </form>
+  </div>
+
+  <div class="vs-card p-5 space-y-3">
+    <h3 class="font-extrabold text-sm text-[#0D3B26]">My Certificate Requests ({{ cert_requests|length }})</h3>
+    {% for cr in cert_requests %}
+      <div class="p-4 rounded-xl bg-[#F7F6F2] border flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="font-bold text-sm text-[#0D3B26]">{{ cr.cert_type }}{% if cr.certificate_no %} <span class="font-mono text-xs text-emerald-700">({{ cr.certificate_no }})</span>{% endif %}</div>
+          <div class="text-gray-500 mt-0.5">{{ cr.reason or 'Standard request' }} &middot; Requested {{ cr.created_at.strftime('%d %b %Y') if cr.created_at else '' }}</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-1 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-800' if cr.status == 'Approved' else ('bg-red-100 text-red-700' if cr.status == 'Rejected' else 'bg-amber-100 text-amber-800') }}">{{ cr.status }}</span>
+          {% if cr.status == 'Approved' and cr.certificate_no %}
+            <a href="{{ url_for('portals.student_certificate_pdf', req_id=cr.id) }}" class="vs-btn-primary px-3.5 py-1.5 font-bold">Download PDF &darr;</a>
+          {% endif %}
+        </div>
+      </div>
+    {% else %}
+      <p class="text-gray-500 py-4 text-center">No certificate requests submitted yet.</p>
     {% endfor %}
   </div>
 </div>

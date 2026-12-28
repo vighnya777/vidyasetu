@@ -243,6 +243,36 @@ def _sync_env_admins(school):
 
 
 
+def _apply_v46_migrations():
+    try:
+        insp = inspect(db.engine)
+        existing_tables = set(insp.get_table_names())
+        v46_cols = [
+            ("attendance_students", "subject_id", "INTEGER"),
+            ("homework", "attachment_path", "VARCHAR(255) DEFAULT ''"),
+            ("homework", "max_marks", "FLOAT DEFAULT 100.0"),
+            ("homework_submissions", "marks_obtained", "FLOAT"),
+            ("homework_submissions", "attachment_path", "VARCHAR(255) DEFAULT ''"),
+            ("homework_submissions", "submitted_at", "TIMESTAMP"),
+            ("homework_submissions", "graded_at", "TIMESTAMP"),
+            ("homework_submissions", "graded_by", "INTEGER"),
+            ("homework_submissions", "is_late", "BOOLEAN DEFAULT FALSE"),
+            ("study_materials", "file_path", "VARCHAR(255) DEFAULT ''"),
+            ("study_materials", "downloads_count", "INTEGER DEFAULT 0"),
+            ("certificates", "verify_token", "VARCHAR(64) DEFAULT ''"),
+        ]
+        for tbl, col, ctype in v46_cols:
+            try:
+                existing = {c["name"] for c in insp.get_columns(tbl)} if tbl in existing_tables else set()
+                if tbl in existing_tables and col not in existing:
+                    db.session.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col} {ctype}"))
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
+    except Exception:
+        db.session.rollback()
+
+
 def _audit_and_fix_fourier_quiz_keys():
     """
     Idempotent startup audit for Fourier / series MCQ answer keys:
@@ -530,6 +560,7 @@ def _ensure_perf_indexes():
         "CREATE INDEX IF NOT EXISTS ix_student_result_records_session ON student_result_records (session_id, student_id)",
         "CREATE INDEX IF NOT EXISTS ix_student_subject_marks_record ON student_subject_marks (record_id, subject_id)",
         "CREATE INDEX IF NOT EXISTS ix_quiz_attempts_quiz_status ON quiz_attempts (quiz_id, status)",
+        "CREATE INDEX IF NOT EXISTS ix_in_app_notifications_user_read ON in_app_notifications (user_id, is_read, created_at)",
     ]
     for sql in stmts:
         try:
@@ -544,6 +575,7 @@ def ensure_database_ready(app):
     with app.app_context():
         db.create_all()
         _apply_safe_migrations()
+        _apply_v46_migrations()
         _audit_and_fix_fourier_quiz_keys()
         _deactivate_legacy_parent_accounts()
         _clean_legacy_cms_and_templates()
@@ -584,7 +616,6 @@ def ensure_database_ready(app):
             ("Librarian", "librarian"),
             ("Transport Manager", "transport_manager"),
             ("Receptionist", "receptionist"),
-            ("Parent", "parent"),
             ("Student", "student"),
         ]
         roles = {}

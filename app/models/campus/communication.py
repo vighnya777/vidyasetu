@@ -73,3 +73,18 @@ class PtmBooking(TimestampMixin, db.Model):
     slot = db.relationship("PtmSlot")
     student = db.relationship("Student")
     parent = db.relationship("Parent")
+
+
+class InAppNotification(TimestampMixin, db.Model):
+    __tablename__ = "in_app_notifications"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    category = db.Column(db.String(40), default="general", index=True)
+    title = db.Column(db.String(180), nullable=False)
+    body = db.Column(db.Text, default="")
+    link_url = db.Column(db.String(255), default="")
+    is_read = db.Column(db.Boolean, default=False, index=True)
+    read_at = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship("User")

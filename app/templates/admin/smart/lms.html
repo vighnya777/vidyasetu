@@ -1,15 +1,16 @@
 {% extends 'base_admin.html' %}
-{% block title %}Study Material & LMS{% endblock %}
-{% block page_title %}Study Materials & Student Homework Review{% endblock %}
+{% block title %}LMS, Assignments &amp; Study Materials{% endblock %}
+{% block page_title %}Assignments, Study Materials &amp; Submission Grading{% endblock %}
 {% block content %}
-<div class="space-y-6">
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
-    <div class="vs-card p-6 space-y-3">
-      <h2 class="font-bold text-sm text-[#0D3B26]">Upload Study Material</h2>
-      <form method="POST" enctype="multipart/form-data" class="space-y-2.5">
+<div class="space-y-6 text-xs">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- Create Assignment -->
+    <div class="vs-card p-5 space-y-3">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Create Assignment / Homework</h2>
+      <form method="POST" action="{{ url_for('academics.add_homework') }}" enctype="multipart/form-data" class="space-y-2.5">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="action" value="add_material">
-        <input name="title" required placeholder="Chapter / Topic Title" class="w-full px-3 py-2 border rounded-xl">
+        <input type="hidden" name="kind" value="Assignment">
+        <input name="title" required placeholder="Assignment Title" class="w-full px-3 py-2 border rounded-xl">
         <div class="grid grid-cols-2 gap-2">
           <select name="class_id" required class="px-3 py-2 border rounded-xl bg-white">
             {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
@@ -18,64 +19,126 @@
             {% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
           </select>
         </div>
-        <textarea name="description" rows="2" placeholder="Summary / study instructions..." class="w-full px-3 py-2 border rounded-xl"></textarea>
-        <input name="resource_url" placeholder="Video / Reference URL (optional)" class="w-full px-3 py-2 border rounded-xl">
-        <input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" class="w-full px-3 py-2 border rounded-xl">
-        <button class="w-full vs-btn-primary py-2.5">Publish Material</button>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-gray-500">Due Date</label><input type="date" name="due_date" required class="w-full mt-0.5 px-3 py-2 border rounded-xl"></div>
+          <div><label class="text-gray-500">Max Marks</label><input type="number" step="0.5" min="1" name="max_marks" value="20" class="w-full mt-0.5 px-3 py-2 border rounded-xl"></div>
+        </div>
+        <textarea name="description" rows="2" placeholder="Instructions &amp; submission guidelines..." class="w-full px-3 py-2 border rounded-xl"></textarea>
+        <div>
+          <label class="text-gray-500">Attachment (PDF / Image / DOCX, max 5 MB)</label>
+          <input type="file" name="attachment_file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx" class="w-full mt-0.5 px-3 py-1.5 border rounded-xl bg-white">
+        </div>
+        <button type="submit" class="w-full vs-btn-primary py-2.5 font-bold">Publish Assignment &amp; Notify Students</button>
       </form>
     </div>
 
-    <div class="lg:col-span-2 space-y-6">
-      <div class="vs-card p-6 overflow-x-auto">
-        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Published Study Materials ({{ materials|length }})</h2>
-        <table class="w-full text-xs text-left">
-          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Title</th><th class="pb-2">Class / Subject</th><th class="pb-2">Resource</th></tr></thead>
-          <tbody class="divide-y">
-            {% for m in materials %}
-              <tr>
-                <td class="py-2 font-semibold">{{ m.title }}<div class="text-gray-500 font-normal">{{ m.description }}</div></td>
-                <td class="py-2">{{ m.school_class.name if m.school_class else '-' }} · {{ m.subject.name if m.subject else '-' }}</td>
-                <td class="py-2">
-                  {% if m.resource_url %}<a href="{{ m.resource_url }}" target="_blank" class="text-emerald-700 font-semibold hover:underline">Open Link ↗</a>{% endif %}
-                  {% if m.file_name %}<div class="text-gray-500 font-mono">{{ m.file_name }}</div>{% endif %}
-                </td>
-              </tr>
-            {% else %}
-              <tr><td colspan="3" class="py-4 text-center text-gray-400">No study materials uploaded yet.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+    <!-- Upload Study Material -->
+    <div class="vs-card p-5 space-y-3">
+      <h2 class="font-bold text-sm text-[#0D3B26]">Upload Study Material (Notes / Video Link)</h2>
+      <form method="POST" enctype="multipart/form-data" class="space-y-2.5">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="add_material">
+        <input name="title" required placeholder="Material Title (e.g. Unit 1 Lecture Slides)" class="w-full px-3 py-2 border rounded-xl">
+        <div class="grid grid-cols-2 gap-2">
+          <select name="class_id" required class="px-3 py-2 border rounded-xl bg-white">
+            {% for c in classes %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          </select>
+          <select name="subject_id" required class="px-3 py-2 border rounded-xl bg-white">
+            {% for s in subjects %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <textarea name="description" rows="2" placeholder="Brief summary..." class="w-full px-3 py-2 border rounded-xl"></textarea>
+        <input name="resource_url" placeholder="Video / Reference URL (optional)" class="w-full px-3 py-2 border rounded-xl">
+        <div>
+          <label class="text-gray-500">Upload File (PDF / Image / Doc)</label>
+          <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" class="w-full mt-0.5 px-3 py-1.5 border rounded-xl bg-white">
+        </div>
+        <button type="submit" class="w-full vs-btn-primary py-2.5 font-bold">Publish Study Material</button>
+      </form>
+    </div>
+  </div>
 
-      <div class="vs-card p-6 overflow-x-auto">
-        <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Student Homework Submissions ({{ submissions|length }})</h2>
-        <table class="w-full text-xs text-left">
-          <thead><tr class="text-gray-500 border-b"><th class="pb-2">Student</th><th class="pb-2">Homework & Answer</th><th class="pb-2">Review & Remarks</th></tr></thead>
-          <tbody class="divide-y">
-            {% for sub in submissions %}
-              <tr>
-                <td class="py-2 font-semibold">{{ sub.student.full_name if sub.student else '-' }}<div class="text-gray-400">{{ sub.status }}</div></td>
-                <td class="py-2">
-                  <div class="font-semibold">{{ sub.homework.title if sub.homework else '-' }}</div>
-                  <div class="text-gray-600">{{ sub.answer_text or sub.attachment_name }}</div>
-                </td>
-                <td class="py-2">
-                  <form method="POST" class="flex gap-1 items-center">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="action" value="review_submission">
-                    <input type="hidden" name="submission_id" value="{{ sub.id }}">
-                    <input name="grade" value="{{ sub.grade or 'A' }}" class="w-14 px-2 py-1 border rounded-lg">
-                    <input name="teacher_remarks" value="{{ sub.teacher_remarks }}" placeholder="Remarks..." class="px-2 py-1 border rounded-lg">
-                    <button class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-semibold">Save</button>
-                  </form>
-                </td>
-              </tr>
-            {% else %}
-              <tr><td colspan="3" class="py-4 text-center text-gray-400">No student submissions yet.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+  <!-- Student Submissions & Grading -->
+  <div class="vs-card p-5 space-y-3">
+    <h2 class="font-bold text-sm text-[#0D3B26]">Student Assignment Submissions ({{ submissions|length }})</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="text-gray-500 border-b bg-[#F7F6F2]">
+            <th class="py-2 px-3">Student</th>
+            <th class="py-2 px-3">Assignment &amp; Submission</th>
+            <th class="py-2 px-3">Status</th>
+            <th class="py-2 px-3">Grade &amp; Feedback</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          {% for sub in submissions %}
+            <tr>
+              <td class="py-2.5 px-3 font-semibold text-[#0D3B26]">
+                {{ sub.student.full_name if sub.student else '-' }}
+                <div class="text-[11px] text-gray-500 font-normal">Roll {{ sub.student.roll_number if sub.student else '-' }}</div>
+              </td>
+              <td class="py-2.5 px-3">
+                <div class="font-semibold">{{ sub.homework.title if sub.homework else '-' }}</div>
+                {% if sub.answer_text %}<div class="text-gray-600 mt-0.5">{{ sub.answer_text[:120] }}</div>{% endif %}
+                {% if sub.attachment_name %}
+                  <a href="{{ url_for('smart.download_submission_file', sub_id=sub.id) }}" class="inline-block mt-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200 hover:bg-emerald-100">Download: {{ sub.attachment_name }}</a>
+                {% endif %}
+              </td>
+              <td class="py-2.5 px-3">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ 'bg-emerald-100 text-emerald-800' if sub.status in ('Graded','Reviewed') else ('bg-amber-100 text-amber-800' if sub.is_late else 'bg-blue-100 text-blue-800') }}">
+                  {{ sub.status }}{% if sub.is_late %} · Late{% endif %}
+                </span>
+                {% if sub.marks_obtained is not none %}
+                  <div class="text-[11px] font-bold text-[#0D3B26] mt-1">{{ '%g'|format(sub.marks_obtained) }} / {{ '%g'|format(sub.homework.max_marks or 100) if sub.homework else 100 }}</div>
+                {% endif %}
+              </td>
+              <td class="py-2.5 px-3">
+                <form method="POST" class="flex flex-wrap items-center gap-1.5">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="review_submission">
+                  <input type="hidden" name="submission_id" value="{{ sub.id }}">
+                  <input type="number" step="0.5" min="0" name="marks_obtained" value="{{ '%g'|format(sub.marks_obtained) if sub.marks_obtained is not none else '' }}" placeholder="Marks" class="w-20 px-2 py-1.5 border rounded-lg">
+                  <input name="grade" value="{{ sub.grade or 'A' }}" placeholder="Grade" class="w-16 px-2 py-1.5 border rounded-lg">
+                  <input name="teacher_remarks" value="{{ sub.teacher_remarks or '' }}" placeholder="Feedback for student..." class="flex-1 min-w-[140px] px-2 py-1.5 border rounded-lg">
+                  <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Save Grade</button>
+                </form>
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="py-6 text-center text-gray-400">No student submissions yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Published Study Materials -->
+  <div class="vs-card p-5 space-y-3">
+    <h2 class="font-bold text-sm text-[#0D3B26]">Published Study Materials ({{ materials|length }})</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="text-gray-500 border-b bg-[#F7F6F2]">
+            <th class="py-2 px-3">Title</th>
+            <th class="py-2 px-3">Class &amp; Subject</th>
+            <th class="py-2 px-3">Downloads</th>
+            <th class="py-2 px-3">Resource</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          {% for m in materials %}
+            <tr>
+              <td class="py-2 px-3 font-semibold text-[#0D3B26]">{{ m.title }}</td>
+              <td class="py-2 px-3">{{ m.school_class.name if m.school_class else '-' }} &middot; {{ m.subject.name if m.subject else '-' }}</td>
+              <td class="py-2 px-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">{{ m.downloads_count or 0 }}</span></td>
+              <td class="py-2 px-3">{{ m.file_name or m.resource_url or '-' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="4" class="py-6 text-center text-gray-400">No study materials uploaded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 </div>

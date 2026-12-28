@@ -74,6 +74,8 @@ class Homework(TimestampMixin, db.Model):
     description = db.Column(db.Text, default="")
     due_date = db.Column(db.Date, nullable=False)
     attachment_url = db.Column(db.String(255), default="")
+    attachment_path = db.Column(db.String(255), default="")
+    max_marks = db.Column(db.Float, default=100.0)
     kind = db.Column(db.String(30), default="Homework")  # Homework, Diary, Syllabus, Study Material
 
     school_class = db.relationship("SchoolClass")

@@ -330,6 +330,19 @@ def session_detail(session_id):
                 new_val={"status": "Published"},
             )
             sent = dispatch_publish_notifications(g.school, sess, base_url=request.url_root.rstrip("/"))
+            try:
+                from app.services.messaging.notification_service import notify_class_students
+                notify_class_students(
+                    sid,
+                    sess.section_id,
+                    f"Result Published: {sess.title}",
+                    f"Official results for {sess.title} ({sess.class_label}) are now available in your portal.",
+                    category="result",
+                    link="/student?tab=results",
+                    send_email_copy=False,
+                )
+            except Exception:
+                pass
             sess.notifications_sent_at = datetime.utcnow()
             db.session.commit()
             flash(

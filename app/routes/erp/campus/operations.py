@@ -65,20 +65,40 @@ def library():
             else:
                 flash("No available copies.", "danger")
         elif action == "return_book":
+            from app.core.runtime.toggles import get_library_fine_rate
             issue = BookIssue.query.filter_by(id=request.form.get("issue_id", type=int), school_id=sid).first()
             if issue and issue.status == "Issued":
+                ret_str = request.form.get("return_date", "").strip()
+                ret_dt = datetime.strptime(ret_str, "%Y-%m-%d").date() if ret_str else date.today()
+                fine_rate = get_library_fine_rate(sid)
+                overdue_days = max(0, (ret_dt - issue.due_date).days) if issue.due_date else 0
                 issue.status = "Returned"
-                issue.return_date = date.today()
-                issue.fine_amount = max(0, (date.today() - issue.due_date).days) * 5.0
-                issue.book.available_copies += 1
+                issue.return_date = ret_dt
+                issue.fine_amount = round(overdue_days * fine_rate, 2)
+                issue.book.available_copies = min(issue.book.total_copies, (issue.book.available_copies or 0) + 1)
                 db.session.commit()
-                flash(f"Book returned. Late fine: INR {issue.fine_amount:.0f}.", "success")
+                flash(f"Book returned on {ret_dt.strftime('%d %b %Y')}. Late fine: ₹{issue.fine_amount:.0f} ({overdue_days} overdue day(s) × ₹{fine_rate:g}/day).", "success")
         return redirect(url_for("operations.library"))
 
+    from app.core.runtime.toggles import get_library_fine_rate
+    from app.models import BookReservation
+    fine_rate = get_library_fine_rate(sid)
+    today = date.today()
+    all_issues = BookIssue.query.filter_by(school_id=sid).order_by(BookIssue.created_at.desc()).all()
+    overdue_issues = []
+    for iss in all_issues:
+        if iss.status == "Issued" and iss.due_date and iss.due_date < today:
+            od_days = (today - iss.due_date).days
+            overdue_issues.append({"issue": iss, "days": od_days, "fine": round(od_days * fine_rate, 2)})
+    reservations = BookReservation.query.filter_by(school_id=sid, status="Active").order_by(BookReservation.created_at.desc()).all()
     return render_template(
         "admin/library.html",
         books=Book.query.filter_by(school_id=sid).all(),
-        issues=BookIssue.query.filter_by(school_id=sid).order_by(BookIssue.created_at.desc()).all(),
+        issues=all_issues,
+        overdue_issues=overdue_issues,
+        reservations=reservations,
+        fine_rate=fine_rate,
+        today_iso=today.isoformat(),
         students=Student.query.filter_by(school_id=sid, status="Active").all(),
     )
 
@@ -384,10 +404,13 @@ def reports():
         category_counts[s.category] = category_counts.get(s.category, 0) + 1
         if s.is_rte:
             rte_count += 1
+    from app.services.system.analytics_service import get_admin_analytics
+    analytics = get_admin_analytics(sid)
     return render_template(
         "admin/reports.html",
         total_students=len(students),
         gender_counts=gender_counts,
         category_counts=category_counts,
         rte_count=rte_count,
+        analytics=analytics,
     )

@@ -226,6 +226,12 @@ def create_app(config_class=Config):
             return re.sub(r"\b\d{4,8}\b", "••••••", s)
         return s
 
+    def _get_unread_notifs():
+        if not getattr(current_user, "is_authenticated", False):
+            return 0
+        from app.services.messaging.notification_service import get_unread_count
+        return get_unread_count(current_user.id)
+
     @app.context_processor
     def inject_globals():
         school = getattr(g, "school", None)
@@ -241,6 +247,7 @@ def create_app(config_class=Config):
             "whatsapp_live": Config.whatsapp_live(),
             "upi_gateway_live": Config.upi_gateway_live(),
             "ist_greeting": get_ist_greeting(),
+            "unread_notifications_count": _get_unread_notifs(),
         }
 
     from app.routes.public.site.views import public_bp

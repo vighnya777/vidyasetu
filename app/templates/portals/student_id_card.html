@@ -1,0 +1,51 @@
+{% extends 'base_portal.html' %}
+{% block title %}My ID Card{% endblock %}
+{% block portal_subtitle %}Digital Student ID Card{% endblock %}
+{% block content %}
+<div class="max-w-xl mx-auto space-y-5">
+  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+    <a href="{{ url_for('portals.student_dashboard') }}" class="px-3 py-2 rounded-xl border bg-white text-gray-700 font-semibold hover:bg-gray-50">&larr; Back to Dashboard</a>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="window.print()" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100">Print ID Card</button>
+      <a href="{{ url_for('portals.student_id_card_pdf') }}" class="vs-btn-primary px-4 py-2 font-bold">Download PDF</a>
+    </div>
+  </div>
+
+  <div class="vs-card overflow-hidden border-2 border-[#0D3B26] shadow-lg">
+    <div class="bg-[#0D3B26] text-white px-6 py-4 flex items-center justify-between">
+      <div>
+        <div class="font-extrabold text-base tracking-tight">{{ school.name if school else 'VidyaSetu' }}</div>
+        <div class="text-[11px] text-emerald-200">{{ school.tagline if school else 'Smart Campus. Brighter Future.' }}</div>
+      </div>
+      <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-100 text-[10px] font-bold uppercase">Student ID</span>
+    </div>
+    <div class="p-6 bg-white flex flex-col sm:flex-row items-center gap-6">
+      <div class="shrink-0 text-center">
+        {% if current_user.photo_url %}
+          <img src="{{ current_user.photo_url }}" alt="{{ student.full_name }}" class="w-28 h-28 rounded-2xl object-cover border-2 border-emerald-600 shadow">
+        {% else %}
+          <div class="w-28 h-28 rounded-2xl bg-emerald-100 text-[#0D3B26] font-extrabold text-3xl flex items-center justify-center border-2 border-emerald-600">{{ current_user.initials }}</div>
+        {% endif %}
+        <div class="mt-2 text-[10px] font-bold uppercase tracking-wider text-emerald-700">{{ student.status or 'Active' }}</div>
+      </div>
+      <div class="flex-1 space-y-2 text-xs w-full">
+        <div class="text-lg font-extrabold text-[#0D3B26]">{{ student.full_name }}</div>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <div class="p-2 rounded-xl bg-[#F7F6F2]"><div class="text-[10px] text-gray-500">Roll Number</div><div class="font-bold text-[#0D3B26]">{{ student.roll_number or '-' }}</div></div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2]"><div class="text-[10px] text-gray-500">Class / Batch</div><div class="font-bold text-[#0D3B26]">{{ student.class_section }}</div></div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2]"><div class="text-[10px] text-gray-500">Admission No.</div><div class="font-bold font-mono text-[#0D3B26]">{{ student.admission_no }}</div></div>
+          <div class="p-2 rounded-xl bg-[#F7F6F2]"><div class="text-[10px] text-gray-500">Academic Year</div><div class="font-bold text-[#0D3B26]">{{ school.academic_year_label if school else '2026-27' }}</div></div>
+        </div>
+      </div>
+      <div class="shrink-0 text-center p-2.5 rounded-xl bg-[#F7F6F2] border">
+        <img src="data:image/png;base64,{{ qr_b64 }}" alt="Student ID QR" class="w-24 h-24 mx-auto">
+        <div class="text-[9px] text-gray-500 font-semibold mt-1">Scan to Verify</div>
+      </div>
+    </div>
+    <div class="bg-[#F7F6F2] px-6 py-2.5 border-t flex items-center justify-between text-[11px] text-gray-500">
+      <span>{{ school.address if school else '' }}</span>
+      <span class="font-semibold text-[#0D3B26]">Principal / Registrar</span>
+    </div>
+  </div>
+</div>
+{% endblock %}
