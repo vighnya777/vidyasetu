@@ -312,23 +312,38 @@ def student_dashboard():
                 .order_by(Admission.created_at.desc())
                 .all()
             )
+    def _safe_st(name, fn, default):
+        try:
+            return fn()
+        except Exception as _exc:
+            current_app.logger.exception("Student dashboard widget '%s' failed for student=%s: %s", name, getattr(st, "id", None), _exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            return default
+
     from app.services.academic.student_portal_service import (
         build_student_attendance,
         build_student_fees,
         build_student_library,
         build_student_progress_points,
     )
-    att_summary = build_student_attendance(sid, st.id) if st else None
-    fee_summary = build_student_fees(sid, st.id) if st else None
-    lib_summary = build_student_library(sid, st.id) if st else None
-    cert_requests = (
-        CertificateRequest.query.filter_by(school_id=sid, student_id=st.id)
+    att_summary = _safe_st("attendance", lambda: build_student_attendance(sid, st.id), None) if st else None
+    fee_summary = _safe_st("fees", lambda: build_student_fees(sid, st.id), None) if st else None
+    lib_summary = _safe_st("library", lambda: build_student_library(sid, st.id), None) if st else None
+    cert_requests = _safe_st(
+        "certificates",
+        lambda: CertificateRequest.query.filter_by(school_id=sid, student_id=st.id)
         .order_by(CertificateRequest.created_at.desc())
-        .all()
-        if st
-        else []
+        .all(),
+        [],
+    ) if st else []
+    progress_points = _safe_st(
+        "progress_points",
+        lambda: build_student_progress_points(official_result_records, published_quiz_results, cards),
+        [],
     )
-    progress_points = build_student_progress_points(official_result_records, published_quiz_results, cards)
 
     # Group timetable by day with today highlighted
     day_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -1393,3 +1408,31 @@ def teacher_leave_apply():
         )
     flash("Leave application submitted for Admin approval.", "success")
     return redirect(url_for("portals.teacher_dashboard"))
+
+
+@portals_bp.route("/student/attendance")
+@portals_bp.route("/student/fees")
+@portals_bp.route("/student/timetable")
+@portals_bp.route("/student/homework")
+@portals_bp.route("/student/assignments")
+@portals_bp.route("/student/materials")
+@portals_bp.route("/student/library")
+@portals_bp.route("/student/certificates")
+@portals_bp.route("/student/exams")
+@portals_bp.route("/student/notices")
+@login_required
+def student_tab_redirect():
+    seg = request.path.rstrip("/").rsplit("/", 1)[-1].lower()
+    tab_map = {
+        "attendance": "attendance",
+        "fees": "fees",
+        "timetable": "timetable",
+        "homework": "homework",
+        "assignments": "homework",
+        "materials": "materials",
+        "library": "library",
+        "certificates": "certificates",
+        "exams": "exams",
+        "notices": "notices",
+    }
+    return redirect(url_for("portals.student_dashboard") + "#" + tab_map.get(seg, "overview"))

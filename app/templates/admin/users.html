@@ -253,8 +253,10 @@
                         </form>
                       </div>
                     </div>
-                  {% else %}
+                  {% elif u.id == current_user.id %}
                     <span class="text-[11px] text-gray-400">Current Admin</span>
+                  {% else %}
+                    <span class="text-[11px] text-gray-400">Protected Super Admin</span>
                   {% endif %}
                 </div>
               </td>

@@ -121,10 +121,25 @@
                 </form>
               {% else %}
                 <button type="button"
-                  onclick="openEditModal({{ sec.id }}, {{ sec.school_class.name|tojson }}, {{ sec.name|tojson }}, {{ (sec.academic_year or '2026-27')|tojson }}, {{ sec.capacity or 60 }}, {{ sec.class_teacher_id or 'null' }}, {{ (sec.room_no or '')|tojson }})"
+                  data-id="{{ sec.id }}"
+                  data-name="{{ (sec.school_class.name if sec.school_class else '')|e }}"
+                  data-sec="{{ (sec.name or '')|e }}"
+                  data-ay="{{ (sec.academic_year or '2026-27')|e }}"
+                  data-cap="{{ sec.capacity or 60 }}"
+                  data-ct="{{ sec.class_teacher_id or '' }}"
+                  data-room="{{ (sec.room_no or '')|e }}"
+                  onclick="openEditFromBtn(this)"
                   class="px-3 py-1.5 rounded-lg border bg-white hover:bg-gray-50 font-semibold text-[#0D3B26]">Edit</button>
                 <button type="button"
-                  onclick="openDeleteModal({{ sec.id }}, {{ sec.full_name|tojson }}, {{ imp.students }}, {{ imp.timetable }}, {{ imp.assignments }}, {{ imp.results }}, {{ imp.attendance }}, {{ 'true' if imp.can_hard_delete else 'false' }})"
+                  data-id="{{ sec.id }}"
+                  data-fullname="{{ sec.full_name|e }}"
+                  data-stu="{{ imp.students }}"
+                  data-tt="{{ imp.timetable }}"
+                  data-hw="{{ imp.assignments }}"
+                  data-res="{{ imp.results }}"
+                  data-att="{{ imp.attendance }}"
+                  data-canhard="{{ '1' if imp.can_hard_delete else '0' }}"
+                  onclick="openDeleteFromBtn(this)"
                   class="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 font-semibold">Delete / Archive</button>
               {% endif %}
             </td>
@@ -232,6 +247,14 @@
 function closeModals() {
   document.getElementById('editClassModal').classList.add('hidden');
   document.getElementById('deleteClassModal').classList.add('hidden');
+}
+function openEditFromBtn(btn) {
+  const d = btn.dataset;
+  openEditModal(d.id, d.name, d.sec, d.ay, d.cap, d.ct, d.room);
+}
+function openDeleteFromBtn(btn) {
+  const d = btn.dataset;
+  openDeleteModal(d.id, d.fullname, Number(d.stu||0), Number(d.tt||0), Number(d.hw||0), Number(d.res||0), Number(d.att||0), d.canhard === '1');
 }
 function openEditModal(id, name, sec, ay, cap, ctId, room) {
   document.getElementById('editClassForm').action = '/admin/academics/classes/' + id + '/edit';

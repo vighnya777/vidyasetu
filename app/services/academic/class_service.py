@@ -34,18 +34,82 @@ def get_active_sections(school_id: int):
     )
 
 
+def _safe_count(fn) -> int:
+    try:
+        return int(fn() or 0)
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return 0
+
+
+def _safe_group_counts(model, school_id: int, extra_filters=()):
+    """Return {section_id: count} in a single GROUP BY query, degrading safely to {} on schema errors."""
+    try:
+        q = db.session.query(model.section_id, db.func.count(model.id)).filter(
+            model.school_id == school_id,
+            model.section_id.isnot(None),
+            *extra_filters,
+        ).group_by(model.section_id)
+        return {int(sec_id): int(cnt) for sec_id, cnt in q.all() if sec_id is not None}
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return {}
+
+
+def get_all_section_impacts(school_id: int, section_ids=None) -> dict:
+    """Batch-fetch linked counts for all sections in 8 grouped queries instead of 8*N N+1 queries."""
+    stu_all = _safe_group_counts(Student, school_id)
+    stu_act = _safe_group_counts(Student, school_id, (Student.status == "Active",))
+    tt_map = _safe_group_counts(TimetableSlot, school_id)
+    hw_map = _safe_group_counts(Homework, school_id)
+    res_map = _safe_group_counts(ResultSession, school_id)
+    att_map = _safe_group_counts(AttendanceStudent, school_id)
+    patt_map = _safe_group_counts(PeriodAttendance, school_id)
+    subj_map = _safe_group_counts(ClassSubject, school_id)
+
+    keys = set(section_ids) if section_ids is not None else (
+        set(stu_all) | set(tt_map) | set(hw_map) | set(res_map) | set(att_map) | set(patt_map) | set(subj_map)
+    )
+    out = {}
+    for sid in keys:
+        s_cnt = stu_all.get(sid, 0)
+        tt_cnt = tt_map.get(sid, 0)
+        hw_cnt = hw_map.get(sid, 0)
+        r_cnt = res_map.get(sid, 0)
+        a_cnt = att_map.get(sid, 0) + patt_map.get(sid, 0)
+        total_linked = s_cnt + tt_cnt + hw_cnt + r_cnt + a_cnt
+        out[sid] = {
+            "students": s_cnt,
+            "active_students": stu_act.get(sid, 0),
+            "timetable": tt_cnt,
+            "assignments": hw_cnt,
+            "results": r_cnt,
+            "attendance": a_cnt,
+            "subjects": subj_map.get(sid, 0),
+            "total_linked": total_linked,
+            "can_hard_delete": (total_linked == 0),
+        }
+    return out
+
+
 def get_section_impact(school_id: int, section_id: int) -> dict:
     """Return exact linked counts before archiving or deleting a class section."""
-    students_cnt = Student.query.filter_by(school_id=school_id, section_id=section_id).count()
-    active_students_cnt = Student.query.filter_by(school_id=school_id, section_id=section_id, status="Active").count()
-    timetable_cnt = TimetableSlot.query.filter_by(school_id=school_id, section_id=section_id).count()
-    homework_cnt = Homework.query.filter_by(school_id=school_id, section_id=section_id).count()
-    results_cnt = ResultSession.query.filter_by(school_id=school_id, section_id=section_id).count()
+    students_cnt = _safe_count(lambda: Student.query.filter_by(school_id=school_id, section_id=section_id).count())
+    active_students_cnt = _safe_count(lambda: Student.query.filter_by(school_id=school_id, section_id=section_id, status="Active").count())
+    timetable_cnt = _safe_count(lambda: TimetableSlot.query.filter_by(school_id=school_id, section_id=section_id).count())
+    homework_cnt = _safe_count(lambda: Homework.query.filter_by(school_id=school_id, section_id=section_id).count())
+    results_cnt = _safe_count(lambda: ResultSession.query.filter_by(school_id=school_id, section_id=section_id).count())
     att_cnt = (
-        AttendanceStudent.query.filter_by(school_id=school_id, section_id=section_id).count()
-        + PeriodAttendance.query.filter_by(school_id=school_id, section_id=section_id).count()
+        _safe_count(lambda: AttendanceStudent.query.filter_by(school_id=school_id, section_id=section_id).count())
+        + _safe_count(lambda: PeriodAttendance.query.filter_by(school_id=school_id, section_id=section_id).count())
     )
-    subjects_cnt = ClassSubject.query.filter_by(school_id=school_id, section_id=section_id).count()
+    subjects_cnt = _safe_count(lambda: ClassSubject.query.filter_by(school_id=school_id, section_id=section_id).count())
     total_linked = students_cnt + timetable_cnt + homework_cnt + results_cnt + att_cnt
     return {
         "students": students_cnt,

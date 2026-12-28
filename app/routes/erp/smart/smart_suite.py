@@ -1072,6 +1072,24 @@ def lms():
                         send_email_copy=True,
                     )
                 flash("Assignment graded and student notified.", "success")
+        elif action == "delete_material":
+            mat_id = request.form.get("material_id", type=int)
+            mat = StudyMaterial.query.filter_by(id=mat_id, school_id=sid).first() if mat_id else None
+            if mat:
+                mat_title = mat.title
+                if mat.file_path:
+                    try:
+                        fpath = os.path.join(current_app.config["UPLOAD_FOLDER"], mat.file_path)
+                        if os.path.isfile(fpath):
+                            os.remove(fpath)
+                    except Exception:
+                        pass
+                db.session.delete(mat)
+                db.session.commit()
+                log_audit("DELETE_MATERIAL", "StudyMaterial", mat_id, f"Deleted study material: {mat_title}")
+                flash(f"Study material '{mat_title}' deleted.", "success")
+            else:
+                flash("Study material not found.", "warning")
         return redirect(url_for("smart.lms"))
 
     materials = StudyMaterial.query.filter_by(school_id=sid).order_by(StudyMaterial.created_at.desc()).all()

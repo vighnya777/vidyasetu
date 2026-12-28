@@ -198,11 +198,25 @@ def build_student_library(school_id, student_id):
 def build_student_progress_points(official_result_records, published_quiz_results, report_cards):
     points = []
     for rec in reversed(official_result_records or []):
-        label = rec.session.name[:18] if rec.session else f"Result #{rec.id}"
-        points.append({"label": label, "pct": round(float(rec.percentage or 0), 1), "kind": "Official"})
-    for q, att in reversed(published_quiz_results or []):
-        points.append({"label": (q.title or "Quiz")[:18], "pct": round(float(att.percentage or 0), 1), "kind": "MCQ"})
+        if not rec:
+            continue
+        sess = getattr(rec, "session", None)
+        label = (sess.name[:18] if (sess and getattr(sess, "name", None)) else f"Result #{getattr(rec, 'id', '')}")
+        points.append({"label": label, "pct": round(float(getattr(rec, "percentage", 0) or 0), 1), "kind": "Official"})
+    for item in reversed(published_quiz_results or []):
+        if isinstance(item, dict):
+            q, att = item.get("quiz"), item.get("attempt")
+        elif isinstance(item, (tuple, list)) and len(item) >= 2:
+            q, att = item[0], item[1]
+        else:
+            continue
+        if not q or not att:
+            continue
+        points.append({"label": (getattr(q, "title", None) or "Quiz")[:18], "pct": round(float(getattr(att, "percentage", 0) or 0), 1), "kind": "MCQ"})
     for rc in reversed(report_cards or []):
-        label = rc.exam.name[:18] if rc.exam else f"Exam #{rc.id}"
-        points.append({"label": label, "pct": round(float(rc.percentage or 0), 1), "kind": "Exam"})
+        if not rc:
+            continue
+        ex = getattr(rc, "exam", None)
+        label = (ex.name[:18] if (ex and getattr(ex, "name", None)) else f"Exam #{getattr(rc, 'id', '')}")
+        points.append({"label": label, "pct": round(float(getattr(rc, "percentage", 0) or 0), 1), "kind": "Exam"})
     return points[-10:]

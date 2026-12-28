@@ -86,6 +86,13 @@
       submitter.value = submitter.getAttribute('data-loading-text') || 'Please wait...';
       setTimeout(function(){ submitter.disabled = true; }, 0);
     }
+
+    var actionUrl = (form.getAttribute('action') || '').toLowerCase();
+    var isDownloadForm = form.hasAttribute('data-download-form') || /\/(certificate|pdf|export|download)/.test(actionUrl);
+    if (isDownloadForm) {
+      setTimeout(resetAllButtons, 2500);
+      window.addEventListener('focus', resetAllButtons, { once: true });
+    }
   }, false);
 
   window.addEventListener('pageshow', function(e){

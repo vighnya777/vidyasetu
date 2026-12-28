@@ -155,20 +155,38 @@ def index():
         widget_errors,
     )
 
-    # Class-wise attendance summary for chart (active classes only)
+    # Class-wise attendance summary for chart (all active classes, real counts prioritized)
     def _load_class_chart():
         classes = (
             SchoolClass.query.filter_by(school_id=sid, is_archived=False)
-            .order_by(SchoolClass.numeric_order)
-            .limit(6)
+            .order_by(SchoolClass.numeric_order, SchoolClass.name)
+            .all()
+        )
+        stu_counts = dict(
+            db.session.query(Student.class_id, func.count(Student.id))
+            .filter_by(school_id=sid, status="Active")
+            .group_by(Student.class_id)
             .all()
         )
         out = []
         for c in classes:
             c_att = [a for a in today_att if a.class_id == c.id]
             c_pres = sum(1 for a in c_att if a.status in ("Present", "Late"))
-            pct = round((c_pres / len(c_att)) * 100, 1) if c_att else 0
-            out.append({"name": c.name, "pct": pct, "present": c_pres, "total": len(c_att)})
+            c_tot = len(c_att)
+            enrolled = int(stu_counts.get(c.id, 0) or 0)
+            pct = round((c_pres / c_tot) * 100, 1) if c_tot else 0.0
+            out.append({
+                "name": c.name,
+                "pct": pct,
+                "present": c_pres,
+                "total": c_tot,
+                "enrolled": enrolled,
+                "_order": c.numeric_order or 999,
+            })
+        # Put classes with attendance or enrolled students first, then remaining active classes
+        out.sort(key=lambda r: (0 if r["total"] > 0 else (1 if r["enrolled"] > 0 else 2), r["_order"], r["name"]))
+        for r in out:
+            r.pop("_order", None)
         return out
 
     class_chart = _safe_widget("Class Attendance Chart", _load_class_chart, [], widget_errors)

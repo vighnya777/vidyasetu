@@ -250,25 +250,36 @@ def timetable_pdf(section_id):
 @academics_bp.route("/classes")
 @roles_required("school_admin", "vice_principal")
 def classes_manager():
-    from app.services.academic.class_service import get_active_sections, get_section_impact
+    from sqlalchemy.orm import joinedload
+    from app.services.academic.class_service import get_active_sections, get_all_section_impacts
     sid = current_school_id()
     show_archived = request.args.get("show_archived") == "1"
     q = (request.args.get("q") or "").strip().lower()
 
-    sec_query = Section.query.join(SchoolClass, Section.class_id == SchoolClass.id).filter(Section.school_id == sid)
+    sec_query = (
+        Section.query.options(joinedload(Section.school_class), joinedload(Section.class_teacher))
+        .join(SchoolClass, Section.class_id == SchoolClass.id)
+        .filter(Section.school_id == sid)
+    )
     if not show_archived:
-        sec_query = sec_query.filter(Section.is_archived == False, SchoolClass.is_archived == False)  # noqa: E712
+        sec_query = sec_query.filter(
+            db.or_(Section.is_archived.is_(False), Section.is_archived.is_(None)),
+            db.or_(SchoolClass.is_archived.is_(False), SchoolClass.is_archived.is_(None)),
+        )
     sections = sec_query.order_by(SchoolClass.numeric_order, SchoolClass.name, Section.name).all()
 
     teacher_role = Role.query.filter_by(slug="teacher").first()
     teachers = User.query.filter_by(school_id=sid, role_id=teacher_role.id, is_active=True).order_by(User.full_name).all() if teacher_role else []
     active_sections = get_active_sections(sid)
+    impacts_map = get_all_section_impacts(sid, [s.id for s in sections])
+    empty_impact = {"students": 0, "active_students": 0, "timetable": 0, "assignments": 0, "results": 0, "attendance": 0, "subjects": 0, "total_linked": 0, "can_hard_delete": True}
 
     rows = []
     for sec in sections:
-        if q and q not in (sec.full_name + " " + (sec.academic_year or "") + " " + (sec.class_teacher.full_name if sec.class_teacher else "")).lower():
+        teacher_name = sec.class_teacher.full_name if sec.class_teacher else ""
+        if q and q not in (sec.full_name + " " + (sec.academic_year or "") + " " + teacher_name).lower():
             continue
-        impact = get_section_impact(sid, sec.id)
+        impact = impacts_map.get(sec.id, empty_impact)
         rows.append({
             "section": sec,
             "school_class": sec.school_class,

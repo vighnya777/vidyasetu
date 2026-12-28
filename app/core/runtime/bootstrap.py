@@ -307,6 +307,11 @@ def _apply_v47_migrations():
         ("attendance_staff", "edit_reason", "VARCHAR(255) DEFAULT ''"),
         ("attendance_staff", "location_note", "VARCHAR(120) DEFAULT ''"),
         ("attendance_staff", "marked_by", "INTEGER"),
+        ("homework", "section_id", "INTEGER"),
+        ("class_subjects", "section_id", "INTEGER"),
+        ("result_sessions", "section_id", "INTEGER"),
+        ("timetable_slots", "section_id", "INTEGER"),
+        ("attendance_students", "section_id", "INTEGER"),
     ], label="v47")
     for sql in (
         "UPDATE classes SET is_archived = FALSE WHERE is_archived IS NULL",
@@ -342,28 +347,45 @@ def _audit_and_fix_fourier_quiz_keys():
     Idempotent startup audit for Fourier / series MCQ answer keys:
     - Odd function Fourier series (and half-range sine series) contains ONLY b_n (a_0 = 0, a_n = 0).
     - Even function Fourier series (and half-range cosine series) contains ONLY a_0 and a_n (b_n = 0).
-    Strips HTML tags (e.g. b<sub>n</sub>), Unicode subscripts, and LaTeX before matching.
+    Uses token-bounded math matching (never false-matches English words containing 'an' like 'expansion').
     Re-grades ALL non-in-progress attempts of affected quizzes and writes BOTH a quiz-level
     QuizAdminAuditLog ('answer_key_audit_fix') and a per-attempt QuizAdminAuditLog ('attempt_regrade').
     """
     import json
+    import logging
     import re
     from app.models.smart.smart_suite import OnlineQuiz, QuizAdminAuditLog, QuizAttempt, QuizQuestion
+
+    log = logging.getLogger("vidyasetu.migrations")
 
     def _strip_markup(raw: str) -> str:
         s = re.sub(r"<[^>]+>", "", raw or "")
         s = s.replace("₀", "0").replace("₁", "1").replace("₂", "2").replace("ₙ", "n")
         s = s.replace("$", "").replace("\\(", "").replace("\\)", "")
         s = re.sub(r"\\(?:text|mathrm|mathbf|mathit)\{([^}]*)\}", r"\1", s)
-        s = s.replace("\\", "")
+        s = s.replace("{", "").replace("}", "").replace("\\", "")
         return s
 
-    def _norm_opt(raw: str) -> str:
+    def _has_bn(raw: str) -> bool:
         s = _strip_markup(raw).lower()
-        # Replace standalone word "and" BEFORE collapsing spaces so it never falsely matches "a_n"
-        s = re.sub(r"\band\b", " ", s)
-        s = re.sub(r"[_{}\s,;()\[\]]+", "", s)
-        return s
+        return bool(re.search(r"(?<![a-z0-9])b\s*_?\s*n(?![a-z0-9])", s))
+
+    def _has_a0(raw: str) -> bool:
+        s = _strip_markup(raw).lower()
+        return bool(re.search(r"(?<![a-z0-9])a\s*_?\s*0(?![a-z0-9])", s))
+
+    def _has_an(raw: str) -> bool:
+        s = _strip_markup(raw).lower()
+        # Match explicit a_n or standalone math token 'an' (not English words like 'expansion'/'constant')
+        if re.search(r"(?<![a-z0-9])a\s*_\s*n(?![a-z0-9])", s):
+            return True
+        if re.search(r"(?<![a-z0-9])an(?![a-z0-9])", s) and not re.search(r"an\s+(?:odd|even|infinite|periodic|arbitrary|integrable|expression|expansion)", s):
+            return True
+        return False
+
+    def _has_all_or_none(raw: str) -> bool:
+        s = _strip_markup(raw).lower()
+        return bool(re.search(r"(all|none|both\s+a\s*_?\s*n\s+and\s+b\s*_?\s*n)", s))
 
     try:
         questions = QuizQuestion.query.all()
@@ -376,43 +398,44 @@ def _audit_and_fix_fourier_quiz_keys():
         for q in questions:
             qt_plain = _strip_markup(q.question_text).lower()
             expl_plain = _strip_markup(q.explanation).lower()
-            opts = {
-                "A": _norm_opt(q.option_a),
-                "B": _norm_opt(q.option_b),
-                "C": _norm_opt(q.option_c),
-                "D": _norm_opt(q.option_d),
+            raw_opts = {
+                "A": q.option_a or "",
+                "B": q.option_b or "",
+                "C": q.option_c or "",
+                "D": q.option_d or "",
             }
-            all_opts_norm = " ".join(opts.values())
+            any_bn = any(_has_bn(v) for v in raw_opts.values())
+            any_a0_or_an = any(_has_a0(v) or _has_an(v) for v in raw_opts.values())
             is_fourier_q = (
                 "fourier" in qt_plain
                 or "fourier" in expl_plain
                 or "half-range" in qt_plain
                 or "half range" in qt_plain
-                or ("bn" in all_opts_norm and ("a0" in all_opts_norm or "an" in all_opts_norm))
+                or (any_bn and any_a0_or_an)
             )
             if not is_fourier_q:
                 continue
             fourier_quiz_ids.add(q.quiz_id)
 
-            is_odd = bool(re.search(r"\bodd\b", qt_plain)) and not bool(re.search(r"\beven\b", qt_plain))
-            is_even = bool(re.search(r"\beven\b", qt_plain)) and not bool(re.search(r"\bodd\b", qt_plain))
+            is_odd = bool(re.search(r"odd\s+function", qt_plain)) or (
+                bool(re.search(r"odd", qt_plain)) and not bool(re.search(r"even", qt_plain))
+            )
+            is_even = bool(re.search(r"even\s+function", qt_plain)) or (
+                bool(re.search(r"even", qt_plain)) and not bool(re.search(r"odd", qt_plain))
+            )
             is_half_sine = bool(re.search(r"half[-\s]?range\s+sine", qt_plain))
             is_half_cosine = bool(re.search(r"half[-\s]?range\s+cosine", qt_plain))
 
-            if not (is_odd or is_even or is_half_sine or is_half_cosine):
-                continue
-
-            # Strip negated zero/vanish phrases before checking if the question asks which terms vanish
             qt_clean = re.sub(r"(?:non[-\s]?zero|not\s+zero|do\s+not\s+vanish|does\s+not\s+vanish|not\s+vanish)", "", qt_plain)
-            asks_zero = bool(re.search(r"\b(vanish|vanishes|zero|absent|missing)\b|not\s+present", qt_clean))
+            asks_zero = bool(re.search(r"(vanish|vanishes|zero|absent|missing)|not\s+present", qt_clean))
 
             only_bn_letters = [
-                k for k, v in opts.items()
-                if "bn" in v and "a0" not in v and "an" not in v and "all" not in v and "none" not in v
+                k for k, v in raw_opts.items()
+                if _has_bn(v) and not _has_a0(v) and not _has_an(v) and not _has_all_or_none(v)
             ]
             a0_an_letters = [
-                k for k, v in opts.items()
-                if "a0" in v and "an" in v and "bn" not in v and "all" not in v and "none" not in v
+                k for k, v in raw_opts.items()
+                if _has_a0(v) and _has_an(v) and not _has_bn(v) and not _has_all_or_none(v)
             ]
 
             target_letter = None
@@ -427,9 +450,9 @@ def _audit_and_fix_fourier_quiz_keys():
                 elif not asks_zero and len(a0_an_letters) == 1:
                     target_letter = a0_an_letters[0]
 
-            # Explanation-consistency fallback: if explanation explicitly states only b_n / sine terms survive
+            # Explanation-consistency fallback
             if not target_letter and len(only_bn_letters) == 1:
-                if ("only" in expl_plain and ("b_n" in expl_plain or "bn" in _norm_opt(q.explanation)) and ("sine" in expl_plain or "survive" in expl_plain or "a_0 = 0" in expl_plain or "a0=0" in _norm_opt(q.explanation))):
+                if _has_bn(q.explanation) and ("only" in expl_plain or "survive" in expl_plain or "sine" in expl_plain):
                     target_letter = only_bn_letters[0]
 
             if target_letter and (q.correct_option or "").strip().upper() != target_letter:
@@ -442,6 +465,7 @@ def _audit_and_fix_fourier_quiz_keys():
                 fixed_quizzes.setdefault(q.quiz_id, []).append(
                     f"Q#{q.id}: {old_opt}->{target_letter} ({q.option_text(target_letter)})"
                 )
+                log.info("[fourier-fix] Updated quiz #%s Q#%s key %s -> %s", q.quiz_id, q.id, old_opt, target_letter)
 
         # Re-grade all finished attempts for any fixed quiz OR any Fourier quiz with stale attempt scores
         quizzes_to_check = set(fixed_quizzes.keys()) | fourier_quiz_ids
@@ -529,8 +553,10 @@ def _audit_and_fix_fourier_quiz_keys():
 
         if any_db_change:
             db.session.commit()
-    except Exception:
+            log.info("[fourier-fix] Committed Fourier key fix & regrade changes.")
+    except Exception as exc:
         db.session.rollback()
+        log.exception("[fourier-fix] Error during Fourier audit/fix: %s", exc)
 
 
 def _clean_legacy_cms_and_templates():
@@ -575,6 +601,31 @@ def _clean_legacy_cms_and_templates():
         if sa_role and sa_role.name == "School Admin":
             sa_role.name = "Campus Admin"
             changed = True
+
+        for u in User.query.filter(db.func.lower(User.full_name) == "school admin").all():
+            u.full_name = "Campus Admin"
+            changed = True
+
+        # Clean leftover QA test study material if present
+        from app.models import StudyMaterial
+        qa_mats = StudyMaterial.query.filter(StudyMaterial.title.ilike("%QA-DELETE-ME%")).all()
+        for qm in qa_mats:
+            db.session.delete(qm)
+            changed = True
+
+        # Sync stale "Class N" labels inside Invoice.fee_label to student's current class_section
+        import re as _re
+        from app.models import Invoice
+        for inv in Invoice.query.all():
+            if not inv.student or not inv.student.school_class:
+                continue
+            cur_cls = inv.student.class_section
+            cur_base = inv.student.school_class.name
+            lbl = inv.fee_label or ""
+            m = _re.search(r"\bClass\s+\d+(?:-[A-Za-z0-9]+)?\b", lbl, _re.IGNORECASE)
+            if m and m.group(0).lower() not in (cur_cls.lower(), cur_base.lower()):
+                inv.fee_label = _re.sub(r"\bClass\s+\d+(?:-[A-Za-z0-9]+)?\b", cur_cls, lbl, count=1, flags=_re.IGNORECASE)
+                changed = True
 
         if changed:
             db.session.commit()

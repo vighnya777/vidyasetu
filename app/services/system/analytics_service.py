@@ -7,7 +7,9 @@ from app.models import (
     BookIssue,
     Homework,
     Invoice,
+    OnlineQuiz,
     Payment,
+    QuizAttempt,
     ReportCard,
     ResultSession,
     Role,
@@ -102,6 +104,35 @@ def get_admin_analytics(school_id):
             pct = float(rc.percentage or 0.0)
             _bucket_pct(buckets, pct)
             cname = rc.student.school_class.name if (rc.student and rc.student.school_class) else "General"
+            class_scores[cname].append(pct)
+
+    # Also include published Online MCQ Quiz results (effective best attempt per student per quiz)
+    pub_quizzes = {
+        q.id: q
+        for q in OnlineQuiz.query.filter_by(school_id=school_id, results_published=True).all()
+    }
+    if pub_quizzes:
+        cls_map_q = {c.id: c.name for c in SchoolClass.query.filter_by(school_id=school_id).all()}
+        q_atts = (
+            QuizAttempt.query.filter(
+                QuizAttempt.school_id == school_id,
+                QuizAttempt.quiz_id.in_(list(pub_quizzes.keys())),
+                QuizAttempt.status.in_(("Submitted", "Auto-Submitted")),
+            )
+            .order_by(QuizAttempt.id.desc())
+            .all()
+        )
+        best_by_pair = {}
+        for att in q_atts:
+            key = (att.quiz_id, att.student_id)
+            prev = best_by_pair.get(key)
+            if prev is None or float(att.score or 0.0) > float(prev.score or 0.0):
+                best_by_pair[key] = att
+        for (qid, _stid), att in best_by_pair.items():
+            pct = float(att.percentage or 0.0)
+            _bucket_pct(buckets, pct)
+            qz = pub_quizzes.get(qid)
+            cname = cls_map_q.get(qz.class_id, f"Class {qz.class_id}") if (qz and qz.class_id) else "General"
             class_scores[cname].append(pct)
 
     # 4. Class-wise average %

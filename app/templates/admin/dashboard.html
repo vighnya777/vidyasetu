@@ -2,7 +2,7 @@
 {% from 'macros/analytics_charts.html' import render_analytics_grid %}
 {% from 'macros/icons.html' import ui_icon %}
 {% block title %}Admin Dashboard{% endblock %}
-{% block page_title %}{{ ist_greeting }}, {{ current_user.full_name }}{% endblock %}
+{% block page_title %}{{ ist_greeting }}, {{ "Campus Admin" if (current_user.full_name or "").strip() == "School Admin" else current_user.full_name }}{% endblock %}
 {% block breadcrumbs %}
 <nav class="vs-breadcrumbs" aria-label="Breadcrumb">
   <span class="vs-bc-cur">Admin</span>
