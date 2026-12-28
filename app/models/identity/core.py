@@ -132,9 +132,10 @@ class User(UserMixin, TimestampMixin, db.Model):
             fp = os.path.join(current_app.static_folder, "uploads", "profiles", fn)
             if not os.path.isfile(fp):
                 return ""
+            mtime = int(os.path.getmtime(fp))
+            return f"/static/uploads/profiles/{fn}?t={mtime}"
         except Exception:
-            pass
-        return f"/static/uploads/profiles/{fn}"
+            return f"/static/uploads/profiles/{fn}"
 
 
     def is_currently_locked(self) -> bool:
