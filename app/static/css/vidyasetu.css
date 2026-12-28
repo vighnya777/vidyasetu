@@ -480,7 +480,7 @@ main {
   [data-reveal] { opacity: 1 !important; transform: none !important; }
 }
 
-/* v20 UI & Responsive Fixes */
+/* UI & Responsive Fixes */
 .w-9 { width: 2.25rem; }
 .h-9 { height: 2.25rem; }
 .w-11 { width: 2.75rem; }
@@ -501,7 +501,7 @@ main {
   .sm\:w-auto { width: auto; }
 }
 
-/* v23 Button Loading Spinner & Form Alignment Utilities */
+/* Button Loading Spinner & Form Alignment Utilities */
 @keyframes vsSpin {
   to { transform: rotate(360deg); }
 }
@@ -527,11 +527,11 @@ main {
   .lg\:flex-nowrap { flex-wrap: nowrap; }
 }
 
-/* v24 Spacing Utilities */
+/* Spacing Utilities */
 .mt-7 { margin-top: 1.75rem; }
 .px-7 { padding-left: 1.75rem; padding-right: 1.75rem; }
 
-/* v32 exam sticky safety */
+/* Exam sticky safety */
 .vs-exam-topbar { position: sticky; top: 0.5rem; z-index: 45; }
 .vs-palette-sticky { position: sticky; top: 8.75rem; }
 
@@ -664,7 +664,7 @@ img.vs-ud-avatar {
   display: block;
 }
 
-/* === v39 ADMIN UI & MOBILE RESPONSIVE TABLES === */
+/* === ADMIN UI & MOBILE RESPONSIVE TABLES === */
 html, body {
   max-width: 100%;
 }
@@ -1196,7 +1196,7 @@ html, body {
 }
 
 
-/* ===== Accessible ON/OFF Pill Toggle Switches (v45) ===== */
+/* ===== Accessible ON/OFF Pill Toggle Switches ===== */
 .vs-toggle-row {
   display: flex;
   align-items: center;

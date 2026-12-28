@@ -274,7 +274,7 @@ def _safe_add_columns(col_specs, label="migration"):
             log.warning("[%s] column %s.%s skipped/error: %s", label, tbl, col, exc)
 
 
-def _apply_v46_migrations():
+def _apply_portal_notification_migrations():
     _safe_add_columns([
         ("attendance_students", "subject_id", "INTEGER"),
         ("homework", "attachment_path", "VARCHAR(255) DEFAULT ''"),
@@ -288,11 +288,11 @@ def _apply_v46_migrations():
         ("study_materials", "file_path", "VARCHAR(255) DEFAULT ''"),
         ("study_materials", "downloads_count", "INTEGER DEFAULT 0"),
         ("certificates", "verify_token", "VARCHAR(64) DEFAULT ''"),
-    ], label="v46")
+    ], label="portal-notifications")
 
 
-def _apply_v47_migrations():
-    """Safe idempotent v47 migrations for attendance enhancements & class management."""
+def _apply_attendance_class_migrations():
+    """Safe idempotent migrations for attendance enhancements & class management."""
     from sqlalchemy import text as _sa_text
     _safe_add_columns([
         ("classes", "academic_year", "VARCHAR(40) DEFAULT '2026-27'"),
@@ -312,7 +312,7 @@ def _apply_v47_migrations():
         ("result_sessions", "section_id", "INTEGER"),
         ("timetable_slots", "section_id", "INTEGER"),
         ("attendance_students", "section_id", "INTEGER"),
-    ], label="v47")
+    ], label="attendance-classes")
     for sql in (
         "UPDATE classes SET is_archived = FALSE WHERE is_archived IS NULL",
         "UPDATE sections SET is_archived = FALSE WHERE is_archived IS NULL",
@@ -344,8 +344,8 @@ def _apply_v47_migrations():
 
 
 
-def _apply_v51_migrations():
-    """Idempotent v51 migrations for MCQ Test Sessions / Sections system."""
+def _apply_test_sessions_migrations():
+    """Idempotent migrations for MCQ Test Sessions / Sections system."""
     _safe_add_columns([
         ("online_quizzes", "enable_sessions", "BOOLEAN DEFAULT FALSE"),
         ("online_quizzes", "session_nav_mode", "VARCHAR(20) DEFAULT 'locked'"),
@@ -354,16 +354,16 @@ def _apply_v51_migrations():
         ("online_quizzes", "break_minutes", "INTEGER DEFAULT 0"),
         ("online_quizzes", "auto_submit_session", "BOOLEAN DEFAULT TRUE"),
         ("quiz_questions", "session_id", "INTEGER"),
-    ], label="v51")
+    ], label="test-sessions")
 
-def _apply_v52_migrations():
-    """Idempotent v52 migrations: per-question save sequence column + student/quiz speed indexes."""
+def _apply_quiz_save_and_perf_migrations():
+    """Idempotent migrations: per-question save sequence column + student/quiz speed indexes."""
     import logging
     from sqlalchemy import text
     log = logging.getLogger("vidyasetu.migrations")
     _safe_add_columns([
         ("quiz_attempts", "answers_seq_json", "TEXT DEFAULT '{}'"),
-    ], label="v52")
+    ], label="quiz-save-perf")
 
     indexes = [
         ("ix_in_app_notifications_user_read", "in_app_notifications", "(user_id, is_read)"),
@@ -382,7 +382,7 @@ def _apply_v52_migrations():
             db.session.commit()
         except Exception as exc:
             db.session.rollback()
-            log.warning("v52 index %s skipped: %s", idx_name, exc)
+            log.warning("index %s skipped: %s", idx_name, exc)
 
 
 
@@ -716,8 +716,8 @@ def _digits10(val: str) -> str:
     return d[-10:] if len(d) >= 10 else ""
 
 
-def _apply_v53_migrations():
-    """Idempotent v53 schema migrations: link Admission to User, optional emergency_contact, and admission/class indexes."""
+def _apply_admission_linking_migrations():
+    """Idempotent schema migrations: link Admission to User, optional emergency_contact, and admission/class indexes."""
     from sqlalchemy import inspect, text
     inspector = inspect(db.engine)
     tables = set(inspector.get_table_names())
@@ -752,7 +752,7 @@ def _apply_v53_migrations():
 
 
 def _backfill_unlinked_admissions_and_students():
-    """Idempotent v53 backfill: link unlinked Admission & approved Student rows to their real applicant User accounts."""
+    """Idempotent backfill: link unlinked Admission & approved Student rows to their real applicant User accounts."""
     try:
         from app.models import Admission, Student
         from app.models.identity.core import AuditLog
@@ -910,11 +910,11 @@ def ensure_database_ready(app):
     with app.app_context():
         db.create_all()
         _apply_safe_migrations()
-        _apply_v46_migrations()
-        _apply_v47_migrations()
-        _apply_v51_migrations()
-        _apply_v52_migrations()
-        _apply_v53_migrations()
+        _apply_portal_notification_migrations()
+        _apply_attendance_class_migrations()
+        _apply_test_sessions_migrations()
+        _apply_quiz_save_and_perf_migrations()
+        _apply_admission_linking_migrations()
         _backfill_unlinked_admissions_and_students()
         _audit_and_fix_fourier_quiz_keys()
         _deactivate_legacy_parent_accounts()

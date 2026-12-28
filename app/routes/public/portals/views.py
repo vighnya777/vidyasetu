@@ -1416,7 +1416,7 @@ def teacher_dashboard():
 
 
 # ==============================================================================
-# v46 End-to-End Student Portal & In-App Notification Routes (Strictly IDOR-Safe)
+# End-to-End Student Portal & In-App Notification Routes (Strictly IDOR-Safe)
 # ==============================================================================
 
 @portals_bp.route("/notifications")
@@ -1675,7 +1675,7 @@ def student_reserve_book(book_id):
 
 
 # ==============================================================================
-# v47 Student Rotating QR Attendance + Teacher Self Check-In & Leave Apply
+# Student Rotating QR Attendance + Teacher Self Check-In & Leave Apply
 # ==============================================================================
 
 @portals_bp.route("/student/attendance/qr-scan", methods=["POST"])
