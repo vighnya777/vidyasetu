@@ -99,6 +99,10 @@ class OnlineQuiz(TimestampMixin, db.Model):
 
     @property
     def schedule_status(self) -> str:
+        if getattr(self, "is_archived", False):
+            return "Archived"
+        if (getattr(self, "visibility", "all_class") or "all_class").strip().lower() == "hidden":
+            return "Hidden"
         if not self.is_published:
             return "Draft"
         now = datetime.utcnow()

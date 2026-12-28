@@ -135,7 +135,7 @@
               <td class="py-2 px-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">{{ m.downloads_count or 0 }}</span></td>
               <td class="py-2 px-3">{{ m.file_name or m.resource_url or '-' }}</td>
               <td class="py-2 px-3 text-right whitespace-nowrap">
-                <form method="POST" class="inline" onsubmit="return confirm('Delete study material {{ m.title|e }}?');">
+                <form method="POST" class="inline" data-confirm="Delete study material {{ m.title|e }}?">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="action" value="delete_material">
                   <input type="hidden" name="material_id" value="{{ m.id }}">

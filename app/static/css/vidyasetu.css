@@ -1367,3 +1367,9 @@ html, body {
 .inset-x-2 { left: 0.5rem; right: 0.5rem; }
 .w-52 { width: 13rem; }
 .h-52 { height: 13rem; }
+
+/* Guaranteed high-contrast button & utility classes */
+.bg-\[\#059669\] { background-color: #059669 !important; }
+.bg-\[\#0D3B26\] { background-color: #0D3B26 !important; }
+.hover\:bg-emerald-700:hover { background-color: #047857 !important; }
+.hover\:bg-red-700:hover { background-color: #B91C1C !important; }

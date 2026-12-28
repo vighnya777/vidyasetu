@@ -373,6 +373,18 @@ def quizzes():
             db.session.commit()
             flash(f"Exam draft '{q.title}' created. Add {'sessions & ' if q.enable_sessions else ''}questions, then schedule/publish when ready.", "success")
             return redirect(url_for("smart.edit_quiz", quiz_id=q.id))
+        elif action == "add_subject_quick":
+            sname = request.form.get("subject_name", "").strip()
+            scode = request.form.get("subject_code", "").strip().upper()[:10]
+            if sname:
+                exists = Subject.query.filter(Subject.school_id == sid, db.func.lower(Subject.name) == sname.lower()).first()
+                if exists:
+                    flash(f"Subject '{exists.name}' already exists.", "info")
+                else:
+                    db.session.add(Subject(school_id=sid, name=sname, code=scode or sname[:3].upper()))
+                    db.session.commit()
+                    flash(f"Subject '{sname}' added and ready for MCQ exams.", "success")
+            return redirect(url_for("smart.quizzes"))
         elif action == "toggle_publish":
             quiz_id = request.form.get("quiz_id", type=int)
             quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()

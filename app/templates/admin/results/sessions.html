@@ -249,7 +249,7 @@
                               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                               <input type="hidden" name="action" value="delete_session">
                               <input type="hidden" name="session_id" value="{{ s.id }}">
-                              <button type="submit" role="menuitem" onclick="return confirm('Delete draft session \'{{ s.name|e }}\'?');" class="vs-overflow-item is-danger">Delete Draft</button>
+                              <button type="submit" role="menuitem" data-confirm="Delete draft session '{{ s.name|e }}'?" class="vs-overflow-item is-danger">Delete Draft</button>
                             </form>
                           </div>
                         </div>

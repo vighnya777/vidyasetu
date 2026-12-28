@@ -247,7 +247,7 @@
                           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                           <input type="hidden" name="action" value="toggle_active">
                           <input type="hidden" name="user_id" value="{{ u.id }}">
-                          <button type="submit" role="menuitem" onclick="return confirm('{{ 'Deactivate' if u.is_active else 'Activate' }} {{ u.full_name|e }}?');" class="vs-overflow-item {{ 'is-danger' if u.is_active else '' }}">
+                          <button type="submit" role="menuitem" data-confirm="{{ 'Deactivate' if u.is_active else 'Activate' }} {{ u.full_name|e }}?" class="vs-overflow-item {{ 'is-danger' if u.is_active else '' }}">
                             {{ 'Deactivate Account' if u.is_active else 'Activate Account' }}
                           </button>
                         </form>

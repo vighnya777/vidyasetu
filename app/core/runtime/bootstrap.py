@@ -902,21 +902,21 @@ def _apply_qa_schema_and_cleanup_migrations():
         label="qa-schema",
     )
 
-    try:
-        from app.models.campus.operations import (
-            Route,
-            Vehicle,
-            HostelRoom,
-            HostelAllocation,
-            TransportAssignment,
-            Staff,
-            Event,
-            InventoryItem,
-            Asset,
-        )
-        from app.models.smart.smart_suite import OnlineQuiz, StudyMaterial
+    from app.models.campus.operations import (
+        Route,
+        Vehicle,
+        HostelRoom,
+        HostelAllocation,
+        TransportAssignment,
+        Staff,
+        Event,
+        InventoryItem,
+        Asset,
+    )
+    from app.models.smart.smart_suite import OnlineQuiz, StudyMaterial
 
-        # 1. Clean QA-TEST-20261228 records (idempotent)
+    # Step 1: Clean QA-TEST-20261228 & EMP-107 records (independent transaction)
+    try:
         qa_tag = "QA-TEST-20261228"
         for rt in Route.query.filter(Route.name.ilike(f"%{qa_tag}%")).all():
             TransportAssignment.query.filter_by(route_id=rt.id).delete(synchronize_session=False)
@@ -948,18 +948,32 @@ def _apply_qa_schema_and_cleanup_migrations():
             db.session.delete(ast)
         for mat in StudyMaterial.query.filter(StudyMaterial.title.ilike(f"%{qa_tag}%")).all():
             db.session.delete(mat)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
-        # 2. Archive/hide QA Session Test or "For Aarav" test quizzes so other students never see them
-        for qz in OnlineQuiz.query.filter(
-            (OnlineQuiz.title.ilike("%QA Session Test%"))
+    # Step 2: Archive/hide QA Session Test (incl. ID 7 if QA/Session) & "For Aarav" tests while preserving attempt history
+    try:
+        qa_quizzes = OnlineQuiz.query.filter(
+            (OnlineQuiz.title.ilike("%QA Session%"))
+            | (OnlineQuiz.title.ilike("%QA Test%"))
             | (OnlineQuiz.description.ilike("%For Aarav%"))
             | (OnlineQuiz.title.ilike("%For Aarav%"))
-        ).all():
+        ).all()
+        q7 = db.session.get(OnlineQuiz, 7)
+        if q7 and any(tok in ((q7.title or "") + " " + (q7.description or "")).lower() for tok in ("qa", "aarav", "session test")):
+            if q7 not in qa_quizzes:
+                qa_quizzes.append(q7)
+        for qz in qa_quizzes:
             if not qz.is_archived or (qz.visibility or "all_class") != "hidden":
                 qz.is_archived = True
                 qz.visibility = "hidden"
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
-        # 3. Ensure Reasoning & General Knowledge (GK) subjects exist and fix Army test subject label
+    # Step 3: Ensure Reasoning & General Knowledge (GK) subjects exist and fix Army test subject label
+    try:
         for sc in School.query.all():
             existing_subs = {
                 (s.name or "").strip().lower(): s
@@ -977,40 +991,51 @@ def _apply_qa_schema_and_cleanup_migrations():
                     OnlineQuiz.school_id == sc.id, OnlineQuiz.title.ilike("%army%")
                 ).all():
                     cur_sub = db.session.get(Subject, qz.subject_id) if qz.subject_id else None
-                    if cur_sub and "social science" in (cur_sub.name or "").lower():
+                    if (not cur_sub) or ("social science" in (cur_sub.name or "").lower()):
                         qz.subject_id = gk_sub.id
-
-            # 4. Ensure college programs (FY/SY/TY) exist alongside any legacy classes
-            existing_classes = SchoolClass.query.filter_by(school_id=sc.id).all()
-            has_college_cls = any(
-                any(tok in (c.name or "").upper() for tok in ("FY", "SY", "TY", "BSC", "BCOM", "B.COM", "B.SC", "BA ", "B.A", "BTECH", "SEM", "DIPLOMA"))
-                for c in existing_classes
-            )
-            if not has_college_cls:
-                max_order = max([int(c.numeric_order or 0) for c in existing_classes] or [10])
-                college_defaults = [
-                    ("FY BSc", "A", max_order + 1),
-                    ("SY BSc", "A", max_order + 2),
-                    ("TY BSc", "A", max_order + 3),
-                    ("FY BCom", "A", max_order + 4),
-                    ("FY BA", "A", max_order + 5),
-                ]
-                for cname, sec, order_no in college_defaults:
-                    if not SchoolClass.query.filter_by(school_id=sc.id, name=cname).first():
-                        db.session.add(
-                            SchoolClass(
-                                school_id=sc.id,
-                                name=cname,
-                                section=sec,
-                                numeric_order=order_no,
-                                is_archived=False,
-                            )
-                        )
-
         db.session.commit()
     except Exception:
         db.session.rollback()
 
+    # Step 4: Ensure college classes (Class 11/12 & FY/SY/TY) exist with active Section A
+    try:
+        for sc in School.query.all():
+            existing_classes = SchoolClass.query.filter_by(school_id=sc.id).all()
+            existing_names = {(c.name or "").strip().lower() for c in existing_classes}
+            max_order = max([int(c.numeric_order or 0) for c in existing_classes] or [10])
+            college_defaults = [
+                ("Class 11", max_order + 1),
+                ("Class 12", max_order + 2),
+                ("FY BSc", max_order + 3),
+                ("SY BSc", max_order + 4),
+                ("TY BSc", max_order + 5),
+                ("FY BCom", max_order + 6),
+                ("FY BA", max_order + 7),
+            ]
+            for cname, order_no in college_defaults:
+                if cname.lower() not in existing_names:
+                    cls = SchoolClass(
+                        school_id=sc.id,
+                        name=cname,
+                        numeric_order=order_no,
+                        seat_capacity=60,
+                        is_archived=False,
+                    )
+                    db.session.add(cls)
+                    db.session.flush()
+                    db.session.add(
+                        Section(
+                            school_id=sc.id,
+                            class_id=cls.id,
+                            name="A",
+                            room_no=f"C-{order_no}01",
+                            is_archived=False,
+                        )
+                    )
+                    existing_names.add(cname.lower())
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 def _ensure_perf_indexes():
     """Create non-destructive performance indexes for login, profile, dashboard, and result marks queries."""

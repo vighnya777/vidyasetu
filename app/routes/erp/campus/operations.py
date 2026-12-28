@@ -559,6 +559,16 @@ def inventory():
             db.session.commit()
             log_audit("add_asset", "Asset", ast.id, f"Registered asset {tag} ({ast.name})")
             flash(f"Asset {tag} registered.", "success")
+        elif action == "edit_asset":
+            ast = Asset.query.filter_by(id=request.form.get("asset_id", type=int), school_id=sid).first()
+            if ast:
+                ast.name = request.form.get("name", ast.name).strip()
+                ast.category = request.form.get("category", ast.category).strip()
+                ast.purchase_cost = max(0.0, request.form.get("purchase_cost", ast.purchase_cost, type=float) or 0.0)
+                ast.condition = request.form.get("condition", ast.condition).strip()
+                db.session.commit()
+                log_audit("edit_asset", "Asset", ast.id, f"Updated asset {ast.asset_tag} ({ast.name})")
+                flash(f"Asset {ast.asset_tag} updated.", "success")
         elif action == "delete_asset":
             ast = Asset.query.filter_by(id=request.form.get("asset_id", type=int), school_id=sid).first()
             if ast:

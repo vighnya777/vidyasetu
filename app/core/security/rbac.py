@@ -1,4 +1,5 @@
 import json
+from app.core.runtime.cache import cache_delete, cache_get, cache_set
 from app.core.runtime.extensions import db
 from app.models import Setting
 
@@ -96,11 +97,15 @@ def _default_matrix():
 
 
 def get_rbac_matrix(school_id):
-    matrix = _default_matrix()
     if not school_id:
-        return matrix
+        return _default_matrix()
+    cached = cache_get(f'rbac_matrix:{school_id}')
+    if cached is not None:
+        return cached
+    matrix = _default_matrix()
     row = Setting.query.filter_by(school_id=school_id, key="rbac_matrix").first()
     if not row or not row.value:
+        cache_set(f"rbac_matrix:{school_id}", matrix, ttl_seconds=60.0)
         return matrix
     try:
         stored = json.loads(row.value)
@@ -112,6 +117,7 @@ def get_rbac_matrix(school_id):
     except Exception:
         pass
     matrix["school_admin"]["settings"] = True
+    cache_set(f"rbac_matrix:{school_id}", matrix, ttl_seconds=60.0)
     return matrix
 
 
@@ -130,6 +136,7 @@ def save_rbac_matrix(school_id, form_data):
     else:
         row.value = payload
     db.session.commit()
+    cache_delete(f'rbac_matrix:{school_id}')
     return matrix
 
 
@@ -138,6 +145,7 @@ def reset_rbac_matrix(school_id):
     if row:
         db.session.delete(row)
         db.session.commit()
+    cache_delete(f'rbac_matrix:{school_id}')
     return _default_matrix()
 
 

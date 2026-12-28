@@ -218,83 +218,167 @@ def download_backup():
     fmt = (request.args.get("format") or "auto").strip().lower()
     stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S")
     now_label = datetime.utcnow().strftime("%d %b %Y %H:%M UTC")
+    is_pg = uri.startswith("postgresql://") or uri.startswith("postgres://") or uri.startswith("postgresql+")
 
-    # SQLite native .db download (unless JSON explicitly requested)
-    if uri.startswith("sqlite:///") and fmt != "json":
-        db_path = uri.replace("sqlite:///", "", 1)
-        if os.path.exists(db_path):
+    def _sql_literal(v):
+        if v is None:
+            return "NULL"
+        if isinstance(v, bool):
+            return "TRUE" if v else "FALSE"
+        if isinstance(v, (int, float, Decimal)):
+            return str(v)
+        if isinstance(v, (datetime, date)):
+            return "'" + v.isoformat().replace("'", "''") + "'"
+        if isinstance(v, bytes):
+            return "'\\x" + v.hex() + "'"
+        return "'" + str(v).replace("'", "''") + "'"
+
+    try:
+        # 1. SQLite native .db download (unless JSON or SQL explicitly requested)
+        if uri.startswith("sqlite:///") and fmt not in ("json", "sql"):
+            db_path = uri.replace("sqlite:///", "", 1)
+            if os.path.exists(db_path):
+                with open(db_path, "rb") as fh:
+                    raw_bytes = fh.read()
+                if not raw_bytes:
+                    raise RuntimeError("SQLite database file is empty.")
+                _set_setting_val(sid, "last_backup_at", now_label)
+                _set_setting_val(sid, "last_backup_format", "SQLite (.db)")
+                _set_setting_val(sid, "last_backup_by", current_user.full_name)
+                db.session.commit()
+                log_audit("download_backup", "Database", sid, f"Downloaded SQLite (.db) backup ({len(raw_bytes)} bytes)")
+                return send_file(
+                    io.BytesIO(raw_bytes),
+                    mimetype="application/x-sqlite3",
+                    as_attachment=True,
+                    download_name=f"vidyasetu-sqlite-backup-{stamp}.db",
+                )
+
+        # 2. PostgreSQL SQL export (.sql) — tries pg_dump first (15s timeout), falls back to clean pure-Python SQL dump
+        if is_pg and fmt != "json":
+            pg_uri = uri.replace("postgresql+psycopg2://", "postgresql://", 1).replace("postgresql+psycopg://", "postgresql://", 1)
+            if pg_uri.startswith("postgres://"):
+                pg_uri = "postgresql://" + pg_uri[len("postgres://"):]
+            pg_dump_bin = shutil.which("pg_dump")
+            sql_bytes = None
+            dump_mode = "PostgreSQL Logical SQL Dump (.sql)"
+            if pg_dump_bin:
+                try:
+                    env = os.environ.copy()
+                    env["PGCONNECT_TIMEOUT"] = "8"
+                    proc = subprocess.run(
+                        [pg_dump_bin, "--no-owner", "--no-privileges", "--clean", "--if-exists", pg_uri],
+                        capture_output=True,
+                        timeout=15,
+                        check=False,
+                        env=env,
+                    )
+                    if proc.returncode == 0 and proc.stdout and len(proc.stdout) > 32:
+                        sql_bytes = proc.stdout
+                        dump_mode = "PostgreSQL pg_dump (.sql)"
+                except Exception:
+                    sql_bytes = None
+
+            if not sql_bytes:
+                # Pure-Python PostgreSQL logical SQL dump (works on Neon even without pg_dump or across PG versions)
+                insp = inspect(db.engine)
+                table_names = sorted(insp.get_table_names())
+                lines = [
+                    "-- VidyaSetu Campus ERP PostgreSQL Logical Backup",
+                    f"-- Exported At (UTC): {datetime.utcnow().isoformat()}Z",
+                    f"-- Exported By: {current_user.email}",
+                    f"-- Tables: {len(table_names)}",
+                    "BEGIN;",
+                    "",
+                ]
+                total_rows = 0
+                with db.engine.connect() as conn:
+                    for tbl in table_names:
+                        try:
+                            res = conn.execute(text(f'SELECT * FROM "{tbl}"'))
+                            cols = list(res.keys())
+                            rows = res.fetchall()
+                            if not rows:
+                                continue
+                            col_list = ", ".join(f'"{c}"' for c in cols)
+                            lines.append(f'-- Table: "{tbl}" ({len(rows)} rows)')
+                            for row in rows:
+                                vals = []
+                                for c, val in zip(cols, row):
+                                    if tbl == "users" and c == "password_hash":
+                                        vals.append(_sql_literal("***REDACTED***"))
+                                    else:
+                                        vals.append(_sql_literal(val))
+                                lines.append(f'INSERT INTO "{tbl}" ({col_list}) VALUES ({", ".join(vals)}) ON CONFLICT DO NOTHING;')
+                                total_rows += 1
+                            lines.append("")
+                        except Exception:
+                            continue
+                lines.append("COMMIT;")
+                sql_bytes = ("\n".join(lines) + "\n").encode("utf-8")
+                dump_mode = f"PostgreSQL SQL Dump (.sql, {total_rows} rows)"
+
+            if not sql_bytes or len(sql_bytes) < 20:
+                raise RuntimeError("Generated SQL dump was empty.")
+
             _set_setting_val(sid, "last_backup_at", now_label)
-            _set_setting_val(sid, "last_backup_format", "SQLite (.db)")
+            _set_setting_val(sid, "last_backup_format", dump_mode)
             _set_setting_val(sid, "last_backup_by", current_user.full_name)
             db.session.commit()
-            log_audit("download_backup", "Database", sid, "Downloaded SQLite (.db) database backup")
-            return send_file(db_path, as_attachment=True, download_name=f"vidyasetu-sqlite-backup-{stamp}.db")
+            log_audit("download_backup", "Database", sid, f"Downloaded {dump_mode} ({len(sql_bytes)} bytes)")
+            return send_file(
+                io.BytesIO(sql_bytes),
+                mimetype="application/sql",
+                as_attachment=True,
+                download_name=f"vidyasetu-postgres-backup-{stamp}.sql",
+            )
 
-    # PostgreSQL native pg_dump (.sql) when binary is present and format != json
-    if (uri.startswith("postgresql://") or uri.startswith("postgres://")) and fmt != "json":
-        pg_dump_bin = shutil.which("pg_dump")
-        if pg_dump_bin:
-            try:
-                proc = subprocess.run(
-                    [pg_dump_bin, "--no-owner", "--no-privileges", "--clean", "--if-exists", uri],
-                    capture_output=True,
-                    timeout=60,
-                    check=False,
-                )
-                if proc.returncode == 0 and proc.stdout:
-                    _set_setting_val(sid, "last_backup_at", now_label)
-                    _set_setting_val(sid, "last_backup_format", "PostgreSQL SQL Dump (.sql)")
-                    _set_setting_val(sid, "last_backup_by", current_user.full_name)
-                    db.session.commit()
-                    log_audit("download_backup", "Database", sid, "Downloaded PostgreSQL pg_dump (.sql) backup")
-                    return send_file(
-                        io.BytesIO(proc.stdout),
-                        mimetype="application/sql",
-                        as_attachment=True,
-                        download_name=f"vidyasetu-postgres-backup-{stamp}.sql",
-                    )
-            except Exception:
-                pass
+        # 3. Portable logical JSON snapshot (works on Neon PostgreSQL & SQLite)
+        insp = inspect(db.engine)
+        table_names = sorted(insp.get_table_names())
+        snapshot = {
+            "application": "VidyaSetu Campus ERP",
+            "exported_at_utc": datetime.utcnow().isoformat() + "Z",
+            "exported_by": current_user.email,
+            "engine": "postgresql" if is_pg else "sqlite",
+            "table_count": len(table_names),
+            "tables": {},
+        }
+        total_rows = 0
+        with db.engine.connect() as conn:
+            for tbl in table_names:
+                try:
+                    res = conn.execute(text(f'SELECT * FROM "{tbl}"'))
+                    cols = list(res.keys())
+                    rows = [dict(zip(cols, r)) for r in res.fetchall()]
+                    if tbl == "users":
+                        for r in rows:
+                            if "password_hash" in r:
+                                r["password_hash"] = "***REDACTED***"
+                    snapshot["tables"][tbl] = rows
+                    total_rows += len(rows)
+                except Exception:
+                    snapshot["tables"][tbl] = []
 
-    # Portable logical JSON snapshot (works on Neon PostgreSQL & SQLite even when pg_dump is not installed)
-    insp = inspect(db.engine)
-    table_names = sorted(insp.get_table_names())
-    snapshot = {
-        "application": "VidyaSetu Campus ERP",
-        "exported_at_utc": datetime.utcnow().isoformat() + "Z",
-        "exported_by": current_user.email,
-        "engine": "postgresql" if (uri.startswith("postgresql://") or uri.startswith("postgres://")) else "sqlite",
-        "table_count": len(table_names),
-        "tables": {},
-    }
-    total_rows = 0
-    for tbl in table_names:
-        try:
-            res = db.session.execute(text(f'SELECT * FROM "{tbl}"'))
-            cols = list(res.keys())
-            rows = [dict(zip(cols, r)) for r in res.fetchall()]
-            # Mask password hashes for security
-            if tbl == "users":
-                for r in rows:
-                    if "password_hash" in r:
-                        r["password_hash"] = "***REDACTED***"
-            snapshot["tables"][tbl] = rows
-            total_rows += len(rows)
-        except Exception:
-            db.session.rollback()
-            snapshot["tables"][tbl] = []
+        snapshot["total_rows"] = total_rows
+        payload = json.dumps(snapshot, default=_json_default, indent=2).encode("utf-8")
+        if not payload or len(payload) < 20:
+            raise RuntimeError("Generated JSON snapshot was empty.")
 
-    snapshot["total_rows"] = total_rows
-    payload = json.dumps(snapshot, default=_json_default, indent=2).encode("utf-8")
-    fmt_label = "PostgreSQL Logical Snapshot (.json)" if snapshot["engine"] == "postgresql" else "Logical Snapshot (.json)"
-    _set_setting_val(sid, "last_backup_at", now_label)
-    _set_setting_val(sid, "last_backup_format", fmt_label)
-    _set_setting_val(sid, "last_backup_by", current_user.full_name)
-    db.session.commit()
-    log_audit("download_backup", "Database", sid, f"Downloaded {fmt_label} ({len(table_names)} tables, {total_rows} rows)")
-    return send_file(
-        io.BytesIO(payload),
-        mimetype="application/json",
-        as_attachment=True,
-        download_name=f"vidyasetu-{snapshot['engine']}-backup-{stamp}.json",
-    )
+        fmt_label = "PostgreSQL Logical Snapshot (.json)" if is_pg else "Logical Snapshot (.json)"
+        _set_setting_val(sid, "last_backup_at", now_label)
+        _set_setting_val(sid, "last_backup_format", fmt_label)
+        _set_setting_val(sid, "last_backup_by", current_user.full_name)
+        db.session.commit()
+        log_audit("download_backup", "Database", sid, f"Downloaded {fmt_label} ({len(table_names)} tables, {total_rows} rows)")
+        return send_file(
+            io.BytesIO(payload),
+            mimetype="application/json",
+            as_attachment=True,
+            download_name=f"vidyasetu-{snapshot['engine']}-backup-{stamp}.json",
+        )
+    except Exception as exc:
+        db.session.rollback()
+        current_app.logger.exception("Database backup failed: %s", exc)
+        flash(f"Database backup failed (Last Backup timestamp not updated): {exc}", "danger")
+        return redirect(url_for("settings.index"))

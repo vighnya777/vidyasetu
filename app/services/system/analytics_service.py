@@ -1,3 +1,5 @@
+from sqlalchemy.orm import joinedload
+from app.core.runtime.cache import cache_get, cache_set
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from app.core.runtime.extensions import db
@@ -24,7 +26,12 @@ from app.models import (
 )
 
 
-def get_admin_analytics(school_id):
+def get_admin_analytics(school_id: int, use_cache: bool = True):
+    cache_key = f'admin_analytics:{school_id}'
+    if use_cache:
+        cached = cache_get(cache_key)
+        if cached is not None:
+            return cached
     """Build lightweight chart datasets for Admin Dashboard & Reports Hub."""
     today = date.today()
     start_30 = today - timedelta(days=29)
@@ -93,6 +100,10 @@ def get_admin_analytics(school_id):
         recs = StudentResultRecord.query.filter(
             StudentResultRecord.session_id.in_(list(pub_sessions.keys())),
             StudentResultRecord.student_id.in_(active_st_ids or {-1}),
+            db.or_(
+                StudentResultRecord.result_status.is_(None),
+                StudentResultRecord.result_status.notin_(("Withheld", "Pending", "Draft")),
+            ),
         ).all()
         cls_map = {c.id: c.name for c in SchoolClass.query.filter_by(school_id=school_id).all()}
         for rec in recs:
@@ -103,10 +114,17 @@ def get_admin_analytics(school_id):
                 class_scores[cls_map.get(sess.class_id, f"Class {sess.class_id}")].append(pct)
 
     # Also include legacy published ReportCards for active students if any
-    rcs = ReportCard.query.filter(
-        ReportCard.school_id == school_id,
-        ReportCard.student_id.in_(active_st_ids or {-1}),
-    ).all()
+    rcs = (
+        ReportCard.query.options(
+            joinedload(ReportCard.exam),
+            joinedload(ReportCard.student).joinedload(Student.school_class),
+        )
+        .filter(
+            ReportCard.school_id == school_id,
+            ReportCard.student_id.in_(active_st_ids or {-1}),
+        )
+        .all()
+    )
     for rc in rcs:
         if rc.exam and rc.exam.is_published:
             pct = float(rc.percentage or 0.0)
@@ -117,7 +135,7 @@ def get_admin_analytics(school_id):
     # Also include published non-archived Online MCQ Quiz results for active students
     pub_quizzes = {
         q.id: q
-        for q in OnlineQuiz.query.filter_by(school_id=school_id, results_published=True).all()
+        for q in OnlineQuiz.query.filter_by(school_id=school_id, is_published=True, results_published=True).all()
         if not getattr(q, "is_archived", False) and (getattr(q, "visibility", "all_class") or "all_class") != "hidden"
     }
     if pub_quizzes:
@@ -152,12 +170,15 @@ def get_admin_analytics(school_id):
         round(sum(class_scores[c]) / len(class_scores[c]), 1) for c in class_avg_labels
     ]
 
-    return {
+    result_payload = {
         "attendance_30d": {"labels": att_labels, "values": att_values},
         "fee_monthly": {"labels": fee_labels, "values": fee_values},
         "result_dist": {"labels": list(buckets.keys()), "values": list(buckets.values())},
         "class_avg": {"labels": class_avg_labels, "values": class_avg_values},
+        "published_records_count": sum(buckets.values()),
     }
+    cache_set(cache_key, result_payload, ttl_seconds=20.0)
+    return result_payload
 
 
 def _bucket_pct(buckets, pct):

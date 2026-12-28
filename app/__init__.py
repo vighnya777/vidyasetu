@@ -54,9 +54,17 @@ def create_app(config_class=Config):
             sid = current_user.school_id
         else:
             sid = session.get("active_school_id")
-        school = db.session.get(School, sid) if sid else None
-        if not school:
-            school = School.query.filter_by(is_active=True).order_by(School.id.asc()).first()
+        from app.core.runtime.cache import cache_get, cache_set
+        ckey = f"active_school:{sid or 'default'}"
+        cached_sid = cache_get(ckey)
+        if cached_sid:
+            school = db.session.get(School, cached_sid)
+        else:
+            school = db.session.get(School, sid) if sid else None
+            if not school:
+                school = School.query.filter_by(is_active=True).order_by(School.id.asc()).first()
+            if school:
+                cache_set(ckey, school.id, ttl_seconds=120.0)
         g.school = school
 
     @app.before_request

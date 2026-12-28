@@ -149,6 +149,16 @@
 
         <button type="submit" data-loading-text="Creating exam draft..." class="w-full vs-btn-primary py-2.5 font-bold">Create Draft &amp; Open Question Builder &rarr;</button>
       </form>
+      <details class="pt-3 border-t border-gray-100">
+        <summary class="cursor-pointer text-[11px] font-bold text-[#059669] hover:underline">+ Add New Subject (e.g., Reasoning, GK, Physics)</summary>
+        <form method="POST" class="mt-2.5 flex gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="add_subject_quick">
+          <input name="subject_name" required placeholder="Subject Name" class="flex-1 min-w-0 px-2.5 py-1.5 border rounded-lg">
+          <input name="subject_code" placeholder="Code" class="w-16 px-2 py-1.5 border rounded-lg uppercase">
+          <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold">Add</button>
+        </form>
+      </details>
     </div>
 
     <!-- Right Column: Scheduled Exams & Live Proctoring Table -->
@@ -248,7 +258,7 @@
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="action" value="delete_quiz">
                             <input type="hidden" name="quiz_id" value="{{ q.id }}">
-                            <button type="submit" role="menuitem" onclick="return confirm('Delete exam \'{{ q.title|e }}\' and all its attempts? This cannot be undone.');" class="vs-overflow-item is-danger">
+                            <button type="submit" role="menuitem" data-confirm="Delete exam '{{ q.title|e }}' and all its attempts? This cannot be undone." class="vs-overflow-item is-danger">
                               Delete Exam
                             </button>
                           </form>

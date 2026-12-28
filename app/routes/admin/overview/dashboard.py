@@ -92,16 +92,24 @@ def index():
         0.0,
         widget_errors,
     )
-    due_invoices = _safe_widget(
-        "Pending Invoices",
-        lambda: Invoice.query.filter(
-            Invoice.school_id == sid, Invoice.status.in_(["Due", "Partial"])
-        ).all(),
-        [],
-        widget_errors,
+    def _load_due_summary():
+        row = (
+            db.session.query(
+                func.coalesce(func.sum(Invoice.total_amount - Invoice.paid_amount), 0.0),
+                func.count(Invoice.id),
+            )
+            .filter(
+                Invoice.school_id == sid,
+                Invoice.status.in_(["Due", "Partial"]),
+                (Invoice.total_amount - Invoice.paid_amount) > 0,
+            )
+            .first()
+        )
+        return (float(row[0] or 0.0), int(row[1] or 0)) if row else (0.0, 0)
+
+    fees_due, pending_invoices_count = _safe_widget(
+        "Pending Invoices", _load_due_summary, (0.0, 0), widget_errors
     )
-    fees_due = sum(float(inv.balance_due or 0.0) for inv in due_invoices)
-    pending_invoices_count = len([i for i in due_invoices if (i.balance_due or 0) > 0])
 
     # Birthdays today
     birthdays_today = _safe_widget(
@@ -122,38 +130,26 @@ def index():
         widget_errors,
     )
 
-    # Automation today strip
+    # Automation today strip (single GROUP BY query instead of 3 round-trips)
     start_of_day = datetime(today.year, today.month, today.day)
-    fee_reminders_today = _safe_widget(
-        "Fee Reminders Strip",
-        lambda: MessageLog.query.filter(
-            MessageLog.school_id == sid,
-            MessageLog.template_code == "fee_reminder",
-            MessageLog.created_at >= start_of_day,
-        ).count(),
-        0,
+    msg_today_map = _safe_widget(
+        "Automation Strip",
+        lambda: dict(
+            db.session.query(MessageLog.template_code, func.count(MessageLog.id))
+            .filter(
+                MessageLog.school_id == sid,
+                MessageLog.template_code.in_(["fee_reminder", "absence_alert", "notice_broadcast"]),
+                MessageLog.created_at >= start_of_day,
+            )
+            .group_by(MessageLog.template_code)
+            .all()
+        ),
+        {},
         widget_errors,
     )
-    absence_alerts_today = _safe_widget(
-        "Absence Alerts Strip",
-        lambda: MessageLog.query.filter(
-            MessageLog.school_id == sid,
-            MessageLog.template_code == "absence_alert",
-            MessageLog.created_at >= start_of_day,
-        ).count(),
-        0,
-        widget_errors,
-    )
-    notices_today = _safe_widget(
-        "Notices Strip",
-        lambda: MessageLog.query.filter(
-            MessageLog.school_id == sid,
-            MessageLog.template_code == "notice_broadcast",
-            MessageLog.created_at >= start_of_day,
-        ).count(),
-        0,
-        widget_errors,
-    )
+    fee_reminders_today = int(msg_today_map.get("fee_reminder", 0) or 0)
+    absence_alerts_today = int(msg_today_map.get("absence_alert", 0) or 0)
+    notices_today = int(msg_today_map.get("notice_broadcast", 0) or 0)
 
     # Class-wise attendance summary for chart (all active classes, real counts prioritized)
     def _load_class_chart():

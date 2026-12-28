@@ -1,5 +1,69 @@
 {% extends 'base_admin.html' %}
-{% block title %}Inventory & Assets{% endblock %}
+{% block title %}Inventory & Assets
+<div id="editItemModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(15,23,42,0.55);">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4 text-xs">
+    <div class="flex items-center justify-between">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Edit Inventory Item</h3>
+      <button type="button" onclick="document.getElementById('editItemModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-700 text-base font-bold">&times;</button>
+    </div>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="edit_item">
+      <input type="hidden" name="item_id" id="eit_id">
+      <input name="item_name" id="eit_name" required placeholder="Item Name" class="w-full px-3 py-2 border rounded-xl">
+      <input name="category" id="eit_cat" placeholder="Category" class="w-full px-3 py-2 border rounded-xl">
+      <input name="quantity" id="eit_qty" type="number" min="0" required placeholder="Quantity" class="w-full px-3 py-2 border rounded-xl">
+      <input name="unit" id="eit_unit" placeholder="Unit (pcs, boxes)" class="w-full px-3 py-2 border rounded-xl">
+      <input name="location" id="eit_loc" placeholder="Storage Location" class="w-full px-3 py-2 border rounded-xl">
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('editItemModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border border-gray-300 font-semibold text-gray-700">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-4 py-2">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div id="editAssetModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(15,23,42,0.55);">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4 text-xs">
+    <div class="flex items-center justify-between">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Edit Fixed Asset</h3>
+      <button type="button" onclick="document.getElementById('editAssetModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-700 text-base font-bold">&times;</button>
+    </div>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="edit_asset">
+      <input type="hidden" name="asset_id" id="eas_id">
+      <input name="name" id="eas_name" required placeholder="Asset Name" class="w-full px-3 py-2 border rounded-xl">
+      <input name="category" id="eas_cat" placeholder="Category" class="w-full px-3 py-2 border rounded-xl">
+      <input name="purchase_cost" id="eas_cost" type="number" step="any" min="0" placeholder="Purchase Cost (INR)" class="w-full px-3 py-2 border rounded-xl">
+      <input name="condition" id="eas_cond" placeholder="Condition (Good, Maintenance)" class="w-full px-3 py-2 border rounded-xl">
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('editAssetModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border border-gray-300 font-semibold text-gray-700">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-4 py-2">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+function openEditItemModal(id, name, cat, qty, unit, loc) {
+  document.getElementById('eit_id').value = id;
+  document.getElementById('eit_name').value = name || '';
+  document.getElementById('eit_cat').value = cat || '';
+  document.getElementById('eit_qty').value = qty || 0;
+  document.getElementById('eit_unit').value = unit || 'pcs';
+  document.getElementById('eit_loc').value = loc || '';
+  document.getElementById('editItemModal').classList.remove('hidden');
+}
+function openEditAssetModal(id, name, cat, cost, cond) {
+  document.getElementById('eas_id').value = id;
+  document.getElementById('eas_name').value = name || '';
+  document.getElementById('eas_cat').value = cat || '';
+  document.getElementById('eas_cost').value = cost || 0;
+  document.getElementById('eas_cond').value = cond || 'Good';
+  document.getElementById('editAssetModal').classList.remove('hidden');
+}
+</script>
+
+{% endblock %}
 {% block page_title %}Store Inventory & Fixed Asset Register{% endblock %}
 {% block content %}
 <div class="space-y-6">
@@ -50,6 +114,9 @@
                 <td class="py-2 font-semibold">{{ it.quantity }} {{ it.unit }}</td>
                 <td class="py-2 text-gray-600">{{ it.location }}</td>
                 <td class="py-2 text-right whitespace-nowrap space-x-1">
+                  <button type="button"
+                    onclick='openEditItemModal({{ it.id }}, {{ it.item_name|tojson }}, {{ (it.category or "")|tojson }}, {{ (it.quantity or 0)|tojson }}, {{ (it.unit or "pcs")|tojson }}, {{ (it.location or "")|tojson }})'
+                    class="px-2 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Edit</button>
                   <form method="POST" class="inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="issue_item">
@@ -64,7 +131,7 @@
                     <input type="hidden" name="delta_qty" value="1">
                     <button class="px-2 py-1 rounded-lg border border-emerald-300 text-emerald-800 font-semibold hover:bg-emerald-50">Return +1</button>
                   </form>
-                  <form method="POST" class="inline" onsubmit="return confirm('Delete inventory item {{ it.item_name|e }}?');">
+                  <form method="POST" class="inline" data-confirm="Delete inventory item {{ it.item_name|e }}?">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="delete_item">
                     <input type="hidden" name="item_id" value="{{ it.id }}">
@@ -91,8 +158,11 @@
                 <td class="py-2">{{ a.category }}</td>
                 <td class="py-2 font-semibold">₹{{ '{:,.0f}'.format(a.purchase_cost or 0) }}</td>
                 <td class="py-2"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{{ a.condition }}</span></td>
-                <td class="py-2 text-right whitespace-nowrap">
-                  <form method="POST" class="inline" onsubmit="return confirm('Delete asset {{ a.asset_tag|e }}?');">
+                <td class="py-2 text-right whitespace-nowrap space-x-1">
+                  <button type="button"
+                    onclick='openEditAssetModal({{ a.id }}, {{ a.name|tojson }}, {{ (a.category or "")|tojson }}, {{ (a.purchase_cost or 0)|tojson }}, {{ (a.condition or "Good")|tojson }})'
+                    class="px-2 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Edit</button>
+                  <form method="POST" class="inline" data-confirm="Delete asset {{ a.asset_tag|e }}?">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="delete_asset">
                     <input type="hidden" name="asset_id" value="{{ a.id }}">

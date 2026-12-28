@@ -10,7 +10,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="add_vehicle">
         <input name="registration_no" required placeholder="Reg No (e.g. MH12AB1234)" class="w-full px-3 py-2 border rounded-xl">
-        <input name="capacity" type="number" value="40" placeholder="Seating Capacity" class="w-full px-3 py-2 border rounded-xl">
+        <input name="capacity" type="number" min="1" value="40" placeholder="Seating Capacity" class="w-full px-3 py-2 border rounded-xl">
         <input name="driver_name" required placeholder="Driver Name" class="w-full px-3 py-2 border rounded-xl">
         <input name="driver_phone" required placeholder="Driver Phone (+91...)" class="w-full px-3 py-2 border rounded-xl">
         <button class="w-full vs-btn-primary py-2.5">Add Vehicle</button>
@@ -44,7 +44,7 @@
         </select>
         <select name="route_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
           <option value="">Select Route</option>
-          {% for r in routes %}<option value="{{ r.id }}">{{ r.name }} - ₹{{ r.monthly_fee|int }}/mo</option>{% endfor %}
+          {% for r in routes %}{% if r.is_active is not defined or r.is_active %}<option value="{{ r.id }}">{{ r.name }} - ₹{{ r.monthly_fee|int }}/mo</option>{% endif %}{% endfor %}
         </select>
         <input name="pickup_stop" required placeholder="Pickup Stop" class="w-full px-3 py-2 border rounded-xl">
         <button class="w-full vs-btn-primary py-2.5">Assign Transport</button>
@@ -52,21 +52,89 @@
     </div>
   </div>
 
+  <!-- Vehicles Fleet Table -->
+  <div class="vs-card p-6 overflow-x-auto">
+    <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Fleet Vehicles ({{ vehicles|length }})</h2>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2">Registration No</th>
+          <th class="pb-2">Capacity</th>
+          <th class="pb-2">Driver</th>
+          <th class="pb-2">Phone</th>
+          <th class="pb-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for v in vehicles %}
+          <tr>
+            <td class="py-2.5 font-mono font-bold text-[#0D3B26]">{{ v.registration_no }}</td>
+            <td class="py-2.5">{{ v.capacity }} seats</td>
+            <td class="py-2.5 font-semibold">{{ v.driver_name }}</td>
+            <td class="py-2.5 text-gray-600">{{ v.driver_phone }}</td>
+            <td class="py-2.5 text-right whitespace-nowrap space-x-1">
+              <button type="button"
+                onclick='openEditVehicleModal({{ v.id }}, {{ v.registration_no|tojson }}, {{ v.capacity|tojson }}, {{ v.driver_name|tojson }}, {{ v.driver_phone|tojson }})'
+                class="px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Edit</button>
+              <form method="POST" class="inline" data-confirm="Delete vehicle {{ v.registration_no|e }}? Any linked routes will be unassigned.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="delete_vehicle">
+                <input type="hidden" name="vehicle_id" value="{{ v.id }}">
+                <button type="submit" class="px-2.5 py-1 rounded-lg border border-red-200 text-red-700 font-semibold hover:bg-red-50">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="py-4 text-center text-gray-400">No vehicles added yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
     <div class="vs-card p-6 overflow-x-auto">
-      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Active Routes ({{ routes|length }})</h2>
+      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Routes ({{ routes|length }})</h2>
       <table class="w-full text-xs text-left">
-        <thead><tr class="text-gray-500 border-b"><th class="pb-2">Route</th><th class="pb-2">Stops</th><th class="pb-2">Fee</th><th class="pb-2">Vehicle</th></tr></thead>
+        <thead>
+          <tr class="text-gray-500 border-b">
+            <th class="pb-2">Route</th>
+            <th class="pb-2">Stops</th>
+            <th class="pb-2">Fee</th>
+            <th class="pb-2">Vehicle</th>
+            <th class="pb-2 text-right">Actions</th>
+          </tr>
+        </thead>
         <tbody class="divide-y">
           {% for r in routes %}
-            <tr>
-              <td class="py-2 font-semibold">{{ r.name }}</td>
-              <td class="py-2 text-gray-600">{{ r.stops }}</td>
-              <td class="py-2 font-semibold">₹{{ r.monthly_fee|int }}</td>
-              <td class="py-2 font-mono">{{ r.vehicle.registration_no if r.vehicle else '-' }}</td>
+            {% set is_act = (r.is_active is not defined) or r.is_active %}
+            <tr class="{{ 'opacity-60' if not is_act else '' }}">
+              <td class="py-2.5 font-semibold text-[#0D3B26]">
+                {{ r.name }}
+                {% if not is_act %}<span class="ml-1 px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px]">Archived</span>{% endif %}
+              </td>
+              <td class="py-2.5 text-gray-600">{{ r.stops }}</td>
+              <td class="py-2.5 font-semibold">₹{{ r.monthly_fee|int }}</td>
+              <td class="py-2.5 font-mono">{{ r.vehicle.registration_no if r.vehicle else '-' }}</td>
+              <td class="py-2.5 text-right whitespace-nowrap space-x-1">
+                <button type="button"
+                  onclick='openEditRouteModal({{ r.id }}, {{ r.name|tojson }}, {{ r.stops|tojson }}, {{ r.monthly_fee|tojson }}, {{ (r.vehicle_id or "")|tojson }})'
+                  class="px-2 py-1 rounded-lg border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Edit</button>
+                <form method="POST" class="inline" data-confirm="{{ 'Archive' if is_act else 'Restore' }} route {{ r.name|e }}?">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="toggle_route">
+                  <input type="hidden" name="route_id" value="{{ r.id }}">
+                  <button type="submit" class="px-2 py-1 rounded-lg border border-amber-300 text-amber-800 font-semibold hover:bg-amber-50">{{ 'Archive' if is_act else 'Restore' }}</button>
+                </form>
+                <form method="POST" class="inline" data-confirm="Delete route {{ r.name|e }} and remove its student assignments?">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="delete_route">
+                  <input type="hidden" name="route_id" value="{{ r.id }}">
+                  <button type="submit" class="px-2 py-1 rounded-lg border border-red-200 text-red-700 font-semibold hover:bg-red-50">Delete</button>
+                </form>
+              </td>
             </tr>
           {% else %}
-            <tr><td colspan="4" class="py-4 text-center text-gray-400">No routes configured.</td></tr>
+            <tr><td colspan="5" class="py-4 text-center text-gray-400">No routes configured.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -91,4 +159,96 @@
     </div>
   </div>
 </div>
+
+<!-- Edit Vehicle Modal -->
+<div id="editVehicleModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(15,23,42,0.55);">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4 text-xs">
+    <div class="flex items-center justify-between">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Edit Vehicle</h3>
+      <button type="button" onclick="document.getElementById('editVehicleModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-700 text-base font-bold">&times;</button>
+    </div>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="edit_vehicle">
+      <input type="hidden" name="vehicle_id" id="ev_id">
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Registration No</label>
+        <input name="registration_no" id="ev_reg" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Seating Capacity</label>
+        <input name="capacity" id="ev_cap" type="number" min="1" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Driver Name</label>
+        <input name="driver_name" id="ev_driver" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Driver Phone</label>
+        <input name="driver_phone" id="ev_phone" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('editVehicleModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border border-gray-300 font-semibold text-gray-700">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-4 py-2">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit Route Modal -->
+<div id="editRouteModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(15,23,42,0.55);">
+  <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4 text-xs">
+    <div class="flex items-center justify-between">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Edit Transport Route</h3>
+      <button type="button" onclick="document.getElementById('editRouteModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-700 text-base font-bold">&times;</button>
+    </div>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="edit_route">
+      <input type="hidden" name="route_id" id="er_id">
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Route Name</label>
+        <input name="name" id="er_name" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Stops (comma separated)</label>
+        <input name="stops" id="er_stops" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Monthly Fee (INR)</label>
+        <input name="monthly_fee" id="er_fee" type="number" step="any" min="0" required class="w-full px-3 py-2 border rounded-xl">
+      </div>
+      <div>
+        <label class="block font-semibold text-gray-700 mb-1">Assigned Vehicle</label>
+        <select name="vehicle_id" id="er_vid" class="w-full px-3 py-2 border rounded-xl bg-white">
+          <option value="">Unassigned</option>
+          {% for v in vehicles %}<option value="{{ v.id }}">{{ v.registration_no }} ({{ v.driver_name }})</option>{% endfor %}
+        </select>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="document.getElementById('editRouteModal').classList.add('hidden')" class="px-4 py-2 rounded-xl border border-gray-300 font-semibold text-gray-700">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-4 py-2">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function openEditVehicleModal(id, reg, cap, driver, phone) {
+  document.getElementById('ev_id').value = id;
+  document.getElementById('ev_reg').value = reg || '';
+  document.getElementById('ev_cap').value = cap || 40;
+  document.getElementById('ev_driver').value = driver || '';
+  document.getElementById('ev_phone').value = phone || '';
+  document.getElementById('editVehicleModal').classList.remove('hidden');
+}
+function openEditRouteModal(id, name, stops, fee, vid) {
+  document.getElementById('er_id').value = id;
+  document.getElementById('er_name').value = name || '';
+  document.getElementById('er_stops').value = stops || '';
+  document.getElementById('er_fee').value = fee || 0;
+  document.getElementById('er_vid').value = vid || '';
+  document.getElementById('editRouteModal').classList.remove('hidden');
+}
+</script>
 {% endblock %}

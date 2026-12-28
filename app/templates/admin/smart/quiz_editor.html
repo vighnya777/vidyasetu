@@ -310,7 +310,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="delete_session">
                     <input type="hidden" name="session_id" value="{{ s.id }}">
-                    <button type="submit" onclick="return confirm('Delete session \'{{ s.name|e }}\'? Questions in it will become unassigned.');" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold hover:bg-red-100">Delete</button>
+                    <button type="submit" data-confirm="Delete session '{{ s.name|e }}'? Questions in it will become unassigned." class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold hover:bg-red-100">Delete</button>
                   </form>
                 </div>
               </div>

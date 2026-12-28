@@ -214,7 +214,13 @@ def student_dashboard():
 
     raw_quizzes = (
         OnlineQuiz.query.options(joinedload(OnlineQuiz.subject))
-        .filter_by(school_id=sid, class_id=st.class_id, is_published=True)
+        .filter(
+            OnlineQuiz.school_id == sid,
+            OnlineQuiz.class_id == st.class_id,
+            OnlineQuiz.is_published.is_(True),
+            db.or_(OnlineQuiz.is_archived.is_(False), OnlineQuiz.is_archived.is_(None)),
+            db.or_(OnlineQuiz.visibility.is_(None), OnlineQuiz.visibility != "hidden"),
+        )
         .order_by(OnlineQuiz.scheduled_start.desc(), OnlineQuiz.created_at.desc())
         .all()
         if st

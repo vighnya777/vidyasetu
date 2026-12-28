@@ -108,10 +108,10 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="publish_existing">
                 <input type="hidden" name="notice_id" value="{{ n.id }}">
-                <button class="px-2.5 py-1 rounded-lg bg-[#059669] text-white font-semibold hover:bg-emerald-700">Publish</button>
+                <button style="background-color:#059669;color:#ffffff;" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 shadow-sm">Publish</button>
               </form>
               {% endif %}
-              <form method="POST" action="{{ url_for('communication.send_notice') }}" class="inline" onsubmit="return confirm('Delete notice \'{{ n.title|e }}\'? This cannot be undone.');">
+              <form method="POST" action="{{ url_for('communication.send_notice') }}" class="inline" data-confirm="Delete notice '{{ n.title|e }}'? This cannot be undone.">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="delete">
                 <input type="hidden" name="notice_id" value="{{ n.id }}">
