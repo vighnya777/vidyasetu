@@ -78,10 +78,19 @@ def student_dashboard():
     if current_user.role_slug not in ("student", "super_admin"):
         flash("Access restricted to Students.", "danger")
         return redirect(url_for("public.home"))
+    from sqlalchemy.orm import joinedload, selectinload
     sid = current_school_id()
-    st = Student.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    st = (
+        Student.query.options(joinedload(Student.school_class), joinedload(Student.section))
+        .filter_by(school_id=sid, user_id=current_user.id)
+        .first()
+    )
     if not st and current_user.role_slug == "super_admin":
-        st = Student.query.filter_by(school_id=sid).first()
+        st = (
+            Student.query.options(joinedload(Student.school_class), joinedload(Student.section))
+            .filter_by(school_id=sid)
+            .first()
+        )
 
     if request.method == "POST" and st:
         from app.services.documents.upload_helper import save_verified_upload
@@ -165,21 +174,31 @@ def student_dashboard():
     )
     _t1 = _t.perf_counter()
 
-    quizzes = (
-        [
-            q
-            for q in OnlineQuiz.query.options(
-                selectinload(OnlineQuiz.questions),
-                joinedload(OnlineQuiz.subject),
-            )
-            .filter_by(school_id=sid, class_id=st.class_id, is_published=True)
-            .order_by(OnlineQuiz.scheduled_start.desc(), OnlineQuiz.created_at.desc())
-            .all()
-            if len(q.questions) > 0
-        ]
+    raw_quizzes = (
+        OnlineQuiz.query.options(joinedload(OnlineQuiz.subject))
+        .filter_by(school_id=sid, class_id=st.class_id, is_published=True)
+        .order_by(OnlineQuiz.scheduled_start.desc(), OnlineQuiz.created_at.desc())
+        .all()
         if st
         else []
     )
+    quiz_stats = {}
+    if raw_quizzes:
+        from sqlalchemy import func as _sql_func
+        from app.models.smart.smart_suite import QuizQuestion
+        _rq_ids = [q.id for q in raw_quizzes]
+        for _qid, _cnt, _mks in (
+            db.session.query(
+                QuizQuestion.quiz_id,
+                _sql_func.count(QuizQuestion.id),
+                _sql_func.coalesce(_sql_func.sum(QuizQuestion.marks), 0.0),
+            )
+            .filter(QuizQuestion.quiz_id.in_(_rq_ids))
+            .group_by(QuizQuestion.quiz_id)
+            .all()
+        ):
+            quiz_stats[_qid] = {"count": int(_cnt or 0), "marks": round(float(_mks or 0.0), 2)}
+    quizzes = [q for q in raw_quizzes if quiz_stats.get(q.id, {}).get("count", 0) > 0]
     attempts = {}
     in_progress_attempts = {}
     quiz_grants = {}
@@ -342,9 +361,9 @@ def student_dashboard():
         build_student_library,
         build_student_progress_points,
     )
-    att_summary = _safe_st("attendance", lambda: build_student_attendance(sid, st.id), None) if st else None
+    att_summary = _safe_st("attendance", lambda: build_student_attendance(sid, st.id, student=st), None) if st else None
     fee_summary = _safe_st("fees", lambda: build_student_fees(sid, st.id), None) if st else None
-    lib_summary = _safe_st("library", lambda: build_student_library(sid, st.id), None) if st else None
+    lib_summary = _safe_st("library", lambda: build_student_library(sid, st.id, issues=books), None) if st else None
     cert_requests = _safe_st(
         "certificates",
         lambda: CertificateRequest.query.filter_by(school_id=sid, student_id=st.id)
@@ -379,6 +398,7 @@ def student_dashboard():
         material_subjects=material_subjects,
         submissions=submissions,
         quizzes=quizzes,
+        quiz_stats=quiz_stats,
         attempts=attempts,
         in_progress_attempts=in_progress_attempts,
         quiz_grants=quiz_grants,
@@ -431,7 +451,17 @@ def take_quiz(quiz_id):
         flash("Your admission must be confirmed before accessing scheduled Online MCQ Exams.", "warning")
         return redirect(url_for("portals.student_dashboard"))
 
-    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid, is_published=True).first_or_404()
+    from sqlalchemy.orm import joinedload, selectinload
+    quiz = (
+        OnlineQuiz.query.options(
+            selectinload(OnlineQuiz.questions),
+            selectinload(OnlineQuiz.sessions),
+            joinedload(OnlineQuiz.subject),
+            joinedload(OnlineQuiz.school_class),
+        )
+        .filter_by(id=quiz_id, school_id=sid, is_published=True)
+        .first_or_404()
+    )
     if current_user.role_slug == "student" and quiz.class_id != st.class_id:
         flash("This exam is scheduled for a different class.", "danger")
         return redirect(url_for("portals.student_dashboard"))
@@ -451,15 +481,19 @@ def take_quiz(quiz_id):
         .order_by(QuizAttempt.id.desc())
         .first()
     )
-    session_mode = quiz_has_active_sessions(quiz, sid, active_attempt)
+    active_sas = SessionAttempt.query.filter_by(quiz_attempt_id=active_attempt.id).all() if active_attempt else None
+    session_mode = quiz_has_active_sessions(quiz, sid, active_attempt, sas=active_sas)
     if active_attempt:
         if session_mode:
-            if auto_submit_expired_sessions(quiz, active_attempt):
+            if auto_submit_expired_sessions(quiz, active_attempt, sas=active_sas):
                 db.session.commit()
+                active_sas = SessionAttempt.query.filter_by(quiz_attempt_id=active_attempt.id).all()
             if active_attempt.status != "In Progress":
                 active_attempt = None
+                active_sas = None
         elif auto_submit_if_expired(quiz, active_attempt):
             active_attempt = None
+            active_sas = None
 
     active_grant = get_active_grant(sid, quiz.id, st.id)
 
@@ -517,7 +551,7 @@ def take_quiz(quiz_id):
         return redirect(url_for("portals.quiz_result", quiz_id=quiz.id))
 
     if session_mode:
-        lobby_state = build_session_lobby_state(quiz, active_attempt)
+        lobby_state = build_session_lobby_state(quiz, active_attempt, sas=active_sas)
         if active_attempt:
             db.session.commit()
         return render_template(
@@ -689,27 +723,35 @@ def quiz_save_progress(quiz_id):
     if not st:
         return jsonify({"ok": False, "error": "Student not enrolled"}), 403
 
-    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+    from sqlalchemy.orm import selectinload
+    quiz = (
+        OnlineQuiz.query.options(
+            selectinload(OnlineQuiz.questions),
+            selectinload(OnlineQuiz.sessions),
+        )
+        .filter_by(id=quiz_id, school_id=sid)
+        .first()
+    )
     if not quiz:
         return jsonify({"ok": False, "error": "Exam not found"}), 404
 
-    attempt = (
-        QuizAttempt.query.filter_by(
-            school_id=sid,
-            quiz_id=quiz_id,
-            student_id=st.id,
-            status="In Progress",
-        )
-        .order_by(QuizAttempt.id.desc())
-        .first()
-    )
+    att_q = QuizAttempt.query.filter_by(
+        school_id=sid,
+        quiz_id=quiz_id,
+        student_id=st.id,
+        status="In Progress",
+    ).order_by(QuizAttempt.id.desc())
+    if db.engine.dialect.name == "postgresql":
+        att_q = att_q.with_for_update()
+    attempt = att_q.first()
     if not attempt:
         current_app.logger.warning("save-progress: no active attempt quiz=%s student=%s", quiz_id, st.id)
         return jsonify({"ok": False, "error": "No active exam session"}), 404
 
-    is_sess_mode = quiz_has_active_sessions(quiz, sid, attempt)
+    sas = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).all()
+    is_sess_mode = quiz_has_active_sessions(quiz, sid, attempt, sas=sas)
     if is_sess_mode:
-        if auto_submit_expired_sessions(quiz, attempt):
+        if auto_submit_expired_sessions(quiz, attempt, sas=sas):
             db.session.commit()
         if attempt.status != "In Progress":
             return jsonify({
@@ -737,19 +779,55 @@ def quiz_save_progress(quiz_id):
         }), 409
 
     valid_qids = {str(q.id) for q in quiz.questions}
-    incoming = payload.get("answers")
-    if isinstance(incoming, dict):
-        cleaned = dict(attempt.answers_map) if is_sess_mode else {}
-        for k, v in incoming.items():
-            sk = str(k)
-            if sk not in valid_qids:
-                continue
-            val = str(v or "").strip().upper()[:1]
-            if val in ("A", "B", "C", "D"):
-                cleaned[sk] = val
-            elif is_sess_mode and v == "":
-                cleaned.pop(sk, None)
-        attempt.answers_json = json.dumps(cleaned)
+    seq_map = dict(attempt.answers_seq_map)
+    applied = True
+    stale = False
+    single_qid = payload.get("question_id")
+    client_seq = payload.get("client_seq")
+
+    if single_qid is not None:
+        sk = str(single_qid)
+        if sk in valid_qids:
+            cleaned = dict(attempt.answers_map)
+            prev_seq = int(seq_map.get(sk, 0) or 0)
+            inc_seq = int(client_seq or 0)
+            if inc_seq == 0 or inc_seq >= prev_seq:
+                raw_ans = payload.get("answer")
+                val = str(raw_ans or "").strip().upper()[:1]
+                if val in ("A", "B", "C", "D"):
+                    cleaned[sk] = val
+                elif raw_ans == "" or raw_ans is None:
+                    cleaned.pop(sk, None)
+                if inc_seq > 0:
+                    seq_map[sk] = inc_seq
+                attempt.answers_json = json.dumps(cleaned)
+                attempt.answers_seq_json = json.dumps(seq_map)
+            else:
+                applied = False
+                stale = True
+    else:
+        incoming = payload.get("answers")
+        incoming_seqs = payload.get("answer_seqs") if isinstance(payload.get("answer_seqs"), dict) else {}
+        if isinstance(incoming, dict):
+            cleaned = dict(attempt.answers_map) if is_sess_mode else {}
+            for k, v in incoming.items():
+                sk = str(k)
+                if sk not in valid_qids:
+                    continue
+                inc_seq = int(incoming_seqs.get(sk, 0) or 0)
+                prev_seq = int(seq_map.get(sk, 0) or 0)
+                if inc_seq > 0 and inc_seq < prev_seq:
+                    continue
+                val = str(v or "").strip().upper()[:1]
+                if val in ("A", "B", "C", "D"):
+                    cleaned[sk] = val
+                elif is_sess_mode and v == "":
+                    cleaned.pop(sk, None)
+                if inc_seq > 0:
+                    seq_map[sk] = inc_seq
+            attempt.answers_json = json.dumps(cleaned)
+            if seq_map:
+                attempt.answers_seq_json = json.dumps(seq_map)
 
     marked = payload.get("marked_review")
     if isinstance(marked, list):
@@ -775,20 +853,36 @@ def quiz_save_progress(quiz_id):
     db.session.commit()
 
     sess_expired = False
+    session_answered_count = None
+    ans_map_now = attempt.answers_map
     if is_sess_mode:
         req_sid = payload.get("session_id")
-        sa_row = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id, session_id=req_sid).first() if req_sid else None
-        ts_row = TestSession.query.filter_by(id=req_sid, quiz_id=quiz.id).first() if req_sid else None
+        sa_row = next((x for x in sas if x.session_id == req_sid), None) if req_sid else None
+        ts_row = next((s for s in (quiz.sessions or []) if s.id == req_sid), None) if req_sid else None
         if sa_row and ts_row:
             rem = session_remaining_seconds(quiz, attempt, sa_row, ts_row)
             sess_expired = (sa_row.status in ("Submitted", "Auto-Submitted"))
+            first_sid = quiz.sessions[0].id if quiz.sessions else None
+            sess_qids = [
+                str(q.id)
+                for q in quiz.questions
+                if q.session_id == req_sid or (q.session_id is None and req_sid == first_sid)
+            ]
+            session_answered_count = sum(
+                1 for qid_s in sess_qids if (ans_map_now.get(qid_s) or "").strip().upper() in ("A", "B", "C", "D")
+            )
         else:
             rem = server_remaining_seconds(quiz, attempt)
     else:
         rem = server_remaining_seconds(quiz, attempt)
     return jsonify({
         "ok": True,
-        "saved_count": len(attempt.answers_map),
+        "question_id": single_qid,
+        "client_seq": client_seq,
+        "applied": applied,
+        "stale": stale,
+        "saved_count": len(ans_map_now),
+        "session_answered_count": session_answered_count,
         "server_remaining_seconds": rem,
         "session_expired": sess_expired,
         "trust_score": int(attempt.trust_score or 100),
@@ -907,7 +1001,15 @@ def quiz_start_test_session(quiz_id, session_id):
     st = _resolve_portal_student(sid)
     if not st:
         return jsonify({"ok": False, "error": "Student not enrolled"}), 403
-    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid, is_published=True).first()
+    from sqlalchemy.orm import selectinload
+    quiz = (
+        OnlineQuiz.query.options(
+            selectinload(OnlineQuiz.questions),
+            selectinload(OnlineQuiz.sessions),
+        )
+        .filter_by(id=quiz_id, school_id=sid, is_published=True)
+        .first()
+    )
     if not quiz:
         return jsonify({"ok": False, "error": "Exam not found"}), 404
     if current_user.role_slug == "student" and quiz.class_id != st.class_id:
@@ -925,7 +1027,8 @@ def quiz_start_test_session(quiz_id, session_id):
         .order_by(QuizAttempt.id.desc())
         .first()
     )
-    if not quiz_has_active_sessions(quiz, sid, attempt):
+    sas = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).all() if attempt else None
+    if not quiz_has_active_sessions(quiz, sid, attempt, sas=sas):
         return jsonify({"ok": False, "error": "Sessions are not enabled for this exam."}), 400
 
     now = datetime.utcnow()
@@ -977,7 +1080,8 @@ def quiz_start_test_session(quiz_id, session_id):
             attempt.refresh_events_count = int(attempt.refresh_events_count or 0) + 1
             record_proctor_event(attempt, "session_resume", f"Resumed session #{session_id}", count_as_violation=False)
 
-    ok, err, sa = start_or_resume_session(quiz, attempt, session_id)
+    sas = ensure_session_attempts(quiz, attempt, sas=sas)
+    ok, err, sa = start_or_resume_session(quiz, attempt, session_id, sas=sas)
     if not ok:
         db.session.commit()
         return jsonify({
@@ -985,7 +1089,7 @@ def quiz_start_test_session(quiz_id, session_id):
             "error": err,
             "all_done": (attempt.status != "In Progress"),
             "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id) if attempt.status != "In Progress" else None,
-            "lobby_state": build_session_lobby_state(quiz, attempt),
+            "lobby_state": build_session_lobby_state(quiz, attempt, sas=sas),
         }), 409
 
     if not attempt.session_token or payload.get("rotate_token", True):
@@ -995,10 +1099,10 @@ def quiz_start_test_session(quiz_id, session_id):
     if fp:
         attempt.device_fingerprint = fp
 
-    ts = TestSession.query.filter_by(id=session_id, quiz_id=quiz.id).first()
+    ts = next((s for s in (quiz.sessions or []) if s.id == session_id), None)
     questions_payload = serialize_session_questions(quiz, attempt, session_id)
     rem = session_remaining_seconds(quiz, attempt, sa, ts)
-    lobby_state = build_session_lobby_state(quiz, attempt)
+    lobby_state = build_session_lobby_state(quiz, attempt, sas=sas)
     attempt.recalculate_trust_score()
     db.session.commit()
 
@@ -1015,11 +1119,14 @@ def quiz_start_test_session(quiz_id, session_id):
             "instructions": ts.instructions or "",
         },
         "remaining_seconds": rem,
+        "session_started_at": sa.started_at.isoformat() + "Z" if sa.started_at else None,
+        "session_ends_at": sa.ends_at.isoformat() + "Z" if sa.ends_at else None,
         "session_token": attempt.session_token,
         "trust_score": int(attempt.trust_score or 100),
         "violation_count": int(attempt.violation_count or 0),
         "max_warnings": effective_max_warnings(quiz),
         "saved_answers": attempt.answers_map,
+        "answers_seq": attempt.answers_seq_map,
         "marked_review": attempt.marked_review_list,
         "questions": questions_payload,
         "lobby_state": lobby_state,
@@ -1035,17 +1142,24 @@ def quiz_submit_test_session(quiz_id, session_id):
     st = _resolve_portal_student(sid)
     if not st:
         return jsonify({"ok": False, "error": "Student not enrolled"}), 403
-    quiz = OnlineQuiz.query.filter_by(id=quiz_id, school_id=sid).first()
+    from sqlalchemy.orm import selectinload
+    quiz = (
+        OnlineQuiz.query.options(
+            selectinload(OnlineQuiz.questions),
+            selectinload(OnlineQuiz.sessions),
+        )
+        .filter_by(id=quiz_id, school_id=sid)
+        .first()
+    )
     if not quiz:
         return jsonify({"ok": False, "error": "Exam not found"}), 404
 
-    attempt = (
-        QuizAttempt.query.filter_by(
-            school_id=sid, quiz_id=quiz.id, student_id=st.id, status="In Progress"
-        )
-        .order_by(QuizAttempt.id.desc())
-        .first()
-    )
+    att_q = QuizAttempt.query.filter_by(
+        school_id=sid, quiz_id=quiz.id, student_id=st.id, status="In Progress"
+    ).order_by(QuizAttempt.id.desc())
+    if db.engine.dialect.name == "postgresql":
+        att_q = att_q.with_for_update()
+    attempt = att_q.first()
     if not attempt:
         return jsonify({
             "ok": True,
@@ -1062,21 +1176,24 @@ def quiz_submit_test_session(quiz_id, session_id):
     auto_sub = bool(payload.get("auto_submitted"))
     auto_reason = (payload.get("auto_submit_reason") or "").strip()[:120]
 
+    sas = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).all()
     sa, all_done = submit_session_attempt(
         quiz, attempt, session_id,
         override_answers=answers,
         auto_submitted=auto_sub,
         auto_reason=auto_reason,
+        sas=sas,
     )
     if not sa:
         return jsonify({"ok": False, "error": "Session not found."}), 404
 
-    lobby_state = build_session_lobby_state(quiz, attempt)
+    lobby_state = build_session_lobby_state(quiz, attempt, sas=sas)
     db.session.commit()
     return jsonify({
         "ok": True,
         "session_id": session_id,
         "session_status": sa.status,
+        "session_answered_count": int((sa.correct_count or 0) + (sa.wrong_count or 0)),
         "all_done": all_done,
         "lobby_state": lobby_state,
         "redirect_url": url_for("portals.quiz_result", quiz_id=quiz.id) if all_done else None,

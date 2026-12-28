@@ -179,7 +179,7 @@ def record_login_failure(identifier: str, user: User | None, ip: str = "") -> tu
 def clear_login_failures(user: User | None, identifier: str = "", ip: str = "", commit: bool = False):
     ip_addr = ip or get_client_ip()
     has_prior_fails = bool(user and ((user.failed_login_count or 0) > 0 or user.locked_until is not None))
-    if user:
+    if user and has_prior_fails:
         user.failed_login_count = 0
         user.locked_until = None
     # Skip 3 DELETE round-trips when user has zero failed attempts (normal fast login path)

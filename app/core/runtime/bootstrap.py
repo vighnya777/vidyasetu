@@ -356,6 +356,35 @@ def _apply_v51_migrations():
         ("quiz_questions", "session_id", "INTEGER"),
     ], label="v51")
 
+def _apply_v52_migrations():
+    """Idempotent v52 migrations: per-question save sequence column + student/quiz speed indexes."""
+    import logging
+    from sqlalchemy import text
+    log = logging.getLogger("vidyasetu.migrations")
+    _safe_add_columns([
+        ("quiz_attempts", "answers_seq_json", "TEXT DEFAULT '{}'"),
+    ], label="v52")
+
+    indexes = [
+        ("ix_in_app_notifications_user_read", "in_app_notifications", "(user_id, is_read)"),
+        ("ix_online_quizzes_school_class_pub", "online_quizzes", "(school_id, class_id, is_published)"),
+        ("ix_quiz_questions_session_id", "quiz_questions", "(session_id)"),
+        ("ix_quiz_attempts_lookup", "quiz_attempts", "(school_id, quiz_id, student_id, status)"),
+        ("ix_session_attempts_pair", "session_attempts", "(quiz_attempt_id, session_id)"),
+        ("ix_auth_rate_limits_scope_key", "auth_rate_limits", "(scope, key)"),
+        ("ix_attendance_students_school_stu_date", "attendance_students", "(school_id, student_id, attendance_date)"),
+        ("ix_period_attendance_school_stu_date", "period_attendance", "(school_id, student_id, attendance_date)"),
+        ("ix_invoices_school_stu", "invoices", "(school_id, student_id)"),
+    ]
+    for idx_name, tbl_name, cols in indexes:
+        try:
+            db.session.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {tbl_name} {cols}"))
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            log.warning("v52 index %s skipped: %s", idx_name, exc)
+
+
 
 def _audit_and_fix_fourier_quiz_keys():
     """
@@ -708,6 +737,7 @@ def ensure_database_ready(app):
         _apply_v46_migrations()
         _apply_v47_migrations()
         _apply_v51_migrations()
+        _apply_v52_migrations()
         _audit_and_fix_fourier_quiz_keys()
         _deactivate_legacy_parent_accounts()
         _clean_legacy_cms_and_templates()

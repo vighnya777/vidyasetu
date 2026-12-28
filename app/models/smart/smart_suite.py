@@ -127,6 +127,7 @@ class QuizAttempt(TimestampMixin, db.Model):
     wrong_count = db.Column(db.Integer, default=0)
     unanswered_count = db.Column(db.Integer, default=0)
     answers_json = db.Column(db.Text, default="{}")
+    answers_seq_json = db.Column(db.Text, default="{}")
     time_taken_seconds = db.Column(db.Integer, default=0)
     violation_count = db.Column(db.Integer, default=0)
     tab_switches = db.Column(db.Integer, default=0)
@@ -171,6 +172,14 @@ class QuizAttempt(TimestampMixin, db.Model):
     def answers_map(self) -> dict:
         try:
             return json.loads(self.answers_json or "{}")
+        except Exception:
+            return {}
+
+    @property
+    def answers_seq_map(self) -> dict:
+        try:
+            v = json.loads(self.answers_seq_json or "{}")
+            return v if isinstance(v, dict) else {}
         except Exception:
             return {}
 

@@ -105,14 +105,24 @@ def save_feature_toggles(school_id, form_data):
     _TOGGLE_CACHE.pop(school_id, None)
 
 
+_FINE_RATE_CACHE = {}
+_FINE_RATE_TTL = 60.0
+
+
 def get_library_fine_rate(school_id):
     if not school_id:
         return 5.0
+    now = time.monotonic()
+    cached = _FINE_RATE_CACHE.get(school_id)
+    if cached and (now - cached[0]) < _FINE_RATE_TTL:
+        return cached[1]
     row = Setting.query.filter_by(school_id=school_id, key="library_fine_per_day").first()
     try:
-        return max(0.0, float(row.value)) if row else 5.0
+        val = max(0.0, float(row.value)) if row else 5.0
     except Exception:
-        return 5.0
+        val = 5.0
+    _FINE_RATE_CACHE[school_id] = (now, val)
+    return val
 
 
 def save_library_fine_rate(school_id, rate):
@@ -126,4 +136,5 @@ def save_library_fine_rate(school_id, rate):
     else:
         row.value = str(val)
     db.session.commit()
+    _FINE_RATE_CACHE.pop(school_id, None)
     return val

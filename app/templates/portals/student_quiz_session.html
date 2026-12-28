@@ -84,7 +84,7 @@
           {% else %}
             <li><strong>Free Switch:</strong> You may switch between unlocked sessions; {% if lobby_state.timer_mode == 'per_session' %}only the active session's timer runs while others pause{% else %}a single shared exam timer runs across all sessions{% endif %}.</li>
           {% endif %}
-          <li>All answers auto-save to the server immediately. Refreshing the page restores your exact remaining timer and saved answers.</li>
+          <li>All answers auto-save sequentially to the server. Refreshing or re-logging in restores your exact remaining server timer and saved answers.</li>
           <li>When a session timer reaches 00:00, it auto-submits automatically. Maximum {{ max_w }} anti-cheat warnings allowed.</li>
         </ul>
       </div>
@@ -129,7 +129,7 @@
             {% if s.status in ('Submitted', 'Auto-Submitted') %}
               <span class="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-900 text-xs font-bold inline-block">Completed</span>
             {% elif s.can_open %}
-              <button type="button" onclick="vsStartSession({{ s.id }}, false)" class="vs-btn-primary px-5 py-2.5 text-xs font-bold">
+              <button type="button" onclick="vsStartSession({{ s.id }}, false)" class="vs-start-sess-btn vs-btn-primary px-5 py-2.5 text-xs font-bold">
                 {{ 'Resume Session' if s.status == 'In Progress' else 'Start Session' }} &rarr;
               </button>
             {% else %}
@@ -165,7 +165,7 @@
     <div class="vs-card p-4 sticky top-2 z-40 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <span id="vsActiveSessBadge" class="px-2.5 py-0.5 rounded-full bg-[#0D3B26] text-white text-[11px] font-bold">Session</span>
             <span id="vsSaveStatus" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold">Saved</span>
             <span id="vsProctorBadge" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold">Trust 100% &middot; 0/{{ max_w }} Warnings</span>
@@ -177,7 +177,7 @@
             <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500" id="vsTimerLabel">Session Timer</div>
             <div id="vsTimerClock" class="text-xl font-extrabold font-mono text-[#0D3B26]">00:00</div>
           </div>
-          <button type="button" onclick="vsOpenSubmitModal()" class="vs-btn-primary px-4 py-2 text-xs font-bold">
+          <button type="button" id="vsOpenSubmitBtn" onclick="vsOpenSubmitModal()" class="vs-btn-primary px-4 py-2 text-xs font-bold">
             Submit Session
           </button>
         </div>
@@ -190,8 +190,11 @@
     <!-- Main Question Area + Palette -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div class="lg:col-span-8 vs-card p-6 space-y-5">
-        <div class="flex items-center justify-between gap-2 text-xs">
-          <span id="vsQCounter" class="px-2.5 py-1 rounded-full bg-[#0D3B26] text-white font-bold">Question 1</span>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span id="vsQCounter" class="px-2.5 py-1 rounded-full bg-[#0D3B26] text-white font-bold">Question 1</span>
+            <span id="vsQSaveBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold"></span>
+          </div>
           <span id="vsQMarks" class="font-bold text-emerald-800"></span>
         </div>
         <div id="vsQText" class="text-base font-bold text-[#0D3B26] leading-relaxed"></div>
@@ -230,6 +233,9 @@
     <h3 id="vsModalTitle" class="text-lg font-extrabold text-[#0D3B26]">Submit Session?</h3>
     <p id="vsModalSubtitle" class="text-xs text-gray-600"></p>
     <div id="vsModalSummary" class="space-y-1.5 text-xs"></div>
+    <div id="vsModalSyncNote" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+      Syncing pending answers to server before submission...
+    </div>
     <div class="flex items-center justify-end gap-2 pt-2">
       <button type="button" onclick="vsCloseSubmitModal()" class="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50">Cancel</button>
       <button type="button" id="vsConfirmSubmitBtn" onclick="vsConfirmSubmitSession(false, '')" class="vs-btn-primary px-5 py-2 text-xs font-bold">Confirm Submit</button>
@@ -251,10 +257,26 @@
   let answers = {};
   let markedReview = new Set();
   let curIndex = 0;
+
+  // Monotonic server-anchored timer state
   let remainingSec = 0;
+  let sessionDeadlineMs = 0;
   let timerHandle = null;
   let breakHandle = null;
+
+  // Guards against duplicate start/submit races
+  let isStartingSession = false;
   let isSubmitting = false;
+
+  // Serialized per-question save queue state
+  let globalClientSeq = 0;
+  let questionSeq = {};          // qidStr -> latest local client_seq
+  let questionSaveStatus = {};   // qidStr -> "saving" | "saved" | "error"
+  let saveQueue = [];            // FIFO array of { qid, answer, seq }
+  let activeSaveItem = null;
+  let isDrainingQueue = false;
+  let flushWaiters = [];
+  let lastServerSessionAnsweredCount = null;
 
   function fmtTime(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
@@ -272,6 +294,223 @@
       "bg-emerald-50 border-emerald-300 text-emerald-900"
     );
     el.classList.remove("hidden");
+  }
+
+  function localSessionAnsweredCount() {
+    return questions.filter((q) => {
+      const v = String(answers[String(q.id)] || "").trim().toUpperCase();
+      return v === "A" || v === "B" || v === "C" || v === "D";
+    }).length;
+  }
+
+  function sessionAnswersSubset() {
+    const out = {};
+    const seqs = {};
+    questions.forEach((q) => {
+      const k = String(q.id);
+      if (Object.prototype.hasOwnProperty.call(answers, k)) {
+        out[k] = answers[k];
+      }
+      if (questionSeq[k]) {
+        seqs[k] = questionSeq[k];
+      }
+    });
+    return { out, seqs };
+  }
+
+  function pendingSaveCount() {
+    return saveQueue.length + (activeSaveItem ? 1 : 0);
+  }
+
+  function hasPendingSaves() {
+    return pendingSaveCount() > 0 || isDrainingQueue;
+  }
+
+  function updateSaveIndicators() {
+    const stEl = document.getElementById("vsSaveStatus");
+    const submitBtn = document.getElementById("vsOpenSubmitBtn");
+    const modalBtn = document.getElementById("vsConfirmSubmitBtn");
+    const syncNote = document.getElementById("vsModalSyncNote");
+    const pending = pendingSaveCount();
+    const ansCount = localSessionAnsweredCount();
+    const hasError = questions.some((q) => questionSaveStatus[String(q.id)] === "error");
+
+    if (pending > 0) {
+      stEl.textContent = `Saving (${pending})...`;
+      stEl.className = "px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving...";
+        submitBtn.classList.add("opacity-60", "cursor-not-allowed");
+      }
+      if (modalBtn) {
+        modalBtn.disabled = true;
+        modalBtn.classList.add("opacity-60", "cursor-not-allowed");
+      }
+      if (syncNote) syncNote.classList.remove("hidden");
+    } else if (hasError) {
+      stEl.textContent = "Retry pending";
+      stEl.className = "px-2 py-0.5 rounded-full bg-red-100 text-red-900 text-[11px] font-bold";
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Submit Session";
+        submitBtn.classList.remove("opacity-60", "cursor-not-allowed");
+      }
+      if (modalBtn) {
+        modalBtn.disabled = false;
+        modalBtn.classList.remove("opacity-60", "cursor-not-allowed");
+      }
+      if (syncNote) syncNote.classList.add("hidden");
+    } else {
+      stEl.textContent = `Saved (${ansCount}/${questions.length})`;
+      stEl.className = "px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-bold";
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Submit Session";
+        submitBtn.classList.remove("opacity-60", "cursor-not-allowed");
+      }
+      if (modalBtn) {
+        modalBtn.disabled = false;
+        modalBtn.classList.remove("opacity-60", "cursor-not-allowed");
+      }
+      if (syncNote) syncNote.classList.add("hidden");
+    }
+
+    // Per-question save indicator badge next to Question X of Y
+    const qBadge = document.getElementById("vsQSaveBadge");
+    if (qBadge && questions.length && questions[curIndex]) {
+      const qidStr = String(questions[curIndex].id);
+      const qst = questionSaveStatus[qidStr];
+      if (qst === "saving") {
+        qBadge.textContent = "Saving...";
+        qBadge.className = "px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold";
+        qBadge.classList.remove("hidden");
+      } else if (qst === "saved") {
+        qBadge.textContent = "Saved ✓";
+        qBadge.className = "px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold";
+        qBadge.classList.remove("hidden");
+      } else if (qst === "error") {
+        qBadge.textContent = "Save failed — will retry";
+        qBadge.className = "px-2 py-0.5 rounded-full bg-red-100 text-red-900 text-[11px] font-bold";
+        qBadge.classList.remove("hidden");
+      } else {
+        qBadge.classList.add("hidden");
+      }
+    }
+  }
+
+  function resolveFlushWaiters() {
+    if (!hasPendingSaves() && flushWaiters.length > 0) {
+      const waiters = flushWaiters.splice(0, flushWaiters.length);
+      waiters.forEach((fn) => fn());
+    }
+  }
+
+  function enqueueQuestionSave(qid, answerVal) {
+    const qidStr = String(qid);
+    const seq = ++globalClientSeq;
+    questionSeq[qidStr] = seq;
+    questionSaveStatus[qidStr] = "saving";
+
+    // Coalesce if this exact question is already waiting in the unsent queue
+    const existingIdx = saveQueue.findIndex((item) => item.qid === qidStr);
+    if (existingIdx >= 0) {
+      saveQueue[existingIdx].answer = answerVal;
+      saveQueue[existingIdx].seq = seq;
+    } else {
+      saveQueue.push({ qid: qidStr, answer: answerVal, seq: seq });
+    }
+    updateSaveIndicators();
+    drainSaveQueue();
+  }
+
+  async function postSingleSave(item) {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const resp = await fetch(`/student/quiz/${QUIZ_ID}/save-progress`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+          body: JSON.stringify({
+            session_token: sessionToken,
+            session_id: activeSessionId,
+            question_id: Number(item.qid),
+            answer: item.answer,
+            client_seq: item.seq,
+            marked_review: Array.from(markedReview),
+          }),
+        });
+        const data = await resp.json();
+        if (data.ok) {
+          if (typeof data.session_answered_count === "number") {
+            lastServerSessionAnsweredCount = data.session_answered_count;
+          }
+          // NEVER revert newer local answer; only mark saved if no newer click occurred for this question
+          if (questionSeq[item.qid] === item.seq) {
+            questionSaveStatus[item.qid] = "saved";
+          }
+          if (typeof data.server_remaining_seconds === "number") {
+            syncTimerMonotonic(data.server_remaining_seconds);
+          }
+          if (data.session_expired && !isSubmitting) {
+            vsConfirmSubmitSession(true, "Session timer expired");
+          }
+          return true;
+        }
+        if (data.redirect_url) {
+          window.location.href = data.redirect_url;
+          return false;
+        }
+        if (data.session_invalid) {
+          showAlert(data.error || "Session opened on another tab or device.", "danger");
+          return false;
+        }
+      } catch (e) {
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 250 * attempt));
+          continue;
+        }
+      }
+    }
+    if (questionSeq[item.qid] === item.seq) {
+      questionSaveStatus[item.qid] = "error";
+    }
+    return false;
+  }
+
+  async function drainSaveQueue() {
+    if (isDrainingQueue) return;
+    isDrainingQueue = true;
+    try {
+      while (saveQueue.length > 0 && activeSessionId) {
+        activeSaveItem = saveQueue.shift();
+        updateSaveIndicators();
+        await postSingleSave(activeSaveItem);
+        activeSaveItem = null;
+        updateSaveIndicators();
+      }
+    } finally {
+      isDrainingQueue = false;
+      activeSaveItem = null;
+      updateSaveIndicators();
+      resolveFlushWaiters();
+    }
+  }
+
+  async function flushSaveQueue() {
+    // Re-queue any failed questions before waiting
+    questions.forEach((q) => {
+      const qidStr = String(q.id);
+      if (questionSaveStatus[qidStr] === "error") {
+        enqueueQuestionSave(qidStr, answers[qidStr] || "");
+      }
+    });
+    if (!hasPendingSaves()) return;
+    drainSaveQueue();
+    await new Promise((resolve) => {
+      if (!hasPendingSaves()) resolve();
+      else flushWaiters.push(resolve);
+    });
   }
 
   function renderLobby() {
@@ -296,7 +535,7 @@
       if (done) {
         actionHtml = '<span class="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-900 text-xs font-bold inline-block">Completed</span>';
       } else if (s.can_open) {
-        actionHtml = `<button type="button" onclick="vsStartSession(${s.id}, false)" class="vs-btn-primary px-5 py-2.5 text-xs font-bold">${ip ? "Resume Session" : "Start Session"} &rarr;</button>`;
+        actionHtml = `<button type="button" onclick="vsStartSession(${s.id}, false)" class="vs-start-sess-btn vs-btn-primary px-5 py-2.5 text-xs font-bold">${ip ? "Resume Session" : "Start Session"} &rarr;</button>`;
       } else {
         actionHtml = `<span class="px-4 py-2 rounded-xl bg-gray-100 border border-gray-200 text-gray-500 text-xs font-bold inline-block" title="${s.lock_reason || ''}">Locked</span>`;
       }
@@ -345,7 +584,23 @@
     if (data.lobby_state) { lobbyState = data.lobby_state; renderLobby(); }
   };
 
+  function setStartButtonsDisabled(disabled) {
+    document.querySelectorAll(".vs-start-sess-btn").forEach((b) => {
+      b.disabled = disabled;
+      if (disabled) b.classList.add("opacity-60", "cursor-not-allowed");
+      else b.classList.remove("opacity-60", "cursor-not-allowed");
+    });
+  }
+
   window.vsStartSession = async function(sessionId, isResume) {
+    if (isStartingSession) return;
+    if (activeSessionId === sessionId && !isResume) return;
+    // Flush any pending saves before switching sessions in Free mode
+    if (activeSessionId && hasPendingSaves()) {
+      await flushSaveQueue();
+    }
+    isStartingSession = true;
+    setStartButtonsDisabled(true);
     try {
       const resp = await fetch(`/student/quiz/${QUIZ_ID}/session/${sessionId}/start`, {
         method: "POST",
@@ -365,8 +620,28 @@
       answers = Object.assign({}, data.saved_answers || {});
       markedReview = new Set(data.marked_review || []);
       lobbyState = data.lobby_state || lobbyState;
-      remainingSec = data.remaining_seconds || 0;
+      remainingSec = Math.max(0, Number(data.remaining_seconds || 0));
+      sessionDeadlineMs = Date.now() + remainingSec * 1000;
       curIndex = 0;
+
+      // Seed client sequence numbers strictly above server's stored sequences
+      const serverSeqs = data.answers_seq || {};
+      questionSeq = {};
+      questionSaveStatus = {};
+      let maxSeq = globalClientSeq;
+      Object.keys(serverSeqs).forEach((k) => {
+        const v = Number(serverSeqs[k] || 0);
+        questionSeq[k] = v;
+        if (v > maxSeq) maxSeq = v;
+      });
+      globalClientSeq = maxSeq;
+      questions.forEach((q) => {
+        const k = String(q.id);
+        if (answers[k]) questionSaveStatus[k] = "saved";
+      });
+      lastServerSessionAnsweredCount = localSessionAnsweredCount();
+      saveQueue = [];
+      activeSaveItem = null;
 
       document.getElementById("vsActiveSessTitle").textContent = data.session_info.name;
       document.getElementById("vsActiveSessBadge").textContent = `${data.session_info.duration_minutes} min · ${questions.length} Qs`;
@@ -380,9 +655,13 @@
 
       renderQuestion();
       renderPalette();
+      updateSaveIndicators();
       startSessionCountdown();
     } catch (err) {
       showAlert("Network error starting session. Please try again.", "danger");
+    } finally {
+      isStartingSession = false;
+      setStartButtonsDisabled(false);
     }
   };
 
@@ -413,10 +692,20 @@
     });
   }
 
+  function syncTimerMonotonic(serverRem) {
+    if (typeof serverRem !== "number" || serverRem < 0) return;
+    const candidateDeadline = Date.now() + serverRem * 1000;
+    if (!sessionDeadlineMs || candidateDeadline < sessionDeadlineMs) {
+      sessionDeadlineMs = candidateDeadline;
+    }
+    remainingSec = Math.max(0, Math.ceil((sessionDeadlineMs - Date.now()) / 1000));
+  }
+
   function startSessionCountdown() {
     if (timerHandle) clearInterval(timerHandle);
     const clock = document.getElementById("vsTimerClock");
     const updateClock = () => {
+      remainingSec = Math.max(0, Math.ceil((sessionDeadlineMs - Date.now()) / 1000));
       clock.textContent = fmtTime(remainingSec);
       clock.className = "text-xl font-extrabold font-mono " + (
         remainingSec <= 60 ? "text-red-600" : (remainingSec <= 120 ? "text-amber-600" : "text-[#0D3B26]")
@@ -424,7 +713,6 @@
     };
     updateClock();
     timerHandle = setInterval(() => {
-      remainingSec -= 1;
       updateClock();
       if (remainingSec <= 0) {
         clearInterval(timerHandle);
@@ -453,7 +741,7 @@
         answers[String(q.id)] = opt.orig;
         renderQuestion();
         renderPalette();
-        saveProgress();
+        enqueueQuestionSave(q.id, opt.orig);
       };
       optWrap.appendChild(card);
     });
@@ -462,6 +750,7 @@
     flagBtn.textContent = markedReview.has(q.id) ? "Unmark Review" : "Mark for Review";
     document.getElementById("vsPrevBtn").disabled = (curIndex === 0);
     document.getElementById("vsNextBtn").disabled = (curIndex === questions.length - 1);
+    updateSaveIndicators();
   }
 
   function renderPalette() {
@@ -496,7 +785,7 @@
     answers[String(q.id)] = "";
     renderQuestion();
     renderPalette();
-    saveProgress();
+    enqueueQuestionSave(q.id, "");
   };
 
   window.vsToggleFlag = function() {
@@ -505,39 +794,14 @@
     if (markedReview.has(q.id)) markedReview.delete(q.id); else markedReview.add(q.id);
     renderQuestion();
     renderPalette();
-    saveProgress();
+    enqueueQuestionSave(q.id, answers[String(q.id)] || "");
   };
 
-  async function saveProgress() {
-    const stEl = document.getElementById("vsSaveStatus");
-    stEl.textContent = "Saving...";
-    try {
-      const resp = await fetch(`/student/quiz/${QUIZ_ID}/save-progress`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
-        body: JSON.stringify({
-          session_token: sessionToken,
-          session_id: activeSessionId,
-          answers: answers,
-          marked_review: Array.from(markedReview),
-        }),
-      });
-      const data = await resp.json();
-      if (data.ok) {
-        stEl.textContent = "Saved";
-        if (typeof data.server_remaining_seconds === "number") remainingSec = data.server_remaining_seconds;
-        if (data.session_expired) {
-          vsConfirmSubmitSession(true, "Session timer expired");
-        }
-      } else if (data.redirect_url) {
-        window.location.href = data.redirect_url;
-      }
-    } catch (e) {
-      stEl.textContent = "Retry pending";
-    }
-  }
-
   window.vsOpenSubmitModal = function() {
+    if (hasPendingSaves()) {
+      showAlert("Saving your latest answers... Please wait a moment.", "warning");
+      return;
+    }
     const remainingOther = (lobbyState.sessions || []).filter((s) => s.id !== activeSessionId && s.status !== "Submitted" && s.status !== "Auto-Submitted");
     const isFinal = remainingOther.length === 0;
     document.getElementById("vsModalTitle").textContent = isFinal ? "Final Exam Submission" : "Submit Current Session?";
@@ -545,7 +809,7 @@
       ? "This is the final session. Confirming will submit and grade your entire exam."
       : "Once submitted, this session cannot be reopened. Review your per-session progress below:";
 
-    const curAnswered = questions.filter((q) => !!answers[String(q.id)]).length;
+    const curAnswered = localSessionAnsweredCount();
     const sumWrap = document.getElementById("vsModalSummary");
     sumWrap.innerHTML = "";
     (lobbyState.sessions || []).forEach((s) => {
@@ -559,6 +823,7 @@
     });
     document.getElementById("vsConfirmSubmitBtn").textContent = isFinal ? "Submit Final Exam" : "Submit Session";
     document.getElementById("vsSubmitModal").classList.add("is-open");
+    updateSaveIndicators();
   };
 
   window.vsCloseSubmitModal = function() {
@@ -568,15 +833,43 @@
   window.vsConfirmSubmitSession = async function(autoSub, autoReason) {
     if (isSubmitting || !activeSessionId) return;
     isSubmitting = true;
-    vsCloseSubmitModal();
-    if (timerHandle) clearInterval(timerHandle);
+    const modalBtn = document.getElementById("vsConfirmSubmitBtn");
+    if (modalBtn) modalBtn.disabled = true;
+
     try {
+      // 1. Always flush every pending per-question save before submitting
+      await flushSaveQueue();
+
+      // 2. Verify server answered count matches UI; if out of sync, send authoritative batch sync first
+      const localCount = localSessionAnsweredCount();
+      const { out: sessAnswers, seqs: sessSeqs } = sessionAnswersSubset();
+      if (lastServerSessionAnsweredCount !== localCount) {
+        const syncResp = await fetch(`/student/quiz/${QUIZ_ID}/save-progress`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+          body: JSON.stringify({
+            session_token: sessionToken,
+            session_id: activeSessionId,
+            answers: sessAnswers,
+            answer_seqs: sessSeqs,
+            marked_review: Array.from(markedReview),
+          }),
+        });
+        const syncData = await syncResp.json();
+        if (syncData.ok && typeof syncData.session_answered_count === "number") {
+          lastServerSessionAnsweredCount = syncData.session_answered_count;
+        }
+      }
+
+      vsCloseSubmitModal();
+      if (timerHandle) clearInterval(timerHandle);
+
       const resp = await fetch(`/student/quiz/${QUIZ_ID}/session/${activeSessionId}/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
         body: JSON.stringify({
           session_token: sessionToken,
-          answers: answers,
+          answers: sessAnswers,
           auto_submitted: !!autoSub,
           auto_submit_reason: autoReason || "",
         }),
@@ -595,6 +888,7 @@
       }
     } catch (e) {
       isSubmitting = false;
+      if (modalBtn) modalBtn.disabled = false;
       showAlert("Submission failed due to network error. Please click Submit again.", "danger");
     }
   };

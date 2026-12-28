@@ -1,6 +1,5 @@
 """Server-authoritative Test Sessions / Sections engine for Online MCQ Exams."""
 import json
-import random
 from datetime import datetime, timedelta
 from app.core.runtime.extensions import db
 from app.core.runtime.toggles import get_feature_toggles
@@ -17,13 +16,31 @@ def is_global_sessions_enabled(school_id: int) -> bool:
     return bool(get_feature_toggles(school_id).get("enable_test_sessions", False))
 
 
-def quiz_has_active_sessions(quiz: OnlineQuiz, school_id: int, attempt: QuizAttempt | None = None) -> bool:
+def _group_session_questions(quiz: OnlineQuiz) -> dict:
+    """Group already-loaded quiz.questions by session_id in memory (zero extra DB queries)."""
+    sessions = list(quiz.sessions or [])
+    first_sid = sessions[0].id if sessions else None
+    grouped = {s.id: [] for s in sessions}
+    for q in (quiz.questions or []):
+        sid = q.session_id if (q.session_id and q.session_id in grouped) else first_sid
+        if sid is not None:
+            grouped.setdefault(sid, []).append(q)
+    return grouped
+
+
+def _session_marks_from_qs(sess: TestSession, qs: list) -> float:
+    return round(sum(float(q.marks or sess.marks_per_question or 1.0) for q in qs), 2)
+
+
+def quiz_has_active_sessions(quiz: OnlineQuiz, school_id: int, attempt: QuizAttempt | None = None, sas: list | None = None) -> bool:
     """
     True if this quiz should execute in multi-session mode.
     - Existing attempts that already have SessionAttempt rows ALWAYS keep their session structure
       even if global Test Sessions is later toggled OFF.
     - Otherwise active only when global toggle is ON, per-test enable_sessions is ON, and >= 1 session exists.
     """
+    if sas is not None and len(sas) > 0:
+        return True
     if attempt and attempt.id:
         existing_sa = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).first()
         if existing_sa:
@@ -41,6 +58,7 @@ def validate_quiz_sessions_for_publish(quiz: OnlineQuiz):
     Returns (ok: bool, blockers: list[str], summary: dict).
     """
     sessions = list(quiz.sessions or [])
+    grouped = _group_session_questions(quiz)
     blockers = []
     total_q = 0
     total_marks = 0.0
@@ -50,9 +68,9 @@ def validate_quiz_sessions_for_publish(quiz: OnlineQuiz):
     if not sessions:
         blockers.append("Add at least 1 session before publishing a session-enabled exam.")
     for s in sessions:
-        qs = list(s.questions or [])
+        qs = [q for q in (quiz.questions or []) if q.session_id == s.id]
         q_cnt = len(qs)
-        s_marks = round(sum(float(q.marks or s.marks_per_question or 1.0) for q in qs), 2)
+        s_marks = _session_marks_from_qs(s, qs)
         s_dur = int(s.duration_minutes or 0)
         total_q += q_cnt
         total_marks += s_marks
@@ -76,7 +94,6 @@ def validate_quiz_sessions_for_publish(quiz: OnlineQuiz):
 
     unassigned = [q for q in (quiz.questions or []) if not q.session_id]
     if unassigned and sessions:
-        # Auto-assign orphan questions to first session for clean summary warning
         per_session[0]["unassigned_count"] = len(unassigned)
 
     summary = {
@@ -91,25 +108,26 @@ def validate_quiz_sessions_for_publish(quiz: OnlineQuiz):
     return (len(blockers) == 0), blockers, summary
 
 
-def ensure_session_attempts(quiz: OnlineQuiz, attempt: QuizAttempt) -> list:
+def ensure_session_attempts(quiz: OnlineQuiz, attempt: QuizAttempt, sas: list | None = None) -> list:
     """Ensure every TestSession of `quiz` has a matching SessionAttempt row for `attempt`."""
     sessions = list(quiz.sessions or [])
-    existing = {
-        sa.session_id: sa
-        for sa in SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).all()
-    }
+    if sas is None:
+        sas = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).all()
+    existing = {sa.session_id: sa for sa in sas}
+    grouped = _group_session_questions(quiz) if len(existing) < len(sessions) else None
     created = False
     ordered = []
     for s in sessions:
         sa = existing.get(s.id)
         if not sa:
+            s_marks = _session_marks_from_qs(s, grouped.get(s.id, [])) if grouped is not None else s.total_marks
             sa = SessionAttempt(
                 school_id=attempt.school_id,
                 quiz_attempt_id=attempt.id,
                 session_id=s.id,
                 student_id=attempt.student_id,
                 status="Not Started",
-                max_score=s.total_marks,
+                max_score=s_marks,
             )
             db.session.add(sa)
             created = True
@@ -122,12 +140,18 @@ def ensure_session_attempts(quiz: OnlineQuiz, attempt: QuizAttempt) -> list:
 def _session_questions(quiz: OnlineQuiz, session_id: int) -> list:
     sessions = list(quiz.sessions or [])
     first_sid = sessions[0].id if sessions else None
-    qs = [q for q in (quiz.questions or []) if q.session_id == session_id or (q.session_id is None and session_id == first_sid)]
-    return qs
+    return [q for q in (quiz.questions or []) if q.session_id == session_id or (q.session_id is None and session_id == first_sid)]
 
 
 def session_remaining_seconds(quiz: OnlineQuiz, attempt: QuizAttempt, sa: SessionAttempt, sess: TestSession) -> int:
-    """Server-authoritative remaining seconds for a session (handles pause/resume & total-timer mode)."""
+    """
+    Server-authoritative remaining seconds for a session.
+    - Locked mode: strictly derived from immutable deadline (started_at + duration) - server now.
+      Refresh, re-login, or device change can ONLY decrease remaining time.
+    - Free mode (per_session): tracks banked elapsed_seconds across pauses + live (now - last_resumed_at).
+      Refreshing an active session NEVER resets last_resumed_at or adds time.
+    - Free mode (total): derived from immutable attempt.ends_at - server now.
+    """
     if sa.status in ("Submitted", "Auto-Submitted"):
         return 0
     now = datetime.utcnow()
@@ -143,16 +167,26 @@ def session_remaining_seconds(quiz: OnlineQuiz, attempt: QuizAttempt, sa: Sessio
         return total_sec
 
     dur_sec = max(60, int((sess.duration_minutes or 15) * 60))
+    if sa.status == "Not Started" or not sa.started_at:
+        return dur_sec
+
+    if nav_mode == "locked":
+        max_deadline = sa.started_at + timedelta(seconds=dur_sec)
+        deadline = sa.ends_at if (sa.ends_at and sa.ends_at <= max_deadline) else max_deadline
+        return max(0, int((deadline - now).total_seconds()))
+
+    # Free mode (per_session)
     elapsed = int(sa.elapsed_seconds or 0)
     if sa.status == "In Progress" and sa.last_resumed_at:
         elapsed += max(0, int((now - sa.last_resumed_at).total_seconds()))
     return max(0, dur_sec - elapsed)
 
 
-def get_active_break_remaining_seconds(attempt: QuizAttempt) -> int:
+def get_active_break_remaining_seconds(attempt: QuizAttempt, sas: list | None = None) -> int:
     """Return remaining seconds of any active inter-session break countdown."""
     now = datetime.utcnow()
-    sas = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).all()
+    if sas is None:
+        sas = SessionAttempt.query.filter_by(quiz_attempt_id=attempt.id).all()
     max_rem = 0
     for sa in sas:
         if sa.break_ends_at and sa.break_ends_at > now:
@@ -170,14 +204,14 @@ def _pause_session(sa: SessionAttempt, now: datetime):
         sa.last_resumed_at = None
 
 
-def auto_submit_expired_sessions(quiz: OnlineQuiz, attempt: QuizAttempt) -> bool:
+def auto_submit_expired_sessions(quiz: OnlineQuiz, attempt: QuizAttempt, sas: list | None = None) -> bool:
     """Auto-submit any In Progress session whose server timer has expired. Returns True if any changed."""
     if not attempt or attempt.status != "In Progress":
         return False
     sessions = list(quiz.sessions or [])
     if not sessions:
         return False
-    sas = ensure_session_attempts(quiz, attempt)
+    sas = ensure_session_attempts(quiz, attempt, sas=sas)
     sa_by_sid = {sa.session_id: sa for sa in sas}
     changed = False
 
@@ -185,20 +219,19 @@ def auto_submit_expired_sessions(quiz: OnlineQuiz, attempt: QuizAttempt) -> bool
     timer_mode = getattr(quiz, "session_timer_mode", "per_session") or "per_session"
     auto_sub_enabled = bool(getattr(quiz, "auto_submit_session", True))
 
-    # In total timer mode, if overall timer expired, auto-submit all non-submitted sessions
     if nav_mode == "free" and timer_mode == "total":
         now = datetime.utcnow()
         if attempt.ends_at and now >= attempt.ends_at:
             for s in sessions:
                 sa = sa_by_sid[s.id]
                 if sa.status not in ("Submitted", "Auto-Submitted"):
-                    submit_session_attempt(quiz, attempt, s.id, auto_submitted=True, auto_reason="Total exam timer expired")
+                    submit_session_attempt(quiz, attempt, s.id, auto_submitted=True, auto_reason="Total exam timer expired", sas=sas)
                     changed = True
             return changed
 
     for s in sessions:
         sa = sa_by_sid[s.id]
-        if sa.status == "In Progress" and sa.last_resumed_at is not None:
+        if sa.status == "In Progress" and (sa.last_resumed_at is not None or (nav_mode == "locked" and sa.started_at is not None)):
             rem = session_remaining_seconds(quiz, attempt, sa, s)
             if rem <= 0 and auto_sub_enabled:
                 submit_session_attempt(
@@ -207,15 +240,16 @@ def auto_submit_expired_sessions(quiz: OnlineQuiz, attempt: QuizAttempt) -> bool
                     s.id,
                     auto_submitted=True,
                     auto_reason=f"Session '{s.name}' timer expired",
+                    sas=sas,
                 )
                 changed = True
     return changed
 
 
-def can_open_session(quiz: OnlineQuiz, attempt: QuizAttempt, target_session_id: int):
+def can_open_session(quiz: OnlineQuiz, attempt: QuizAttempt, target_session_id: int, sas: list | None = None):
     """Check if student is allowed to start/resume `target_session_id`."""
     sessions = list(quiz.sessions or [])
-    sas = ensure_session_attempts(quiz, attempt)
+    sas = ensure_session_attempts(quiz, attempt, sas=sas)
     sa_by_sid = {sa.session_id: sa for sa in sas}
     target_sa = sa_by_sid.get(target_session_id)
     if not target_sa:
@@ -235,7 +269,6 @@ def can_open_session(quiz: OnlineQuiz, attempt: QuizAttempt, target_session_id: 
             if prev_sa.status not in ("Submitted", "Auto-Submitted"):
                 return False, f"Complete and submit '{s.name}' first to unlock this session."
     elif not allow_return:
-        # Free mode with allow_return_previous OFF: cannot jump backwards to earlier unstarted/paused session if a later session was started
         target_idx = next((i for i, s in enumerate(sessions) if s.id == target_session_id), 0)
         for i, s in enumerate(sessions):
             if i > target_idx and sa_by_sid[s.id].status != "Not Started":
@@ -244,46 +277,80 @@ def can_open_session(quiz: OnlineQuiz, attempt: QuizAttempt, target_session_id: 
     return True, ""
 
 
-def start_or_resume_session(quiz: OnlineQuiz, attempt: QuizAttempt, target_session_id: int):
-    """Start or resume a session server-side, pausing any other active session in Free mode."""
-    auto_submit_expired_sessions(quiz, attempt)
+def start_or_resume_session(quiz: OnlineQuiz, attempt: QuizAttempt, target_session_id: int, sas: list | None = None):
+    """
+    Start or resume a session server-side without EVER resetting or extending an active session's timer.
+    """
+    sas = ensure_session_attempts(quiz, attempt, sas=sas)
+    auto_submit_expired_sessions(quiz, attempt, sas=sas)
     if attempt.status != "In Progress":
         return False, "This exam attempt has already been finalized.", None
 
-    ok, err = can_open_session(quiz, attempt, target_session_id)
+    ok, err = can_open_session(quiz, attempt, target_session_id, sas=sas)
     if not ok:
         return False, err, None
 
     now = datetime.utcnow()
-    sas = ensure_session_attempts(quiz, attempt)
     target_sa = None
     sess_by_id = {s.id: s for s in (quiz.sessions or [])}
+    nav_mode = getattr(quiz, "session_nav_mode", "locked") or "locked"
 
     for sa in sas:
         if sa.session_id == target_session_id:
             target_sa = sa
-        elif sa.status == "In Progress" and sa.last_resumed_at is not None:
+        elif nav_mode == "free" and sa.status == "In Progress" and sa.last_resumed_at is not None:
             _pause_session(sa, now)
-        # Clear any finished break once student enters next session
         if sa.break_ends_at and sa.break_ends_at <= now:
             sa.break_ends_at = None
 
     sess = sess_by_id[target_session_id]
     dur_sec = max(60, int((sess.duration_minutes or 15) * 60))
-    if not target_sa.started_at:
+    grouped = _group_session_questions(quiz)
+
+    if target_sa.status == "Not Started" or not target_sa.started_at:
+        # First-ever start of this session: anchor immutable started_at and ends_at
         target_sa.started_at = now
-    target_sa.status = "In Progress"
-    target_sa.last_resumed_at = now
-    rem = session_remaining_seconds(quiz, attempt, target_sa, sess)
-    target_sa.ends_at = now + timedelta(seconds=rem)
-    target_sa.max_score = sess.total_marks
+        target_sa.last_resumed_at = now
+        target_sa.elapsed_seconds = 0
+        target_sa.ends_at = now + timedelta(seconds=dur_sec)
+        target_sa.status = "In Progress"
+    elif target_sa.status == "In Progress":
+        if nav_mode == "locked":
+            # Immutable deadline in locked mode: NEVER reset started_at, last_resumed_at, or push ends_at forward
+            max_deadline = target_sa.started_at + timedelta(seconds=dur_sec)
+            if not target_sa.ends_at or target_sa.ends_at > max_deadline:
+                target_sa.ends_at = max_deadline
+            if not target_sa.last_resumed_at:
+                target_sa.last_resumed_at = target_sa.started_at
+        else:
+            # Free mode: if ALREADY actively running (refresh/re-login), do NOT overwrite last_resumed_at!
+            # Only set last_resumed_at when resuming from a paused state (last_resumed_at is None).
+            if target_sa.last_resumed_at is None:
+                rem_before = max(0, dur_sec - int(target_sa.elapsed_seconds or 0))
+                target_sa.last_resumed_at = now
+                target_sa.ends_at = now + timedelta(seconds=rem_before)
+
+    rem_now = session_remaining_seconds(quiz, attempt, target_sa, sess)
+    if rem_now <= 0 and bool(getattr(quiz, "auto_submit_session", True)):
+        submit_session_attempt(
+            quiz,
+            attempt,
+            sess.id,
+            auto_submitted=True,
+            auto_reason=f"Session '{sess.name}' timer expired",
+            sas=sas,
+        )
+        db.session.flush()
+        return False, f"Session '{sess.name}' timer has expired and was auto-submitted.", None
+
+    target_sa.max_score = _session_marks_from_qs(sess, grouped.get(sess.id, []))
     db.session.flush()
     return True, "", target_sa
 
 
-def score_and_finalize_parent_from_sessions(quiz: OnlineQuiz, attempt: QuizAttempt, auto_submitted=False, auto_reason=""):
+def score_and_finalize_parent_from_sessions(quiz: OnlineQuiz, attempt: QuizAttempt, auto_submitted=False, auto_reason="", sas: list | None = None):
     """Aggregate all SessionAttempt scores into the parent QuizAttempt and finalize it."""
-    sas = ensure_session_attempts(quiz, attempt)
+    sas = ensure_session_attempts(quiz, attempt, sas=sas)
     total_score = round(sum(float(sa.score or 0.0) for sa in sas), 2)
     total_max = round(sum(float(sa.max_score or 0.0) for sa in sas), 2)
     total_correct = sum(int(sa.correct_count or 0) for sa in sas)
@@ -314,26 +381,34 @@ def submit_session_attempt(
     override_answers: dict | None = None,
     auto_submitted: bool = False,
     auto_reason: str = "",
+    sas: list | None = None,
 ):
     """Score and finalize a single session; finalize the whole exam if all sessions are now submitted."""
-    sas = ensure_session_attempts(quiz, attempt)
+    sas = ensure_session_attempts(quiz, attempt, sas=sas)
     sess = next((s for s in (quiz.sessions or []) if s.id == session_id), None)
     sa = next((x for x in sas if x.session_id == session_id), None)
     if not sess or not sa:
         return None, False
 
     now = datetime.utcnow()
-    # Merge override answers into parent attempt answers_json
+    grouped = _group_session_questions(quiz)
+    qs = grouped.get(session_id, [])
+    qs_id_strs = {str(q.id) for q in qs}
+
+    # Merge override answers into parent attempt answers_json ONLY for this session's questions
+    # without ever dropping already-saved answers from other sessions
     merged = dict(attempt.answers_map)
     if isinstance(override_answers, dict):
         for k, v in override_answers.items():
+            sk = str(k)
+            if sk not in qs_id_strs:
+                continue
             val = str(v or "").strip().upper()[:1]
             if val in ("A", "B", "C", "D"):
-                merged[str(k)] = val
+                merged[sk] = val
             elif v == "":
-                merged.pop(str(k), None)
+                merged.pop(sk, None)
 
-    qs = _session_questions(quiz, session_id)
     neg = float(sess.negative_marks if sess.negative_marks is not None else (quiz.negative_marking or 0.0))
     score = 0.0
     max_score = 0.0
@@ -358,11 +433,14 @@ def submit_session_attempt(
 
     attempt.answers_json = json.dumps(merged)
 
-    if sa.status == "In Progress" and sa.last_resumed_at:
+    dur_sec = max(60, int((sess.duration_minutes or 15) * 60))
+    nav_mode = getattr(quiz, "session_nav_mode", "locked") or "locked"
+    if nav_mode == "locked" and sa.started_at:
+        sa.elapsed_seconds = max(1, int((now - sa.started_at).total_seconds()))
+    elif sa.status == "In Progress" and sa.last_resumed_at:
         sa.elapsed_seconds = int(sa.elapsed_seconds or 0) + max(0, int((now - sa.last_resumed_at).total_seconds()))
     elif not sa.started_at:
         sa.started_at = now
-    dur_sec = max(60, int((sess.duration_minutes or 15) * 60))
     sa.elapsed_seconds = min(max(1, int(sa.elapsed_seconds or 1)), dur_sec)
     sa.last_resumed_at = None
     sa.score = max(0.0, round(score, 2))
@@ -384,7 +462,7 @@ def submit_session_attempt(
         sa.break_ends_at = None
 
     if all_done:
-        score_and_finalize_parent_from_sessions(quiz, attempt, auto_submitted=auto_submitted, auto_reason=auto_reason)
+        score_and_finalize_parent_from_sessions(quiz, attempt, auto_submitted=auto_submitted, auto_reason=auto_reason, sas=sas)
 
     db.session.flush()
     return sa, all_done
@@ -394,7 +472,7 @@ def serialize_session_questions(quiz: OnlineQuiz, attempt: QuizAttempt, session_
     """Return questions for `session_id` with deterministic shuffled options (never leaks correct_option)."""
     from app.services.smart.quiz_service import ensure_attempt_orders
     q_order, opt_map = ensure_attempt_orders(quiz, attempt)
-    qs = _session_questions(quiz, session_id)
+    qs = _group_session_questions(quiz).get(session_id, [])
     qs_ids = {q.id for q in qs}
     q_by_id = {q.id: q for q in qs}
     ordered_ids = [qid for qid in q_order if qid in qs_ids]
@@ -419,10 +497,14 @@ def serialize_session_questions(quiz: OnlineQuiz, attempt: QuizAttempt, session_
     return out
 
 
-def build_session_lobby_state(quiz: OnlineQuiz, attempt: QuizAttempt | None) -> dict:
-    """Build session list state for the student start/lobby screen and session switcher."""
+def build_session_lobby_state(quiz: OnlineQuiz, attempt: QuizAttempt | None, sas: list | None = None) -> dict:
+    """Build session list state for the student start/lobby screen and session switcher (zero N+1 queries)."""
     sessions = list(quiz.sessions or [])
-    sas = ensure_session_attempts(quiz, attempt) if attempt else []
+    grouped = _group_session_questions(quiz)
+    if attempt:
+        sas = ensure_session_attempts(quiz, attempt, sas=sas)
+    else:
+        sas = []
     sa_by_sid = {sa.session_id: sa for sa in sas}
     ans_map = attempt.answers_map if attempt else {}
 
@@ -431,17 +513,17 @@ def build_session_lobby_state(quiz: OnlineQuiz, attempt: QuizAttempt | None) -> 
     all_submitted = bool(attempt and sas and all(sa.status in ("Submitted", "Auto-Submitted") for sa in sas))
 
     for s in sessions:
-        qs = _session_questions(quiz, s.id)
+        qs = grouped.get(s.id, [])
         answered = sum(1 for q in qs if (ans_map.get(str(q.id)) or "").strip().upper() in ("A", "B", "C", "D"))
         unanswered = len(qs) - answered
         sa = sa_by_sid.get(s.id)
         status = sa.status if sa else "Not Started"
-        if sa and sa.status == "In Progress" and sa.last_resumed_at is not None:
+        if sa and sa.status == "In Progress" and (sa.last_resumed_at is not None or sa.started_at is not None):
             active_session_id = s.id
         can_open = True
         lock_reason = ""
         if attempt and sa:
-            can_open, lock_reason = can_open_session(quiz, attempt, s.id)
+            can_open, lock_reason = can_open_session(quiz, attempt, s.id, sas=sas)
         elif not attempt:
             nav_mode = getattr(quiz, "session_nav_mode", "locked") or "locked"
             if nav_mode == "locked" and s.id != sessions[0].id:
@@ -453,7 +535,7 @@ def build_session_lobby_state(quiz: OnlineQuiz, attempt: QuizAttempt | None) -> 
             "name": s.name,
             "order_index": s.order_index,
             "question_count": len(qs),
-            "marks": s.total_marks,
+            "marks": _session_marks_from_qs(s, qs),
             "duration_minutes": int(s.duration_minutes or 15),
             "negative_marks": float(s.negative_marks or 0.0),
             "passing_marks": s.passing_marks,
@@ -467,7 +549,7 @@ def build_session_lobby_state(quiz: OnlineQuiz, attempt: QuizAttempt | None) -> 
             "is_active": (active_session_id == s.id),
         })
 
-    break_rem = get_active_break_remaining_seconds(attempt) if attempt else 0
+    break_rem = get_active_break_remaining_seconds(attempt, sas=sas) if attempt else 0
     return {
         "sessions": rows,
         "active_session_id": active_session_id,
@@ -524,7 +606,6 @@ def build_session_result_breakdown(quiz: OnlineQuiz, attempt: QuizAttempt) -> di
             "status": sa.status,
         })
 
-    # Compute rank among submitted/effective attempts for this quiz
     all_done = (
         QuizAttempt.query.filter(
             QuizAttempt.quiz_id == quiz.id,
@@ -556,6 +637,7 @@ def build_session_analytics(quiz: OnlineQuiz) -> list:
     sessions = list(quiz.sessions or [])
     if not sessions:
         return []
+    grouped = _group_session_questions(quiz)
     done_attempts = (
         QuizAttempt.query.filter(
             QuizAttempt.quiz_id == quiz.id,
@@ -583,8 +665,7 @@ def build_session_analytics(quiz: OnlineQuiz) -> list:
                 pass_cnt += 1
         pass_rate = round((pass_cnt / len(s_sas)) * 100.0, 1) if s_sas else 0.0
 
-        # Hardest questions in this session (lowest accuracy %)
-        qs = _session_questions(quiz, s.id)
+        qs = grouped.get(s.id, [])
         q_stats = []
         for q in qs:
             attempted_c = 0
@@ -610,7 +691,7 @@ def build_session_analytics(quiz: OnlineQuiz) -> list:
             "name": s.name,
             "attempts_count": len(s_sas),
             "question_count": len(qs),
-            "max_score": s.total_marks,
+            "max_score": _session_marks_from_qs(s, qs),
             "avg_score": avg_score,
             "avg_pct": avg_pct,
             "pass_rate": pass_rate,

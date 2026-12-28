@@ -79,16 +79,29 @@ def _resolve_user_by_identifier(identifier: str):
             base_uq.filter_by(email=ident_low, is_active=True).first()
             or base_uq.filter(func.lower(User.email) == ident_low, User.is_active.is_(True)).first()
         )
-    # Fast indexed exact lowercase username lookup first
+    # Pure numeric short identifier (e.g. roll number 1102): check Student.roll_number first with eager User+Role load
+    if ident.isdigit() and len(ident) <= 8 and getattr(g, "school", None):
+        student = (
+            Student.query.options(joinedload(Student.user).joinedload(User.role))
+            .filter_by(school_id=g.school.id, roll_number=ident)
+            .first()
+        )
+        if student and student.user and student.user.is_active:
+            return student.user
+    # Fast indexed exact lowercase username lookup
     u = base_uq.filter_by(username=ident_low, is_active=True).first()
     if u:
         return u
     if ident != ident_low:
-        u = User.query.filter(func.lower(User.username) == ident_low, User.is_active.is_(True)).first()
+        u = base_uq.filter(func.lower(User.username) == ident_low, User.is_active.is_(True)).first()
         if u:
             return u
-    if getattr(g, "school", None):
-        student = Student.query.filter_by(school_id=g.school.id, roll_number=ident).first()
+    if not (ident.isdigit() and len(ident) <= 8) and getattr(g, "school", None):
+        student = (
+            Student.query.options(joinedload(Student.user).joinedload(User.role))
+            .filter_by(school_id=g.school.id, roll_number=ident)
+            .first()
+        )
         if student and student.user and student.user.is_active:
             return student.user
     norm = normalize_indian_mobile(ident)

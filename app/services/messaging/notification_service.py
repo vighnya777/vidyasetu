@@ -113,15 +113,33 @@ def notify_school_students(school_id, category, title, body="", link_url=""):
     return len(user_ids)
 
 
+_UNREAD_TTL_CACHE = {}
+_UNREAD_TTL = 15.0
+
+
+def invalidate_unread_cache(user_id=None):
+    if user_id is None:
+        _UNREAD_TTL_CACHE.clear()
+    else:
+        _UNREAD_TTL_CACHE.pop(user_id, None)
+
+
 def get_unread_count(user_id):
     if not user_id:
         return 0
     cached = getattr(g, "_vs_unread_notif_count", None)
     if cached is not None:
         return cached
+    import time as _t
+    now = _t.monotonic()
+    hit = _UNREAD_TTL_CACHE.get(user_id)
+    if hit and (now - hit[0]) < _UNREAD_TTL:
+        g._vs_unread_notif_count = hit[1]
+        return hit[1]
     try:
         cnt = InAppNotification.query.filter_by(user_id=user_id, is_read=False).count()
     except Exception:
         cnt = 0
+    _UNREAD_TTL_CACHE[user_id] = (now, cnt)
     g._vs_unread_notif_count = cnt
     return cnt

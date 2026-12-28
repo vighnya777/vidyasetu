@@ -18,18 +18,34 @@ from app.models import (
 )
 
 
-def build_student_attendance(school_id, student_id, year=None, month=None):
+_HOLIDAY_CACHE = {}
+_HOLIDAY_TTL = 60.0
+
+
+def _get_school_holidays(school_id):
+    import time as _t
+    now = _t.monotonic()
+    hit = _HOLIDAY_CACHE.get(school_id)
+    if hit and (now - hit[0]) < _HOLIDAY_TTL:
+        return hit[1]
+    rows = AttendanceHoliday.query.filter_by(school_id=school_id).all()
+    data = [(h.holiday_date, h.section_id) for h in rows]
+    _HOLIDAY_CACHE[school_id] = (now, data)
+    return data
+
+
+def build_student_attendance(school_id, student_id, year=None, month=None, student=None):
     today = date.today()
     yr = year or today.year
     mo = month or today.month
-    stu = Student.query.filter_by(id=student_id, school_id=school_id).first()
+    stu = student if student is not None else Student.query.filter_by(id=student_id, school_id=school_id).first()
     sec_id = stu.section_id if stu else None
 
     # Holiday dates (not counted in denominator)
-    holidays = AttendanceHoliday.query.filter_by(school_id=school_id).all()
+    holidays = _get_school_holidays(school_id)
     holiday_dates = {
-        h.holiday_date for h in holidays
-        if h.section_id is None or (sec_id and h.section_id == sec_id)
+        h_date for h_date, h_sec in holidays
+        if h_sec is None or (sec_id and h_sec == sec_id)
     }
 
     daily_rows = (
@@ -152,15 +168,16 @@ def build_student_fees(school_id, student_id):
     }
 
 
-def build_student_library(school_id, student_id):
+def build_student_library(school_id, student_id, issues=None):
     fine_rate = get_library_fine_rate(school_id)
     today = date.today()
-    issues = (
-        BookIssue.query.options(joinedload(BookIssue.book))
-        .filter_by(school_id=school_id, student_id=student_id)
-        .order_by(BookIssue.issue_date.desc())
-        .all()
-    )
+    if issues is None:
+        issues = (
+            BookIssue.query.options(joinedload(BookIssue.book))
+            .filter_by(school_id=school_id, student_id=student_id)
+            .order_by(BookIssue.issue_date.desc())
+            .all()
+        )
     active_issues = []
     history_issues = []
     total_live_fine = 0.0
