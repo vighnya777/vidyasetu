@@ -13,7 +13,7 @@ academics_bp = Blueprint("academics", __name__, url_prefix="/admin/academics")
 @roles_required("school_admin", "vice_principal", "teacher")
 def index():
     sid = current_school_id()
-    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
+    classes = SchoolClass.query.filter_by(school_id=sid, is_archived=False).order_by(SchoolClass.numeric_order).all()
     subjects = Subject.query.filter_by(school_id=sid).all()
     teacher_role = Role.query.filter_by(slug="teacher").first()
     teachers = User.query.filter_by(school_id=sid, role_id=teacher_role.id).all() if teacher_role else []
@@ -107,7 +107,7 @@ def add_homework():
 @roles_required("school_admin", "vice_principal", "teacher")
 def timetable():
     sid = current_school_id()
-    sections = Section.query.filter_by(school_id=sid).all()
+    from app.services.academic.class_service import get_active_sections; sections = get_active_sections(sid)
     subjects = Subject.query.filter_by(school_id=sid).all()
     teacher_role = Role.query.filter_by(slug="teacher").first()
     teachers = User.query.filter_by(school_id=sid, role_id=teacher_role.id).all() if teacher_role else []
@@ -243,3 +243,210 @@ def timetable_pdf(section_id):
     rows = [[s.day_of_week, s.period_no, f"{s.start_time}-{s.end_time}", s.subject.name, s.teacher.full_name if s.teacher else "-", s.room_no] for s in slots]
     buf = generate_generic_table_pdf(g.school, f"Class Timetable - {sec.full_name}", headers, rows)
     return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"Timetable_{sec.full_name}.pdf")
+
+
+# ===================== PART C: FULL CLASS MANAGEMENT =====================
+
+@academics_bp.route("/classes")
+@roles_required("school_admin", "vice_principal")
+def classes_manager():
+    from app.services.academic.class_service import get_active_sections, get_section_impact
+    sid = current_school_id()
+    show_archived = request.args.get("show_archived") == "1"
+    q = (request.args.get("q") or "").strip().lower()
+
+    sec_query = Section.query.join(SchoolClass, Section.class_id == SchoolClass.id).filter(Section.school_id == sid)
+    if not show_archived:
+        sec_query = sec_query.filter(Section.is_archived == False, SchoolClass.is_archived == False)  # noqa: E712
+    sections = sec_query.order_by(SchoolClass.numeric_order, SchoolClass.name, Section.name).all()
+
+    teacher_role = Role.query.filter_by(slug="teacher").first()
+    teachers = User.query.filter_by(school_id=sid, role_id=teacher_role.id, is_active=True).order_by(User.full_name).all() if teacher_role else []
+    active_sections = get_active_sections(sid)
+
+    rows = []
+    for sec in sections:
+        if q and q not in (sec.full_name + " " + (sec.academic_year or "") + " " + (sec.class_teacher.full_name if sec.class_teacher else "")).lower():
+            continue
+        impact = get_section_impact(sid, sec.id)
+        rows.append({
+            "section": sec,
+            "school_class": sec.school_class,
+            "impact": impact,
+            "is_archived": bool(sec.is_archived or (sec.school_class and sec.school_class.is_archived)),
+        })
+
+    return render_template(
+        "admin/classes.html",
+        rows=rows,
+        teachers=teachers,
+        active_sections=active_sections,
+        show_archived=show_archived,
+        search_q=request.args.get("q", ""),
+    )
+
+
+@academics_bp.route("/classes/add", methods=["POST"])
+@roles_required("school_admin", "vice_principal")
+def classes_add():
+    from app.services.academic.class_service import add_class_sections
+    sid = current_school_id()
+    name = request.form.get("name", "").strip()
+    sections_csv = request.form.get("sections", "A").strip() or "A"
+    ay = request.form.get("academic_year", "2026-27").strip() or "2026-27"
+    ct_id = request.form.get("class_teacher_id", type=int) or None
+    cap = request.form.get("capacity", 60, type=int) or 60
+    room_no = request.form.get("room_no", "").strip()
+
+    created, msg = add_class_sections(sid, name, sections_csv, academic_year=ay, class_teacher_id=ct_id, capacity=cap, room_no=room_no)
+    if not created:
+        flash(msg or "Could not create class.", "danger")
+    else:
+        labels = ", ".join(s.full_name for s in created)
+        log_audit("CREATE_CLASS", "Section", created[0].id, f"Created class sections: {labels} ({ay})")
+        flash(f"Created class: {labels} ({ay}).{msg}", "success")
+    return redirect(url_for("academics.classes_manager"))
+
+
+@academics_bp.route("/classes/<int:section_id>/edit", methods=["POST"])
+@roles_required("school_admin", "vice_principal")
+def classes_edit(section_id):
+    sid = current_school_id()
+    sec = Section.query.filter_by(id=section_id, school_id=sid).first_or_404()
+    new_cls_name = (request.form.get("name") or sec.school_class.name).strip()
+    new_sec_name = (request.form.get("section_name") or sec.name).strip().upper()
+    new_ay = (request.form.get("academic_year") or sec.academic_year or "2026-27").strip()
+    new_cap = request.form.get("capacity", sec.capacity or 60, type=int) or 60
+    new_ct = request.form.get("class_teacher_id", type=int) or None
+    new_room = (request.form.get("room_no") or "").strip()
+
+    # Duplicate check excluding self
+    dup = (
+        Section.query.join(SchoolClass, Section.class_id == SchoolClass.id)
+        .filter(
+            Section.school_id == sid,
+            Section.id != sec.id,
+            db.func.lower(SchoolClass.name) == new_cls_name.lower(),
+            db.func.lower(Section.name) == new_sec_name.lower(),
+            Section.academic_year == new_ay,
+        )
+        .first()
+    )
+    if dup:
+        flash(f"Duplicate class {new_cls_name}-{new_sec_name} ({new_ay}) already exists.", "danger")
+        return redirect(url_for("academics.classes_manager"))
+
+    old_label = sec.full_name
+    sec.school_class.name = new_cls_name
+    sec.school_class.academic_year = new_ay
+    sec.name = new_sec_name
+    sec.academic_year = new_ay
+    sec.capacity = max(1, new_cap)
+    sec.class_teacher_id = new_ct
+    sec.room_no = new_room
+    db.session.commit()
+    log_audit("EDIT_CLASS", "Section", sec.id, f"Edited class {old_label} -> {sec.full_name} ({new_ay})")
+    flash(f"Updated class {sec.full_name}.", "success")
+    return redirect(url_for("academics.classes_manager"))
+
+
+@academics_bp.route("/classes/<int:section_id>/archive", methods=["POST"])
+@roles_required("school_admin", "vice_principal")
+def classes_archive(section_id):
+    sid = current_school_id()
+    sec = Section.query.filter_by(id=section_id, school_id=sid).first_or_404()
+    sec.is_archived = True
+    # If all sibling sections of parent SchoolClass are archived, archive parent SchoolClass too
+    if sec.school_class and not Section.query.filter_by(school_id=sid, class_id=sec.class_id, is_archived=False).filter(Section.id != sec.id).first():
+        sec.school_class.is_archived = True
+    db.session.commit()
+    log_audit("ARCHIVE_CLASS", "Section", sec.id, f"Archived class {sec.full_name} (data preserved)")
+    flash(f"Class {sec.full_name} archived. Hidden across portals; all historical records preserved and restorable.", "success")
+    return redirect(url_for("academics.classes_manager"))
+
+
+@academics_bp.route("/classes/<int:section_id>/restore", methods=["POST"])
+@roles_required("school_admin", "vice_principal")
+def classes_restore(section_id):
+    sid = current_school_id()
+    sec = Section.query.filter_by(id=section_id, school_id=sid).first_or_404()
+    sec.is_archived = False
+    if sec.school_class:
+        sec.school_class.is_archived = False
+    db.session.commit()
+    log_audit("RESTORE_CLASS", "Section", sec.id, f"Restored archived class {sec.full_name}")
+    flash(f"Class {sec.full_name} restored and active again.", "success")
+    return redirect(url_for("academics.classes_manager", show_archived=1))
+
+
+@academics_bp.route("/classes/<int:section_id>/delete", methods=["POST"])
+@roles_required("school_admin", "vice_principal")
+def classes_delete(section_id):
+    from app.services.academic.class_service import (
+        get_section_impact,
+        hard_delete_empty_section,
+        move_students_between_sections,
+    )
+    sid = current_school_id()
+    sec = Section.query.filter_by(id=section_id, school_id=sid).first_or_404()
+    mode = request.form.get("delete_mode", "archive")  # archive | move_delete | hard_delete
+    confirm_name = (request.form.get("confirm_name") or "").strip()
+
+    if confirm_name.lower() != sec.full_name.lower():
+        flash(f"Confirmation mismatch: type '{sec.full_name}' exactly to confirm.", "danger")
+        return redirect(url_for("academics.classes_manager"))
+
+    if mode == "archive":
+        sec.is_archived = True
+        if sec.school_class and not Section.query.filter_by(school_id=sid, class_id=sec.class_id, is_archived=False).filter(Section.id != sec.id).first():
+            sec.school_class.is_archived = True
+        db.session.commit()
+        log_audit("ARCHIVE_CLASS", "Section", sec.id, f"Archived {sec.full_name} via safe delete modal")
+        flash(f"Class {sec.full_name} archived safely (all data preserved).", "success")
+        return redirect(url_for("academics.classes_manager"))
+
+    if mode == "move_delete":
+        target_id = request.form.get("target_section_id", type=int)
+        if not target_id or target_id == sec.id:
+            flash("Select a different active destination class to move students first.", "danger")
+            return redirect(url_for("academics.classes_manager"))
+        moved = move_students_between_sections(sid, sec.id, target_id)
+        impact = get_section_impact(sid, sec.id)
+        label = sec.full_name
+        if impact["can_hard_delete"]:
+            ok, msg = hard_delete_empty_section(sid, sec.id)
+            log_audit("MOVE_AND_DELETE_CLASS", "Section", section_id, f"Moved {moved} students from {label} to section #{target_id} and deleted class")
+            flash(f"Moved {moved} students and deleted {label}.", "success")
+        else:
+            sec.is_archived = True
+            db.session.commit()
+            log_audit("MOVE_AND_ARCHIVE_CLASS", "Section", sec.id, f"Moved {moved} students from {label} to section #{target_id} and archived class (historical records kept)")
+            flash(f"Moved {moved} students to destination class and archived {label} (historical records preserved).", "success")
+        return redirect(url_for("academics.classes_manager"))
+
+    # mode == "hard_delete"
+    ok, msg = hard_delete_empty_section(sid, sec.id)
+    if ok:
+        log_audit("HARD_DELETE_CLASS", "Section", section_id, msg)
+        flash(msg, "success")
+    else:
+        flash(msg, "danger")
+    return redirect(url_for("academics.classes_manager"))
+
+
+@academics_bp.route("/classes/promote", methods=["POST"])
+@roles_required("school_admin", "vice_principal")
+def classes_promote():
+    from app.services.academic.class_service import move_students_between_sections
+    sid = current_school_id()
+    src_id = request.form.get("source_section_id", type=int)
+    dst_id = request.form.get("target_section_id", type=int)
+    if not src_id or not dst_id or src_id == dst_id:
+        flash("Select two different active classes to promote students.", "warning")
+        return redirect(url_for("academics.classes_manager"))
+    src = Section.query.filter_by(id=src_id, school_id=sid).first_or_404()
+    dst = Section.query.filter_by(id=dst_id, school_id=sid, is_archived=False).first_or_404()
+    moved = move_students_between_sections(sid, src.id, dst.id)
+    log_audit("PROMOTE_CLASS", "Section", dst.id, f"Promoted {moved} students from {src.full_name} to {dst.full_name}")
+    flash(f"Promoted {moved} students from {src.full_name} to {dst.full_name}. All historical attendance & results preserved.", "success")
+    return redirect(url_for("academics.classes_manager"))

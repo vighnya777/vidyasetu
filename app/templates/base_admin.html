@@ -85,7 +85,9 @@
                 {{ nav_item('academics.timetable', 'Timetable', 'timetable') }}
               {% endif %}
               {% if toggles.enable_attendance and can('attendance') %}
-                {{ nav_item('attendance.index', 'Attendance', 'attendance') }}
+                {{ nav_item('attendance.index', 'Student Attendance', 'attendance') }}
+                {{ nav_item('attendance.teachers', 'Teacher Attendance', 'attendance') }}
+                {{ nav_item('academics.classes_manager', 'Classes & Sections', 'academics') }}
               {% endif %}
               {% if toggles.enable_qr_attendance and can('attendance') %}
                 {{ nav_item('smart.qr_attendance', 'QR / RFID Attendance', 'qr') }}

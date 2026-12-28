@@ -1,0 +1,271 @@
+{% extends 'base_admin.html' %}
+{% block title %}Class Management{% endblock %}
+{% block page_title %}Class &amp; Section Management{% endblock %}
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Top Navigation Switcher -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="inline-flex rounded-xl bg-white border p-1 shadow-xs text-xs font-semibold">
+      <a href="{{ url_for('attendance.index') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Student Attendance</a>
+      <a href="{{ url_for('attendance.teachers') }}" class="px-3.5 py-2 rounded-lg text-gray-600 hover:bg-emerald-50 hover:text-[#0D3B26]">Teacher Attendance</a>
+      <a href="{{ url_for('academics.classes_manager') }}" class="px-3.5 py-2 rounded-lg bg-[#0D3B26] text-white">Manage Classes</a>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <form method="GET" class="flex items-center gap-2">
+        <input type="text" name="q" value="{{ search_q }}" placeholder="Search class, year, teacher..." class="px-3 py-2 border rounded-xl bg-white w-56">
+        <label class="inline-flex items-center gap-1.5 px-3 py-2 border rounded-xl bg-white cursor-pointer select-none font-semibold">
+          <input type="checkbox" name="show_archived" value="1" {% if show_archived %}checked{% endif %} onchange="this.form.submit()" class="accent-emerald-600">
+          Show Archived
+        </label>
+        <button class="px-3.5 py-2 rounded-xl bg-[#0D3B26] text-white font-semibold">Search</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Class (Single or Bulk Sections) + Promote Class -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 vs-card p-5">
+      <h2 class="font-bold text-sm text-[#0D3B26] mb-3">Add Class / Bulk Sections</h2>
+      <form method="POST" action="{{ url_for('academics.classes_add') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div>
+          <label class="block text-gray-500 font-semibold mb-1">Class / Program Name *</label>
+          <input type="text" name="name" required placeholder="e.g., FY BSc / SY BCom" class="w-full min-h-[42px] px-3 py-2 border rounded-xl">
+        </div>
+        <div>
+          <label class="block text-gray-500 font-semibold mb-1">Section(s) (comma for bulk)</label>
+          <input type="text" name="sections" value="A" placeholder="A or A, B, C" class="w-full min-h-[42px] px-3 py-2 border rounded-xl">
+        </div>
+        <div>
+          <label class="block text-gray-500 font-semibold mb-1">Academic Year / Semester</label>
+          <input type="text" name="academic_year" value="2026-27" placeholder="2026-27 / Sem 1" class="w-full min-h-[42px] px-3 py-2 border rounded-xl">
+        </div>
+        <div>
+          <label class="block text-gray-500 font-semibold mb-1">Class Teacher</label>
+          <select name="class_teacher_id" class="w-full min-h-[42px] px-3 py-2 border rounded-xl bg-white">
+            <option value="">-- Assign Later --</option>
+            {% for t in teachers %}<option value="{{ t.id }}">{{ t.full_name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-gray-500 font-semibold mb-1">Capacity</label>
+          <input type="number" name="capacity" value="60" min="1" max="500" class="w-full min-h-[42px] px-3 py-2 border rounded-xl">
+        </div>
+        <div class="flex items-end">
+          <button type="submit" class="w-full min-h-[42px] vs-btn-primary px-4 py-2 font-bold">+ Add Class</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="vs-card p-5">
+      <h2 class="font-bold text-sm text-[#0D3B26] mb-1">Promote Class to Next Year</h2>
+      <p class="text-[11px] text-gray-500 mb-3">Moves students to target class while preserving all prior attendance, fees &amp; results.</p>
+      <form method="POST" action="{{ url_for('academics.classes_promote') }}" class="space-y-2.5 text-xs">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="source_section_id" required class="w-full min-h-[40px] px-3 py-2 border rounded-xl bg-white">
+          <option value="">From Class...</option>
+          {% for s in active_sections %}<option value="{{ s.id }}">{{ s.full_name }} ({{ s.academic_year or '2026-27' }})</option>{% endfor %}
+        </select>
+        <select name="target_section_id" required class="w-full min-h-[40px] px-3 py-2 border rounded-xl bg-white">
+          <option value="">Promote To Class...</option>
+          {% for s in active_sections %}<option value="{{ s.id }}">{{ s.full_name }} ({{ s.academic_year or '2026-27' }})</option>{% endfor %}
+        </select>
+        <button type="submit" class="w-full min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold">Promote Students</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Classes Table -->
+  <div class="vs-card p-6 overflow-x-auto">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="font-bold text-base text-[#0D3B26]">All Classes &amp; Sections ({{ rows|length }})</h2>
+      <span class="text-xs text-gray-500">Single source of truth for Admissions, Attendance, Timetable &amp; Official Results</span>
+    </div>
+    <table class="w-full text-xs text-left">
+      <thead>
+        <tr class="text-gray-500 border-b">
+          <th class="pb-2">Class &amp; Section</th>
+          <th class="pb-2">Year / Sem</th>
+          <th class="pb-2">Class Teacher</th>
+          <th class="pb-2">Students</th>
+          <th class="pb-2">Subjects</th>
+          <th class="pb-2">Capacity</th>
+          <th class="pb-2">Status</th>
+          <th class="pb-2 text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">
+        {% for item in rows %}
+          {% set sec = item.section %}
+          {% set imp = item.impact %}
+          <tr class="{{ 'bg-gray-50 opacity-75' if item.is_archived else '' }}">
+            <td class="py-3 font-bold text-[#0D3B26]">{{ sec.full_name }}</td>
+            <td class="py-3 text-gray-600">{{ sec.academic_year or '2026-27' }}</td>
+            <td class="py-3 text-gray-700">{{ sec.class_teacher.full_name if sec.class_teacher else 'Unassigned' }}</td>
+            <td class="py-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold">{{ imp.students }}</span></td>
+            <td class="py-3 text-gray-600">{{ imp.subjects }}</td>
+            <td class="py-3 text-gray-600">{{ sec.capacity or 60 }}</td>
+            <td class="py-3">
+              {% if item.is_archived %}
+                <span class="px-2 py-0.5 rounded-full bg-gray-200 text-gray-700 font-semibold">Archived</span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Active</span>
+              {% endif %}
+            </td>
+            <td class="py-3 text-right space-x-1.5 whitespace-nowrap">
+              {% if item.is_archived %}
+                <form method="POST" action="{{ url_for('academics.classes_restore', section_id=sec.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700">Restore</button>
+                </form>
+              {% else %}
+                <button type="button"
+                  onclick="openEditModal({{ sec.id }}, {{ sec.school_class.name|tojson }}, {{ sec.name|tojson }}, {{ (sec.academic_year or '2026-27')|tojson }}, {{ sec.capacity or 60 }}, {{ sec.class_teacher_id or 'null' }}, {{ (sec.room_no or '')|tojson }})"
+                  class="px-3 py-1.5 rounded-lg border bg-white hover:bg-gray-50 font-semibold text-[#0D3B26]">Edit</button>
+                <button type="button"
+                  onclick="openDeleteModal({{ sec.id }}, {{ sec.full_name|tojson }}, {{ imp.students }}, {{ imp.timetable }}, {{ imp.assignments }}, {{ imp.results }}, {{ imp.attendance }}, {{ 'true' if imp.can_hard_delete else 'false' }})"
+                  class="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 font-semibold">Delete / Archive</button>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" class="py-8 text-center text-gray-400">No classes found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Edit Class Modal -->
+<div id="editClassModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="font-bold text-base text-[#0D3B26]">Edit Class &amp; Section</h3>
+      <button type="button" onclick="closeModals()" class="text-gray-400 hover:text-gray-700 font-bold text-lg">&times;</button>
+    </div>
+    <form id="editClassForm" method="POST" class="space-y-3 text-xs">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div><label class="block text-gray-500 font-semibold mb-1">Class Name</label><input type="text" name="name" id="ed_name" required class="w-full px-3 py-2 border rounded-xl"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-gray-500 font-semibold mb-1">Section</label><input type="text" name="section_name" id="ed_sec" required class="w-full px-3 py-2 border rounded-xl"></div>
+        <div><label class="block text-gray-500 font-semibold mb-1">Year / Sem</label><input type="text" name="academic_year" id="ed_ay" required class="w-full px-3 py-2 border rounded-xl"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-gray-500 font-semibold mb-1">Capacity</label><input type="number" name="capacity" id="ed_cap" min="1" class="w-full px-3 py-2 border rounded-xl"></div>
+        <div><label class="block text-gray-500 font-semibold mb-1">Room No</label><input type="text" name="room_no" id="ed_room" class="w-full px-3 py-2 border rounded-xl"></div>
+      </div>
+      <div>
+        <label class="block text-gray-500 font-semibold mb-1">Class Teacher</label>
+        <select name="class_teacher_id" id="ed_ct" class="w-full px-3 py-2 border rounded-xl bg-white">
+          <option value="">-- Unassigned --</option>
+          {% for t in teachers %}<option value="{{ t.id }}">{{ t.full_name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModals()" class="px-4 py-2 rounded-xl border font-semibold">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-5 py-2 font-bold">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Safe Delete / Archive Impact Modal -->
+<div id="deleteClassModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="font-bold text-base text-red-700">Delete or Archive Class: <span id="del_title"></span></h3>
+      <button type="button" onclick="closeModals()" class="text-gray-400 hover:text-gray-700 font-bold text-lg">&times;</button>
+    </div>
+
+    <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1">
+      <div class="font-bold">Linked Data Impact Check:</div>
+      <div id="del_impact_text"></div>
+      <div class="text-[11px] text-amber-800">Students, attendance, and exam results are never silently deleted.</div>
+    </div>
+
+    <form id="deleteClassForm" method="POST" class="space-y-3 text-xs">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer hover:bg-emerald-50/40">
+        <input type="radio" name="delete_mode" value="archive" checked onchange="toggleMoveSelect()" class="mt-0.5 accent-emerald-600">
+        <div>
+          <div class="font-bold text-[#0D3B26]">1. Archive Class (Recommended Default)</div>
+          <div class="text-gray-500">Hides class from admission, attendance &amp; timetable dropdowns. All history preserved &amp; restorable anytime.</div>
+        </div>
+      </label>
+
+      <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer hover:bg-amber-50/40">
+        <input type="radio" name="delete_mode" value="move_delete" onchange="toggleMoveSelect()" class="mt-0.5 accent-amber-600">
+        <div class="w-full">
+          <div class="font-bold text-[#0D3B26]">2. Move Students to Another Class, Then Delete/Archive</div>
+          <div class="text-gray-500 mb-2">Safely transfers enrolled students first before removing this class.</div>
+          <select name="target_section_id" id="del_target_sec" class="hidden w-full px-3 py-2 border rounded-xl bg-white">
+            <option value="">Select destination active class...</option>
+            {% for s in active_sections %}<option value="{{ s.id }}">{{ s.full_name }} ({{ s.academic_year or '2026-27' }})</option>{% endfor %}
+          </select>
+        </div>
+      </label>
+
+      <label id="hardDeleteLabel" class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer">
+        <input type="radio" name="delete_mode" value="hard_delete" id="del_hard_radio" onchange="toggleMoveSelect()" class="mt-0.5 accent-red-600">
+        <div>
+          <div class="font-bold text-red-700">3. Permanently Delete Empty Class</div>
+          <div id="del_hard_hint" class="text-gray-500">Only enabled when 0 students, 0 timetable slots, and 0 linked records exist.</div>
+        </div>
+      </label>
+
+      <div>
+        <label class="block text-gray-700 font-bold mb-1">Type <code id="del_confirm_code" class="px-1.5 py-0.5 rounded bg-gray-100 text-red-700"></code> to confirm:</label>
+        <input type="text" name="confirm_name" id="del_confirm_input" required autocomplete="off" placeholder="Type exact class name..." class="w-full px-3 py-2 border rounded-xl">
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModals()" class="px-4 py-2 rounded-xl border font-semibold">Cancel</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold">Confirm Action</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function closeModals() {
+  document.getElementById('editClassModal').classList.add('hidden');
+  document.getElementById('deleteClassModal').classList.add('hidden');
+}
+function openEditModal(id, name, sec, ay, cap, ctId, room) {
+  document.getElementById('editClassForm').action = '/admin/academics/classes/' + id + '/edit';
+  document.getElementById('ed_name').value = name;
+  document.getElementById('ed_sec').value = sec;
+  document.getElementById('ed_ay').value = ay;
+  document.getElementById('ed_cap').value = cap;
+  document.getElementById('ed_room').value = room || '';
+  document.getElementById('ed_ct').value = ctId || '';
+  document.getElementById('editClassModal').classList.remove('hidden');
+}
+function openDeleteModal(id, fullName, stu, tt, hw, res, att, canHard) {
+  document.getElementById('deleteClassForm').action = '/admin/academics/classes/' + id + '/delete';
+  document.getElementById('del_title').textContent = fullName;
+  document.getElementById('del_confirm_code').textContent = fullName;
+  document.getElementById('del_confirm_input').value = '';
+  document.getElementById('del_impact_text').innerHTML =
+    `<strong>${stu}</strong> students · <strong>${tt}</strong> timetable periods · <strong>${hw}</strong> assignments · <strong>${res}</strong> result sessions · <strong>${att}</strong> attendance records linked.`;
+  const hardRadio = document.getElementById('del_hard_radio');
+  hardRadio.disabled = !canHard;
+  document.getElementById('hardDeleteLabel').className =
+    'flex items-start gap-2.5 p-3 rounded-xl border ' + (canHard ? 'cursor-pointer hover:bg-red-50/40' : 'opacity-50 cursor-not-allowed bg-gray-50');
+  document.getElementById('del_hard_hint').textContent = canHard
+    ? 'Class is completely empty and safe to permanently delete.'
+    : 'Blocked: class has linked records. Archive it or Move students first.';
+  document.querySelector('input[name="delete_mode"][value="archive"]').checked = true;
+  toggleMoveSelect();
+  document.getElementById('deleteClassModal').classList.remove('hidden');
+}
+function toggleMoveSelect() {
+  const mode = document.querySelector('input[name="delete_mode"]:checked')?.value;
+  const sel = document.getElementById('del_target_sec');
+  if (mode === 'move_delete') sel.classList.remove('hidden');
+  else sel.classList.add('hidden');
+}
+</script>
+{% endblock %}

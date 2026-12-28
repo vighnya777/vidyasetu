@@ -48,8 +48,8 @@ def index():
             | (Student.admission_no.ilike(f"%{q}%"))
         )
     students = query.order_by(Student.class_id, Student.roll_number).all()
-    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
-    sections = Section.query.filter_by(school_id=sid).all()
+    classes = SchoolClass.query.filter_by(school_id=sid, is_archived=False).order_by(SchoolClass.numeric_order).all()
+    sections = Section.query.filter_by(school_id=sid, is_archived=False).all()
     return render_template(
         "admin/students.html",
         students=students,

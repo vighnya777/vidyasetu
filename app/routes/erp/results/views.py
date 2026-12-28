@@ -184,8 +184,8 @@ def sessions():
         q = q.filter_by(status=status_filter)
     session_list = q.order_by(ResultSession.created_at.desc()).all()
 
-    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
-    sections = Section.query.filter_by(school_id=sid).order_by(Section.class_id, Section.name).all()
+    classes = SchoolClass.query.filter_by(school_id=sid, is_archived=False).order_by(SchoolClass.numeric_order).all()
+    sections = Section.query.filter_by(school_id=sid, is_archived=False).order_by(Section.class_id, Section.name).all()
     subjects = Subject.query.filter_by(school_id=sid).order_by(Subject.name).all()
     all_sessions = ResultSession.query.filter_by(school_id=sid).order_by(ResultSession.created_at.desc()).all()
 

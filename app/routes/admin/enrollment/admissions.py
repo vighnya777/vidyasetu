@@ -27,7 +27,7 @@ def index():
     sid = current_school_id()
     enquiries = Enquiry.query.filter_by(school_id=sid).order_by(Enquiry.created_at.desc()).all()
     admissions = Admission.query.filter_by(school_id=sid).order_by(Admission.created_at.desc()).all()
-    classes = SchoolClass.query.filter_by(school_id=sid).order_by(SchoolClass.numeric_order).all()
+    classes = SchoolClass.query.filter_by(school_id=sid, is_archived=False).order_by(SchoolClass.numeric_order).all()
     seat_stats = []
     for c in classes:
         enrolled = Student.query.filter_by(school_id=sid, class_id=c.id, status="Active").count()
@@ -100,7 +100,7 @@ def approve(adm_id):
         return redirect(url_for("admissions.index"))
 
     # Resolve class & section
-    sc = adm.school_class or SchoolClass.query.filter_by(school_id=sid, name=adm.class_applying).first() or SchoolClass.query.filter_by(school_id=sid).first()
+    sc = adm.school_class or SchoolClass.query.filter_by(school_id=sid, name=adm.class_applying).first() or SchoolClass.query.filter_by(school_id=sid, is_archived=False).first()
     sec = Section.query.filter_by(school_id=sid, class_id=sc.id).first()
 
     # Generate roll number & admission number
