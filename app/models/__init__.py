@@ -30,6 +30,10 @@ from app.models.academic.admissions import (
 )
 from app.models.academic.attendance import (
     AttendanceStudent,
+    PeriodAttendance,
+    AttendanceHoliday,
+    AttendanceAuditLog,
+    AttendanceQRSession,
     AttendanceStaff,
     LeaveRequest,
 )

@@ -19,6 +19,8 @@ class SchoolClass(TimestampMixin, db.Model):
     name = db.Column(db.String(50), nullable=False)  # e.g., Class 1, Class 5
     numeric_order = db.Column(db.Integer, default=1)
     seat_capacity = db.Column(db.Integer, default=80)
+    academic_year = db.Column(db.String(40), default="2026-27")
+    is_archived = db.Column(db.Boolean, default=False, nullable=False, index=True)
     sections = db.relationship("Section", backref="school_class", lazy=True)
 
 
@@ -29,6 +31,9 @@ class Section(TimestampMixin, db.Model):
     class_id = db.Column(db.Integer, db.ForeignKey("classes.id"), nullable=False, index=True)
     name = db.Column(db.String(20), nullable=False)  # A, B
     room_no = db.Column(db.String(30), default="")
+    capacity = db.Column(db.Integer, default=60)
+    academic_year = db.Column(db.String(40), default="2026-27")
+    is_archived = db.Column(db.Boolean, default=False, nullable=False, index=True)
     class_teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
     class_teacher = db.relationship("User", foreign_keys=[class_teacher_id])
 

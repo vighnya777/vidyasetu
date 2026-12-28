@@ -47,6 +47,15 @@ TOGGLE_GROUPS = [
             ("auto_public_fee_pay", "Public Website Online Fee Payment"),
         ],
     ),
+    (
+        "Attendance & Check-In Controls",
+        [
+            ("enable_qr_student_attendance", "Student Rotating QR Attendance"),
+            ("qr_attendance_location_check", "QR Attendance Campus Location Check"),
+            ("enable_teacher_self_checkin", "Teacher Self Check-In (Button & QR)"),
+            ("teacher_checkin_location_check", "Teacher Check-In Location Verification"),
+        ],
+    ),
 ]
 
 _TOGGLE_CACHE = {}
@@ -66,7 +75,8 @@ def get_feature_toggles(school_id):
     cached = _TOGGLE_CACHE.get(school_id)
     if cached and (now - cached[0]) < _TOGGLE_TTL:
         return dict(cached[1])
-    toggles = {k: True for k in all_toggle_keys()}
+    default_false = {'qr_attendance_location_check', 'teacher_checkin_location_check'}
+    toggles = {k: (k not in default_false) for k in all_toggle_keys()}
     school = db.session.get(School, school_id)
     if school:
         for flag in SCHOOL_MODEL_FLAGS:

@@ -243,6 +243,38 @@ def _sync_env_admins(school):
 
 
 
+
+def _apply_v47_migrations():
+    """Safe idempotent v47 migrations for attendance enhancements & class management."""
+    from sqlalchemy import inspect as _sa_inspect, text as _sa_text
+    insp = _sa_inspect(db.engine)
+    existing_tables = set(insp.get_table_names())
+
+    def _add_col(table, col, col_def):
+        if table not in existing_tables:
+            return
+        cols = {c["name"] for c in insp.get_columns(table)}
+        if col not in cols:
+            db.session.execute(_sa_text(f"ALTER TABLE {table} ADD COLUMN {col} {col_def}"))
+
+    try:
+        _add_col("classes", "academic_year", "VARCHAR(40) DEFAULT '2026-27'")
+        _add_col("classes", "is_archived", "BOOLEAN DEFAULT FALSE NOT NULL")
+        _add_col("sections", "capacity", "INTEGER DEFAULT 60")
+        _add_col("sections", "academic_year", "VARCHAR(40) DEFAULT '2026-27'")
+        _add_col("sections", "is_archived", "BOOLEAN DEFAULT FALSE NOT NULL")
+        _add_col("attendance_students", "period_no", "INTEGER DEFAULT 0")
+        _add_col("attendance_students", "edit_reason", "VARCHAR(255) DEFAULT ''")
+        _add_col("attendance_students", "source", "VARCHAR(30) DEFAULT 'Manual'")
+        _add_col("attendance_staff", "remarks", "VARCHAR(255) DEFAULT ''")
+        _add_col("attendance_staff", "edit_reason", "VARCHAR(255) DEFAULT ''")
+        _add_col("attendance_staff", "location_note", "VARCHAR(120) DEFAULT ''")
+        _add_col("attendance_staff", "marked_by", "INTEGER")
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 def _apply_v46_migrations():
     try:
         insp = inspect(db.engine)
@@ -576,6 +608,7 @@ def ensure_database_ready(app):
         db.create_all()
         _apply_safe_migrations()
         _apply_v46_migrations()
+        _apply_v47_migrations()
         _audit_and_fix_fourier_quiz_keys()
         _deactivate_legacy_parent_accounts()
         _clean_legacy_cms_and_templates()
