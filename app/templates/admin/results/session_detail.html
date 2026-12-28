@@ -149,7 +149,7 @@
       {% endif %}
     {% else %}
       <div class="p-3 rounded-xl bg-[#F7F6F2] text-gray-600">
-        Only School Admin or Principal can publish, unpublish, or lock official results. You can enter marks for your assigned subjects via Marks Entry.
+        Only Campus Admin or Principal can publish, unpublish, or lock official results. You can enter marks for your assigned subjects via Marks Entry.
       </div>
     {% endif %}
   </div>
@@ -195,21 +195,37 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="update_settings">
           <div class="space-y-2.5">
-            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
-              <input type="checkbox" name="public_lookup_enabled" value="1" {{ 'checked' if session_obj.public_lookup_enabled }}>
+            <label class="vs-toggle-row bg-[#F7F6F2] border border-gray-200/80 hover:bg-emerald-50/70">
               <span class="font-semibold text-[#0D3B26]">Enable Public /results/official Lookup (Roll + DOB / Student OTP)</span>
+              <span class="vs-toggle">
+                <input type="checkbox" name="public_lookup_enabled" value="1" {{ 'checked' if session_obj.public_lookup_enabled }} class="vs-toggle-input">
+                <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+                <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+              </span>
             </label>
-            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
-              <input type="checkbox" name="notify_in_app" value="1" {{ 'checked' if session_obj.notify_in_app }}>
+            <label class="vs-toggle-row bg-[#F7F6F2] border border-gray-200/80 hover:bg-emerald-50/70">
               <span>Student In-App Class Notice &amp; Dashboard Banner</span>
+              <span class="vs-toggle">
+                <input type="checkbox" name="notify_in_app" value="1" {{ 'checked' if session_obj.notify_in_app }} class="vs-toggle-input">
+                <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+                <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+              </span>
             </label>
-            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
-              <input type="checkbox" name="notify_whatsapp" value="1" {{ 'checked' if session_obj.notify_whatsapp }}>
+            <label class="vs-toggle-row bg-[#F7F6F2] border border-gray-200/80 hover:bg-emerald-50/70">
               <span>Student WhatsApp Alert (link only &mdash; zero marks in message)</span>
+              <span class="vs-toggle">
+                <input type="checkbox" name="notify_whatsapp" value="1" {{ 'checked' if session_obj.notify_whatsapp }} class="vs-toggle-input">
+                <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+                <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+              </span>
             </label>
-            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
-              <input type="checkbox" name="notify_email" value="1" {{ 'checked' if session_obj.notify_email }}>
+            <label class="vs-toggle-row bg-[#F7F6F2] border border-gray-200/80 hover:bg-emerald-50/70">
               <span>Student Email Notification</span>
+              <span class="vs-toggle">
+                <input type="checkbox" name="notify_email" value="1" {{ 'checked' if session_obj.notify_email }} class="vs-toggle-input">
+                <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+                <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+              </span>
             </label>
           </div>
           <button type="submit" class="px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100" style="min-height:42px;">Save Settings</button>

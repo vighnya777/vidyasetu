@@ -133,22 +133,38 @@
           <input type="datetime-local" name="scheduled_publish_at" class="w-full px-3 py-2 border rounded-xl bg-white">
         </div>
 
-        <div class="p-3 rounded-xl bg-[#F7F6F2] space-y-1.5">
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="notify_in_app" value="1" checked class="rounded text-emerald-600">
+        <div class="p-3 rounded-xl bg-[#F7F6F2] space-y-2">
+          <label class="vs-toggle-row bg-white border hover:bg-emerald-50/70">
             <span>Post In-App Notice to Class on Publish</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="notify_in_app" value="1" checked class="vs-toggle-input">
+              <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="notify_whatsapp" value="1" checked class="rounded text-emerald-600">
+          <label class="vs-toggle-row bg-white border hover:bg-emerald-50/70">
             <span>Send Student WhatsApp Alert (Link Only, No Marks)</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="notify_whatsapp" value="1" checked class="vs-toggle-input">
+              <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="notify_email" value="1" checked class="rounded text-emerald-600">
+          <label class="vs-toggle-row bg-white border hover:bg-emerald-50/70">
             <span>Send Email Notification on Publish</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="notify_email" value="1" checked class="vs-toggle-input">
+              <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" name="public_lookup_enabled" value="1" class="rounded text-emerald-600">
+          <label class="vs-toggle-row bg-white border hover:bg-emerald-50/70">
             <span class="font-semibold text-[#0D3B26]">Enable Public /results Lookup (Roll + DOB/OTP)</span>
+            <span class="vs-toggle">
+              <input type="checkbox" name="public_lookup_enabled" value="1" class="vs-toggle-input">
+              <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+              <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+            </span>
           </label>
         </div>
 

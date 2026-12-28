@@ -20,11 +20,12 @@
             <div class="space-y-2.5">
               {% for key, label in items %}
                 {% set is_on = current_toggles.get(key, True) %}
-                <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white border cursor-pointer hover:bg-emerald-50/70">
+                <label class="vs-toggle-row bg-white border hover:bg-emerald-50/70">
                   <span class="font-medium text-gray-800">{{ label }}</span>
-                  <span class="flex items-center gap-2 shrink-0">
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if is_on %}bg-emerald-100 text-emerald-800{% else %}bg-gray-100 text-gray-500{% endif %}">{{ 'ON' if is_on else 'OFF' }}</span>
-                    <input type="checkbox" name="{{ key }}" value="1" {% if is_on %}checked{% endif %} class="w-4 h-4 accent-emerald-600">
+                  <span class="vs-toggle">
+                    <input type="checkbox" name="{{ key }}" value="1" {% if is_on %}checked{% endif %} class="vs-toggle-input" aria-label="{{ label }}">
+                    <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+                    <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
                   </span>
                 </label>
               {% endfor %}
@@ -74,7 +75,11 @@
                       <input type="hidden" name="rbac__{{ r_slug }}__{{ m_key }}" value="1">
                       <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Locked ON</span>
                     {% else %}
-                      <input type="checkbox" name="rbac__{{ r_slug }}__{{ m_key }}" value="1" {% if allowed %}checked{% endif %} class="w-4 h-4 cursor-pointer accent-emerald-600">
+                      <label class="vs-toggle vs-toggle-compact" title="{{ r_label }} — {{ m_label }}">
+                        <input type="checkbox" name="rbac__{{ r_slug }}__{{ m_key }}" value="1" {% if allowed %}checked{% endif %} class="vs-toggle-input" aria-label="{{ r_label }} access to {{ m_label }}">
+                        <span class="vs-toggle-track" aria-hidden="true"><span class="vs-toggle-knob"></span></span>
+                        <span class="vs-toggle-state" aria-hidden="true"><span class="vs-toggle-state-on">ON</span><span class="vs-toggle-state-off">OFF</span></span>
+                      </label>
                     {% endif %}
                   </td>
                 {% endfor %}
@@ -128,20 +133,20 @@
     </div>
 
     <div class="lg:col-span-2 vs-card p-6 space-y-4">
-      <h2 class="font-bold text-sm text-[#0D3B26]">School Profile & White-Label Theme</h2>
+      <h2 class="font-bold text-sm text-[#0D3B26]">Campus Profile & White-Label Theme</h2>
       <form method="POST" class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="update_profile">
-        <div><label class="text-gray-500">School Name</label><input name="name" value="{{ school.name }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">College / Institution Name</label><input name="name" value="{{ school.name }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Tagline</label><input name="tagline" value="{{ school.tagline }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Phone</label><input name="phone" value="{{ school.phone }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Email</label><input name="email" value="{{ school.email }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Academic Year</label><input name="academic_year_label" value="{{ school.academic_year_label }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
-        <div><label class="text-gray-500">School Timings</label><input name="timings" value="{{ school.timings }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
+        <div><label class="text-gray-500">Campus Timings</label><input name="timings" value="{{ school.timings }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div class="md:col-span-2"><label class="text-gray-500">Address</label><input name="address" value="{{ school.address }}" class="w-full mt-1 px-3 py-2 border rounded-xl"></div>
         <div><label class="text-gray-500">Primary Theme Color</label><input name="theme_color" value="{{ school.theme_color }}" class="w-full mt-1 px-3 py-2 border rounded-xl font-mono"></div>
         <div><label class="text-gray-500">Sidebar Color</label><input name="sidebar_color" value="{{ school.sidebar_color }}" class="w-full mt-1 px-3 py-2 border rounded-xl font-mono"></div>
-        <div class="md:col-span-2"><button class="vs-btn-primary px-6 py-2.5">Save School Settings</button></div>
+        <div class="md:col-span-2"><button class="vs-btn-primary px-6 py-2.5">Save Campus Settings</button></div>
       </form>
     </div>
   </div>

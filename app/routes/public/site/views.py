@@ -175,7 +175,7 @@ def admission_apply():
         flash("Your admission is already confirmed! Welcome to your Student Portal.", "info")
         return redirect(url_for("portals.student_dashboard"))
     if not get_feature_toggles(school.id).get("enable_admissions", True):
-        flash("Online admissions are currently closed by the school administration.", "warning")
+        flash("Online admissions are currently closed by the college administration.", "warning")
         return redirect(url_for("public.home"))
     classes = SchoolClass.query.filter_by(school_id=school.id).order_by(SchoolClass.numeric_order).all()
 
@@ -815,7 +815,7 @@ def contact():
                     template_code="contact_alert",
                     recipient_name="School Office",
                 )
-            flash("Thank you! Your message has been sent to the school office.", "success")
+            flash("Thank you! Your message has been sent to the college office.", "success")
         else:
             flash("Please enter your name and a valid 10-digit mobile number.", "danger")
         return redirect(url_for("public.contact"))

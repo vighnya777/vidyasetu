@@ -487,7 +487,7 @@
             <td class="py-2 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">{{ h.field_name }}</td>
             <td class="py-2 pr-3 text-gray-700">{{ h.new_value }}</td>
             <td class="py-2 pr-3 whitespace-nowrap text-gray-500">
-              {{ 'You' if h.changed_by_user_id == u.id else (h.changed_by.full_name ~ ' (Admin)' if h.changed_by else 'School Office') }}
+              {{ 'You' if h.changed_by_user_id == u.id else (h.changed_by.full_name ~ ' (Admin)' if h.changed_by else 'College Office') }}
             </td>
             <td class="py-2 text-right text-gray-400 whitespace-nowrap">{{ h.created_at|ist_dt }}</td>
           </tr>

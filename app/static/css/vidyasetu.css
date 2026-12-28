@@ -1194,3 +1194,153 @@ html, body {
     padding: 12px 14px;
   }
 }
+
+
+/* ===== Accessible ON/OFF Pill Toggle Switches (v45) ===== */
+.vs-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.vs-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+.vs-toggle-row .vs-toggle {
+  min-height: auto;
+}
+
+.vs-toggle-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
+.vs-toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  border-radius: 9999px;
+  background-color: #CBD5E1;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+  flex-shrink: 0;
+}
+
+.vs-toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.vs-toggle-input:checked + .vs-toggle-track {
+  background-color: #059669;
+}
+
+.vs-toggle-input:checked + .vs-toggle-track .vs-toggle-knob {
+  transform: translateX(20px);
+}
+
+.vs-toggle-input:focus-visible + .vs-toggle-track {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.25);
+}
+
+.vs-toggle-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.4;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.vs-toggle-state-on {
+  display: none;
+}
+
+.vs-toggle-state-off {
+  display: inline;
+}
+
+.vs-toggle-input:not(:checked) ~ .vs-toggle-state {
+  background-color: #F1F5F9;
+  color: #64748B;
+}
+
+.vs-toggle-input:checked ~ .vs-toggle-state {
+  background-color: #D1FAE5;
+  color: #065F46;
+}
+
+.vs-toggle-input:checked ~ .vs-toggle-state .vs-toggle-state-on {
+  display: inline;
+}
+
+.vs-toggle-input:checked ~ .vs-toggle-state .vs-toggle-state-off {
+  display: none;
+}
+
+/* Compact toggle for RBAC matrix cells */
+.vs-toggle-compact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.vs-toggle-compact .vs-toggle-track {
+  width: 38px;
+  height: 22px;
+}
+
+.vs-toggle-compact .vs-toggle-knob {
+  width: 18px;
+  height: 18px;
+}
+
+.vs-toggle-compact .vs-toggle-input:checked + .vs-toggle-track .vs-toggle-knob {
+  transform: translateX(16px);
+}
+
+.vs-toggle-compact .vs-toggle-state {
+  min-width: 28px;
+  padding: 1px 5px;
+  font-size: 9px;
+}

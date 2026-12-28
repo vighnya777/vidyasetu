@@ -74,7 +74,7 @@ def sessions():
         action = (request.form.get("action") or "").strip()
         if action == "create_session":
             if not _is_publisher():
-                flash("Only School Admin or Principal can create official result sessions.", "danger")
+                flash("Only Campus Admin or Principal can create official result sessions.", "danger")
                 return redirect(url_for("official_results.sessions"))
             name = (request.form.get("name") or "").strip()
             class_id = request.form.get("class_id", type=int)
@@ -163,7 +163,7 @@ def sessions():
 
         elif action == "delete_session":
             if not _is_publisher():
-                flash("Only School Admin or Principal can delete draft result sessions.", "danger")
+                flash("Only Campus Admin or Principal can delete draft result sessions.", "danger")
                 return redirect(url_for("official_results.sessions"))
             sess_id = request.form.get("session_id", type=int)
             sess = ResultSession.query.filter_by(id=sess_id, school_id=sid).first()
@@ -304,7 +304,7 @@ def session_detail(session_id):
 
         elif action == "publish_now":
             if not _is_publisher():
-                flash("Only School Admin or Principal can publish official results.", "danger")
+                flash("Only Campus Admin or Principal can publish official results.", "danger")
                 return redirect(url_for("official_results.session_detail", session_id=sess.id))
             recompute_session_results(sess)
             val = validate_session_for_publish(sess)
@@ -340,7 +340,7 @@ def session_detail(session_id):
 
         elif action == "schedule_publish":
             if not _is_publisher():
-                flash("Only School Admin or Principal can schedule publication.", "danger")
+                flash("Only Campus Admin or Principal can schedule publication.", "danger")
                 return redirect(url_for("official_results.session_detail", session_id=sess.id))
             dt_utc = _parse_ist_dt_local(request.form.get("scheduled_publish_at"))
             if not dt_utc:
@@ -355,7 +355,7 @@ def session_detail(session_id):
 
         elif action == "unpublish":
             if not _is_publisher():
-                flash("Only School Admin or Principal can unpublish results.", "danger")
+                flash("Only Campus Admin or Principal can unpublish results.", "danger")
                 return redirect(url_for("official_results.session_detail", session_id=sess.id))
             reason = (request.form.get("reason") or "").strip()
             if len(reason) < 3:
@@ -372,7 +372,7 @@ def session_detail(session_id):
 
         elif action == "lock_session":
             if not _is_publisher():
-                flash("Only School Admin or Principal can lock a published session.", "danger")
+                flash("Only Campus Admin or Principal can lock a published session.", "danger")
                 return redirect(url_for("official_results.session_detail", session_id=sess.id))
             if sess.status != "Published":
                 flash("Only Published sessions can be Locked.", "warning")

@@ -9,7 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Admin Panel{% endblock %} — VidyaSetu</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=44) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/vidyasetu.css', v=45) }}">
   <style>
     :root {
       --vs-primary: {{ school.theme_color if school else '#059669' }};
@@ -31,7 +31,7 @@
         {% if school and school.name and school.name.strip().lower() != 'vidyasetu' %}
           <div class="text-xs text-emerald-200 font-medium mt-0.5 truncate">{{ school.name }}</div>
         {% endif %}
-        <div class="text-[11px] text-emerald-300/70 mt-0.5">{{ school.tagline if school else 'Smart School. Brighter Future.' }}</div>
+        <div class="text-[11px] text-emerald-300/70 mt-0.5">{{ school.tagline if school else 'Smart Campus. Brighter Future.' }}</div>
       </div>
 
       <nav class="p-3 space-y-1 text-sm">
@@ -166,7 +166,7 @@
           <summary>Settings</summary>
           <div class="vs-nav-group-body">
             {% if can('settings') %}
-              {{ nav_item('settings.index', 'School Settings', 'settings') }}
+              {{ nav_item('settings.index', 'Campus Settings', 'settings') }}
             {% endif %}
             {% if current_user.role_slug == 'super_admin' %}
               {{ nav_item('superadmin.index', 'SaaS Schools', 'globe') }}
