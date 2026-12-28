@@ -152,12 +152,15 @@
         </div>
         <div class="max-h-40 overflow-y-auto divide-y border rounded-xl bg-[#F7F6F2] px-2.5">
           {% for lg in wa_recent_logs[:5] %}
-          <div class="py-1.5 flex items-center justify-between gap-2 text-[11px]">
-            <div class="min-w-0">
+          <div class="py-2 space-y-1 text-[11px]">
+            <div class="flex items-center justify-between gap-2">
               <div class="font-semibold text-gray-800 truncate">{{ lg.recipient_name or lg.to_address }}</div>
-              <div class="text-gray-500 truncate">{{ lg.template_code }} · {{ lg.created_at.strftime('%d %b %H:%M') if lg.created_at else '' }}</div>
+              <span class="shrink-0 text-[10px] text-gray-400 whitespace-nowrap">{{ lg.created_at.strftime('%d %b %H:%M') if lg.created_at else '' }}</span>
             </div>
-            <span class="shrink-0 px-2 py-0.5 rounded-full font-semibold {% if lg.status == 'Sent' %}bg-emerald-100 text-emerald-800{% elif 'Queued' in (lg.status or '') %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-700{% endif %}">{{ lg.status }}</span>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-gray-500 truncate">{{ lg.template_code }}</span>
+              <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap {% if lg.status == 'Sent' %}bg-emerald-100 text-emerald-800{% elif 'Queued' in (lg.status or '') %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-700{% endif %}">{{ lg.status }}</span>
+            </div>
           </div>
           {% endfor %}
         </div>
@@ -165,9 +168,9 @@
       {% endif %}
 
       <div class="pt-3 border-t space-y-2" id="databaseBackupCard">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="font-bold text-[#0D3B26]">Database Backup &amp; Export</span>
-          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if db_is_postgres %}bg-emerald-100 text-emerald-800{% else %}bg-gray-100 text-gray-700{% endif %}">{{ db_engine_label }}</span>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap {% if db_is_postgres %}bg-emerald-100 text-emerald-800{% else %}bg-gray-100 text-gray-700{% endif %}">{{ db_engine_label }}</span>
         </div>
         <div class="p-2.5 rounded-xl bg-[#F7F6F2] border text-[11px] space-y-1 text-gray-700">
           <div class="flex justify-between"><span>Last Backup:</span><strong class="text-[#0D3B26]">{{ last_backup_at or 'Not yet recorded' }}</strong></div>
@@ -192,7 +195,7 @@
 
       <div class="pt-3 border-t space-y-1.5">
         <div class="font-semibold text-[#0D3B26]">Integration Status</div>
-        <div class="flex justify-between"><span>WhatsApp Gateway</span><span class="font-semibold">{{ 'Connected' if integrations.whatsapp_gateway else 'Not Configured' }}</span></div>
+        <div class="flex justify-between"><span>WhatsApp Gateway</span><span class="font-semibold">{% if whatsapp_status.connected %}{{ whatsapp_status.mode or 'Connected' }}{% elif integrations.whatsapp_gateway %}Configured ({{ whatsapp_status.mode or 'Offline' }}){% else %}Not Configured{% endif %}</span></div>
         <div class="flex justify-between"><span>UPI Payment Gateway</span><span class="font-semibold">{{ 'Live' if integrations.upi_gateway else 'Direct UPI' }}</span></div>
         <div class="flex justify-between"><span>MailSetu Email API</span><span class="font-semibold">{{ 'Live' if integrations.mailsetu else 'Not Configured' }}</span></div>
         <div class="flex justify-between"><span>Direct SMTP Fallback</span><span class="font-semibold">{{ 'Live' if integrations.smtp else 'Off' }}</span></div>
@@ -200,7 +203,7 @@
       </div>
     </div>
 
-    <div class="lg:col-span-2 vs-card p-6 space-y-4">
+    <div class="lg:col-span-2 vs-card p-6 space-y-4 self-start">
       <h2 class="font-bold text-sm text-[#0D3B26]">Campus Profile & White-Label Theme</h2>
       <form method="POST" class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

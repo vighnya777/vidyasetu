@@ -49,6 +49,8 @@ class Config:
         or os.environ.get("BERRY_WHATSAPP_API_KEY")
         or ""
     ).strip()
+    WHATSAPP_GATEWAY_MODE = (os.environ.get("WHATSAPP_GATEWAY_MODE") or "auto").strip().lower()
+    WHATSAPP_GATEWAY_SEND_PATH = (os.environ.get("WHATSAPP_GATEWAY_SEND_PATH") or "").strip()
 
     # MailSetu Transactional Email API (Primary)
     MAILSETU_API_URL = os.environ.get(

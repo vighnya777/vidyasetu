@@ -131,7 +131,8 @@ def index():
             if log and log.status == "Sent":
                 flash(f"Test WhatsApp delivered to {phone}!", "success")
             else:
-                flash(f"Test WhatsApp queued ({log.status if log else 'Offline'}). Connect WhatsApp gateway to flush.", "warning")
+                err_hint = f" — {log.error_message[:140]}" if (log and log.error_message) else ""
+                flash(f"Test WhatsApp status: {log.status if log else 'Offline'}{err_hint}", "warning")
         elif action == "retry_whatsapp_queue":
             res = flush_queued_whatsapp(sid)
             log_audit("retry_whatsapp_queue", "MessageLog", sid, f"Sent={res['sent']}, Failed={res['failed']}, Remaining={res['remaining']}")
@@ -142,7 +143,7 @@ def index():
             else:
                 flash(f"WhatsApp gateway connected. No queued messages sent ({res['remaining']} remaining).", "info")
         elif action == "check_whatsapp_status":
-            st = get_whatsapp_gateway_status()
+            st = get_whatsapp_gateway_status(force_refresh=True)
             if st.get("connected"):
                 flash("WhatsApp gateway is ONLINE and ready to deliver messages.", "success")
             else:
@@ -167,7 +168,9 @@ def index():
     wa_queued_count = MessageLog.query.filter(
         MessageLog.school_id == sid,
         MessageLog.channel == "WhatsApp",
-        MessageLog.status.in_(["Queued (Gateway Offline)", "Queued", "Failed"]),
+        MessageLog.status.in_(["Queued (Gateway Offline)", "Failed"]),
+        ~MessageLog.template_code.ilike("%otp%"),
+        ~MessageLog.body.contains("••••••"),
     ).count()
     wa_recent_logs = (
         MessageLog.query.filter_by(school_id=sid, channel="WhatsApp")
