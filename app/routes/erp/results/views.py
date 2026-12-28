@@ -105,9 +105,9 @@ def sessions():
                 rounding_rule=rounding_rule,
                 scheduled_publish_at=sched_dt,
                 public_lookup_enabled=bool(request.form.get("public_lookup_enabled")),
-                notify_in_app=bool(request.form.get("notify_in_app", "1")),
-                notify_whatsapp=bool(request.form.get("notify_whatsapp", "1")),
-                notify_email=bool(request.form.get("notify_email", "1")),
+                notify_in_app=bool(request.form.get("notify_in_app")),
+                notify_whatsapp=bool(request.form.get("notify_whatsapp")),
+                notify_email=bool(request.form.get("notify_email")),
                 created_by_id=current_user.id,
             )
             db.session.add(sess)
@@ -325,7 +325,7 @@ def session_detail(session_id):
                 sess,
                 current_user,
                 "publish",
-                reason=request.form.get("reason", "").strip() or "Published official results to students & parents.",
+                reason=request.form.get("reason", "").strip() or "Published official results to students.",
                 old_val={"status": old_st},
                 new_val={"status": "Published"},
             )
@@ -368,7 +368,7 @@ def session_detail(session_id):
             sess.scheduled_publish_at = None
             log_result_audit(sess, current_user, "unpublish", reason=reason, old_val={"status": old_st}, new_val={"status": "Under Review"})
             db.session.commit()
-            flash("Results unpublished and hidden from students, parents, and public lookup.", "warning")
+            flash("Results unpublished and hidden from students and public lookup.", "warning")
 
         elif action == "lock_session":
             if not _is_publisher():
@@ -448,12 +448,67 @@ def session_detail(session_id):
     )
 
 
+def _serialize_student_record(rec, subjects):
+    st = rec.student
+    m_map = rec.marks_by_subject_id
+    marks_out = {}
+    missing_subjects = []
+    for s in subjects:
+        m = m_map.get(s.id)
+        if not m or (not m.is_absent and not m.is_exempt and m.marks_obtained is None):
+            missing_subjects.append(s.subject_name)
+        val = (
+            "AB" if (m and m.is_absent)
+            else ("EX" if (m and m.is_exempt)
+                  else (("%g" % m.marks_obtained) if (m and m.marks_obtained is not None) else ""))
+        )
+        marks_out[str(s.id)] = {
+            "value": val,
+            "grace_marks": float(m.grace_marks or 0) if m else 0.0,
+            "grace_reason": (m.grace_reason or "") if m else "",
+            "teacher_remark": (m.teacher_remark or "") if m else "",
+            "is_absent": bool(m.is_absent) if m else False,
+            "is_exempt": bool(m.is_exempt) if m else False,
+        }
+    u = st.user if st else None
+    full_name = st.full_name if st else "Student"
+    parts = [p for p in full_name.split() if p]
+    initials = ((parts[0][0] + parts[-1][0]).upper() if len(parts) >= 2 else (full_name[:2].upper() if full_name else "ST"))
+    photo_url = (u.photo_url if (u and getattr(u, "photo_url", "")) else (("/" + st.photo_path.lstrip("/")) if (st and getattr(st, "photo_path", "")) else ""))
+    return {
+        "record_id": rec.id,
+        "student_id": rec.student_id,
+        "roll_number": (st.roll_number or "") if st else "",
+        "admission_no": (st.admission_no or "") if st else "",
+        "full_name": full_name,
+        "initials": initials,
+        "photo_url": photo_url,
+        "class_section": (st.class_section if st else ""),
+        "overall_remarks": rec.overall_remarks or "",
+        "attendance_present": rec.attendance_present,
+        "attendance_total": rec.attendance_total,
+        "total_obtained": float(rec.total_obtained or 0),
+        "total_max": float(rec.total_max or 0),
+        "percentage": float(rec.percentage or 0),
+        "grade": rec.grade or "—",
+        "division": rec.division or "",
+        "result_status": rec.result_status or "Incomplete",
+        "class_rank": rec.class_rank,
+        "version": int(rec.version or 1),
+        "is_updated": bool(rec.is_updated),
+        "marks": marks_out,
+        "missing_subjects": missing_subjects,
+        "is_complete": len(subjects) > 0 and len(missing_subjects) == 0,
+    }
+
+
 @official_results_bp.route("/<int:session_id>/marks", methods=["GET"])
 @roles_required("school_admin", "vice_principal", "teacher")
 def marks_grid(session_id):
     sid = current_school_id()
     sess = ResultSession.query.filter_by(id=session_id, school_id=sid).first_or_404()
     analytics = recompute_session_results(sess)
+    validation = validate_session_for_publish(sess)
     db.session.commit()
 
     records = sorted(
@@ -463,15 +518,152 @@ def marks_grid(session_id):
     subjects = list(sess.subjects)
     editable_subject_ids = {s.id for s in subjects if can_teacher_edit_subject(current_user, sess, s)}
 
+    students_payload = [_serialize_student_record(r, subjects) for r in records]
+    subjects_payload = [
+        {
+            "id": s.id,
+            "name": s.subject_name,
+            "code": s.subject_code or "",
+            "max_marks": float(s.max_marks),
+            "passing_marks": float(s.passing_marks),
+            "can_edit": (not sess.is_marks_locked) and (s.id in editable_subject_ids),
+        }
+        for s in subjects
+    ]
+
     return render_template(
         "admin/results/marks_grid.html",
         session_obj=sess,
         records=records,
         subjects=subjects,
         analytics=analytics,
+        validation=validation,
         editable_subject_ids=editable_subject_ids,
         is_publisher=_is_publisher(),
+        students_payload=students_payload,
+        subjects_payload=subjects_payload,
+        grade_scale=sess.grade_scale,
+        initial_record_id=request.args.get("record_id", type=int),
     )
+
+
+@official_results_bp.route("/<int:session_id>/marks/save-student", methods=["POST"])
+@roles_required("school_admin", "vice_principal", "teacher")
+def marks_save_student(session_id):
+    """Atomically validate and save all subjects + grace + remarks for ONE student (used by Save & Next)."""
+    sid = current_school_id()
+    sess = ResultSession.query.filter_by(id=session_id, school_id=sid).first_or_404()
+    if sess.is_marks_locked:
+        return jsonify({"ok": False, "error": "Marks are locked after publication. Use the Correction flow instead."}), 403
+
+    data = request.get_json(silent=True) or {}
+    record_id = data.get("record_id")
+    rec = StudentResultRecord.query.filter_by(id=record_id, session_id=sess.id, school_id=sid).first()
+    if not rec:
+        return jsonify({"ok": False, "error": "Student record not found."}), 404
+
+    subjects = list(sess.subjects)
+    subj_map = {s.id: s for s in subjects}
+    entries = data.get("entries") or []
+    field_errors = {}
+
+    # Pass 1: validate all entries before mutating
+    parsed_entries = []
+    for item in entries:
+        rsub_id = item.get("result_subject_id")
+        rsub = subj_map.get(rsub_id)
+        if not rsub or not can_teacher_edit_subject(current_user, sess, rsub):
+            continue
+        raw_val = str(item.get("value", "") or "").strip()
+        grace_raw = str(item.get("grace_marks", 0) or "0").strip()
+        grace_reason = str(item.get("grace_reason", "") or "").strip()[:255]
+        up = raw_val.upper()
+        if up in ("AB", "ABSENT"):
+            parsed_entries.append((rsub, "AB", 0.0, 0.0, ""))
+        elif up in ("EX", "EXEMPT"):
+            parsed_entries.append((rsub, "EX", None, 0.0, ""))
+        elif raw_val == "":
+            parsed_entries.append((rsub, "EMPTY", None, 0.0, ""))
+        else:
+            try:
+                num = float(raw_val)
+            except ValueError:
+                field_errors[str(rsub.id)] = f"Invalid value '{raw_val}'. Enter 0–{rsub.max_marks:g}, AB, or EX."
+                continue
+            if num < 0 or num > float(rsub.max_marks):
+                field_errors[str(rsub.id)] = f"Must be between 0 and {rsub.max_marks:g}."
+                continue
+            try:
+                gval = max(0.0, float(grace_raw or 0))
+            except ValueError:
+                field_errors[str(rsub.id)] = "Grace marks must be a valid number."
+                continue
+            if gval > 0 and not grace_reason:
+                field_errors[str(rsub.id)] = "Enter a reason when awarding grace marks."
+                continue
+            if num + gval > float(rsub.max_marks):
+                field_errors[str(rsub.id)] = f"Marks + Grace ({num + gval:g}) exceeds max ({rsub.max_marks:g})."
+                continue
+            parsed_entries.append((rsub, "NUM", round(num, 2), round(gval, 2), grace_reason if gval > 0 else ""))
+
+    if field_errors:
+        first_err = next(iter(field_errors.values()))
+        return jsonify({"ok": False, "error": first_err, "field_errors": field_errors}), 400
+
+    # Pass 2: persist cleanly
+    changes = []
+    for rsub, mode, num_val, gval, greason in parsed_entries:
+        m = StudentSubjectMark.query.filter_by(record_id=rec.id, result_subject_id=rsub.id).first()
+        if not m:
+            m = StudentSubjectMark(
+                record_id=rec.id,
+                session_id=sess.id,
+                result_subject_id=rsub.id,
+                student_id=rec.student_id,
+            )
+            db.session.add(m)
+        old_s = (m.marks_obtained, m.grace_marks, m.is_absent, m.is_exempt)
+        if mode == "AB":
+            m.is_absent, m.is_exempt, m.marks_obtained, m.grace_marks, m.grace_reason = True, False, 0.0, 0.0, ""
+        elif mode == "EX":
+            m.is_absent, m.is_exempt, m.marks_obtained, m.grace_marks, m.grace_reason = False, True, None, 0.0, ""
+        elif mode == "EMPTY":
+            m.is_absent, m.is_exempt, m.marks_obtained, m.grace_marks, m.grace_reason = False, False, None, 0.0, ""
+        else:
+            m.is_absent, m.is_exempt, m.marks_obtained, m.grace_marks, m.grace_reason = False, False, num_val, gval, greason
+        m.entered_by_id = current_user.id
+        new_s = (m.marks_obtained, m.grace_marks, m.is_absent, m.is_exempt)
+        if old_s != new_s:
+            changes.append(rsub.subject_name)
+
+    if "overall_remarks" in data:
+        rec.overall_remarks = str(data.get("overall_remarks") or "").strip()[:500]
+
+    db.session.flush()
+    analytics = recompute_session_results(sess)
+    validation = validate_session_for_publish(sess)
+    if changes:
+        log_result_audit(
+            sess,
+            current_user,
+            "edit_marks",
+            reason=f"Saved marks for {', '.join(changes[:6])}",
+            student_id=rec.student_id,
+            new_val={"subjects": changes, "total": rec.total_obtained, "pct": rec.percentage},
+        )
+    db.session.commit()
+
+    return jsonify({
+        "ok": True,
+        "student": _serialize_student_record(rec, subjects),
+        "complete_students": validation["complete_students"],
+        "total_students": validation["total_students"],
+        "summary": {
+            "avg_pct": analytics["avg_pct"],
+            "highest_pct": analytics["highest_pct"],
+            "pass_pct": analytics["pass_pct"],
+        },
+    })
 
 
 @official_results_bp.route("/<int:session_id>/marks/autosave", methods=["POST"])

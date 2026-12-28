@@ -30,7 +30,7 @@
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <a href="{{ url_for('official_results.marks_grid', session_id=session_obj.id) }}" class="vs-btn-primary px-4 py-2 font-bold">
-        {{ 'View Marks & Corrections' if session_obj.is_marks_locked else 'Open Marks Entry Grid →' }}
+        {{ 'View Marks & Corrections' if session_obj.is_marks_locked else 'Open Marks Entry →' }}
       </a>
       <a href="{{ url_for('official_results.export_backup', session_id=session_obj.id) }}" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100">
         Backup CSV &darr;
@@ -69,15 +69,100 @@
     </div>
   </div>
 
-  <!-- Validation Checklist & Publish Workflow -->
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-    <div class="lg:col-span-6 vs-card p-5 sm:p-6 space-y-4">
+  <!-- Full-Width Publish & Lifecycle Controls (Always Visible Desktop + 390px Mobile) -->
+  <div class="vs-card p-5 sm:p-6 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-extrabold text-sm text-[#0D3B26]">Publish &amp; Lifecycle Controls</h3>
+        <p class="text-[11px] text-gray-500 mt-0.5">Lifecycle: Draft &rarr; Under Review &rarr; Published &rarr; Locked. Publish is blocked until every student is complete.</p>
+      </div>
+      <span class="px-3 py-1 rounded-full text-[11px] font-extrabold {{ 'bg-emerald-100 text-emerald-900' if session_obj.status == 'Published' else ('bg-[#0D3B26] text-white' if session_obj.status == 'Locked' else ('bg-amber-100 text-amber-900' if session_obj.status == 'Under Review' else 'bg-slate-100 text-slate-700')) }}">
+        Current Status: {{ session_obj.status }}
+      </span>
+    </div>
+
+    {% if is_publisher %}
+      {% if session_obj.status in ('Draft', 'Under Review') %}
+        <div class="flex flex-wrap items-center gap-3">
+          {% if session_obj.status == 'Draft' %}
+            <form method="POST">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="move_under_review">
+              <button type="submit" class="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-bold hover:bg-amber-100 whitespace-nowrap" style="min-height:44px;">
+                Move to Under Review
+              </button>
+            </form>
+          {% endif %}
+
+          <form id="publishNowForm" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="publish_now">
+            <button type="button" id="openPublishModalBtn" {{ 'disabled' if not validation.can_publish }}
+                    class="vs-btn-primary px-5 py-2.5 font-extrabold whitespace-nowrap {{ 'opacity-50 cursor-not-allowed' if not validation.can_publish }}"
+                    style="min-height:44px;">
+              Publish Results Now
+            </button>
+          </form>
+
+          {% if session_obj.status == 'Draft' %}
+            <form id="deleteDraftForm" method="POST" action="{{ url_for('official_results.sessions') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="delete_session">
+              <input type="hidden" name="session_id" value="{{ session_obj.id }}">
+              <button type="button" id="openDeleteDraftBtn" class="px-4 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold hover:bg-red-100 whitespace-nowrap" style="min-height:44px;">
+                Delete Draft
+              </button>
+            </form>
+          {% endif %}
+        </div>
+
+        <form method="POST" class="pt-3 border-t flex flex-wrap items-end gap-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="schedule_publish">
+          <div class="flex-1 min-w-[220px] max-w-sm">
+            <label class="block font-semibold text-[#0D3B26] mb-1">Or Schedule Auto-Publish (IST)</label>
+            <input type="datetime-local" name="scheduled_publish_at" required class="w-full px-3 py-2 border rounded-xl bg-white" style="min-height:44px;">
+          </div>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900 whitespace-nowrap" style="min-height:44px;">Schedule Publish</button>
+        </form>
+      {% else %}
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="font-extrabold">Results are {{ session_obj.status }}</div>
+            <div class="text-[11px] mt-0.5">Direct marks editing is locked. To update a student&rsquo;s marks, open Marks Entry and use the audited <strong>Correct Result</strong> button.</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            {% if session_obj.status == 'Published' %}
+              <form id="lockSessionForm" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="lock_session">
+                <button type="button" id="openLockModalBtn" class="px-4 py-2.5 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900 whitespace-nowrap" style="min-height:44px;">
+                  Lock Session
+                </button>
+              </form>
+            {% endif %}
+            <button type="button" id="openUnpublishModalBtn" class="px-4 py-2.5 rounded-xl bg-red-600 text-white font-extrabold hover:bg-red-700 whitespace-nowrap" style="min-height:44px;">
+              Unpublish Results
+            </button>
+          </div>
+        </div>
+      {% endif %}
+    {% else %}
+      <div class="p-3 rounded-xl bg-[#F7F6F2] text-gray-600">
+        Only School Admin or Principal can publish, unpublish, or lock official results. You can enter marks for your assigned subjects via Marks Entry.
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Spacious 2-Column Layout: Validation Checklist + Student Notification & Lookup Settings -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="vs-card p-5 sm:p-6 space-y-4">
       <h3 class="font-bold text-sm text-[#0D3B26]">Pre-Publish Validation Checklist</h3>
       <ul class="space-y-2">
         {% for item in validation.checklist %}
-          <li class="flex items-center justify-between p-2.5 rounded-xl {{ 'bg-emerald-50 text-emerald-900' if item.ok else 'bg-amber-50 text-amber-900' }}">
+          <li class="flex items-center justify-between gap-2 p-2.5 rounded-xl {{ 'bg-emerald-50 text-emerald-900' if item.ok else 'bg-amber-50 text-amber-900' }}">
             <span class="font-semibold">{{ item.label }}</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ 'bg-emerald-600 text-white' if item.ok else 'bg-amber-500 text-white' }}">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 {{ 'bg-emerald-600 text-white' if item.ok else 'bg-amber-500 text-white' }}">
               {{ 'PASS' if item.ok else 'CHECK' }}
             </span>
           </li>
@@ -92,9 +177,9 @@
       {% endif %}
 
       {% if validation.missing_entries %}
-        <details class="p-3 rounded-xl bg-amber-50 border border-amber-200">
-          <summary class="font-bold text-amber-900 cursor-pointer">Missing Marks Warning ({{ validation.missing_entries|length }} student(s))</summary>
-          <div class="mt-2 space-y-1 max-h-40 overflow-y-auto text-[11px] text-amber-900">
+        <details open class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+          <summary class="font-bold text-amber-900 cursor-pointer">Missing Marks List ({{ validation.missing_entries|length }} student(s))</summary>
+          <div class="mt-2 space-y-1 max-h-44 overflow-y-auto text-[11px] text-amber-900">
             {% for me in validation.missing_entries %}
               <div><strong>{{ me.roll }} {{ me.student }}</strong>: Missing {{ me.missing_subjects|join(', ') }}</div>
             {% endfor %}
@@ -103,93 +188,34 @@
       {% endif %}
     </div>
 
-    <!-- Publish / Unpublish / Schedule / Lock Controls -->
-    <div class="lg:col-span-6 vs-card p-5 sm:p-6 space-y-4">
-      <h3 class="font-bold text-sm text-[#0D3B26]">Publish &amp; Lifecycle Controls</h3>
+    <div class="vs-card p-5 sm:p-6 space-y-4">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Student Notification &amp; Lookup Settings</h3>
       {% if is_publisher %}
-        {% if session_obj.status in ('Draft', 'Under Review') %}
-          <div class="flex flex-wrap gap-2">
-            {% if session_obj.status == 'Draft' %}
-              <form method="POST">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="action" value="move_under_review">
-                <button type="submit" class="px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 font-bold hover:bg-amber-100">
-                  Move to Under Review
-                </button>
-              </form>
-            {% endif %}
-            <form method="POST" onsubmit="return confirm('Publish official results for {{ session_obj.class_label }}? Students and parents will be notified and marks will be locked.');">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="action" value="publish_now">
-              <button type="submit" {{ 'disabled' if not validation.can_publish }} class="vs-btn-primary px-5 py-2 font-bold {{ 'opacity-50 cursor-not-allowed' if not validation.can_publish }}">
-                Publish Results Now
-              </button>
-            </form>
-          </div>
-
-          <form method="POST" class="pt-3 border-t flex flex-wrap items-end gap-2">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="schedule_publish">
-            <div class="flex-1 min-w-[190px]">
-              <label class="block font-semibold text-[#0D3B26] mb-1">Or Schedule Auto-Publish (IST)</label>
-              <input type="datetime-local" name="scheduled_publish_at" required class="w-full px-3 py-2 border rounded-xl bg-white">
-            </div>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Schedule</button>
-          </form>
-        {% else %}
-          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
-            <div class="font-bold">Results are {{ session_obj.status }}</div>
-            <div class="text-[11px] mt-0.5">Marks are locked. To edit any student's marks, open the Marks Grid and use the audited <strong>Correction</strong> button.</div>
-          </div>
-
-          <div class="flex flex-wrap gap-2">
-            {% if session_obj.status == 'Published' %}
-              <form method="POST" onsubmit="return confirm('Permanently lock this result session?');">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="action" value="lock_session">
-                <button type="submit" class="px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Lock Session</button>
-              </form>
-            {% endif %}
-          </div>
-
-          <form method="POST" class="pt-3 border-t flex flex-wrap items-end gap-2" onsubmit="return confirm('Unpublish and hide these results from all students and parents?');">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="unpublish">
-            <div class="flex-1 min-w-[200px]">
-              <label class="block font-semibold text-red-800 mb-1">Unpublish / Hide Reason (Required) *</label>
-              <input type="text" name="reason" required minlength="3" placeholder="e.g. Rechecking Science marks..." class="w-full px-3 py-2 border border-red-200 rounded-xl bg-white">
-            </div>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700">Unpublish</button>
-          </form>
-        {% endif %}
-
-        <form method="POST" class="pt-3 border-t space-y-2">
+        <form method="POST" class="space-y-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="update_settings">
-          <div class="flex flex-wrap gap-3">
-            <label class="flex items-center gap-1.5 cursor-pointer">
+          <div class="space-y-2.5">
+            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
               <input type="checkbox" name="public_lookup_enabled" value="1" {{ 'checked' if session_obj.public_lookup_enabled }}>
-              <span class="font-semibold text-[#0D3B26]">Public /results Lookup</span>
+              <span class="font-semibold text-[#0D3B26]">Enable Public /results/official Lookup (Roll + DOB / Student OTP)</span>
             </label>
-            <label class="flex items-center gap-1.5 cursor-pointer">
+            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
               <input type="checkbox" name="notify_in_app" value="1" {{ 'checked' if session_obj.notify_in_app }}>
-              <span>In-App Notice</span>
+              <span>Student In-App Class Notice &amp; Dashboard Banner</span>
             </label>
-            <label class="flex items-center gap-1.5 cursor-pointer">
+            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
               <input type="checkbox" name="notify_whatsapp" value="1" {{ 'checked' if session_obj.notify_whatsapp }}>
-              <span>WhatsApp</span>
+              <span>Student WhatsApp Alert (link only &mdash; zero marks in message)</span>
             </label>
-            <label class="flex items-center gap-1.5 cursor-pointer">
+            <label class="flex items-center gap-2 cursor-pointer p-2.5 rounded-xl bg-[#F7F6F2]">
               <input type="checkbox" name="notify_email" value="1" {{ 'checked' if session_obj.notify_email }}>
-              <span>Email</span>
+              <span>Student Email Notification</span>
             </label>
           </div>
-          <button type="submit" class="px-3.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold">Save Settings</button>
+          <button type="submit" class="px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100" style="min-height:42px;">Save Settings</button>
         </form>
       {% else %}
-        <div class="p-3 rounded-xl bg-[#F7F6F2] text-gray-600">
-          Only School Admin or Principal can publish, unpublish, or lock official results. You can enter marks for your assigned subjects via the Marks Entry Grid.
-        </div>
+        <div class="text-gray-600">Notification settings are managed by Admin/Principal.</div>
       {% endif %}
     </div>
   </div>
@@ -260,7 +286,7 @@
               <td data-label="Pass %" class="py-2.5 pr-3 font-bold text-emerald-700">{{ st.pass_pct }}%</td>
               {% if is_publisher and not session_obj.is_marks_locked %}
                 <td data-label="Action" class="py-2.5 text-right">
-                  <form method="POST" class="inline" onsubmit="return confirm('Remove subject {{ s.subject_name|e }}?');">
+                  <form method="POST" class="inline">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="delete_subject">
                     <input type="hidden" name="result_subject_id" value="{{ s.id }}">
@@ -393,4 +419,83 @@
     </div>
   </div>
 </div>
+
+<!-- In-Page Confirmation Modal -->
+<div id="vsActionModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+    <h3 id="vsActionTitle" class="text-base font-extrabold text-[#0D3B26]">Confirm Action</h3>
+    <p id="vsActionDesc" class="text-xs text-gray-600"></p>
+    <div class="flex justify-end gap-2">
+      <button type="button" id="vsActionCancel" class="px-4 py-2 rounded-xl border border-gray-300 font-bold text-gray-700">Cancel</button>
+      <button type="button" id="vsActionConfirm" class="vs-btn-primary px-5 py-2 font-bold">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- In-Page Unpublish Modal (Required Audit Reason) -->
+<div id="vsUnpublishModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+    <h3 class="text-base font-extrabold text-red-700">Unpublish Official Results</h3>
+    <p class="text-xs text-gray-600">This will immediately hide results from all students and public lookup, and record your reason in the audit log.</p>
+    <form method="POST" class="space-y-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="unpublish">
+      <div>
+        <label for="unpublishReasonInput" class="block text-xs font-bold text-red-800 mb-1">Reason for Unpublishing (Required) *</label>
+        <textarea id="unpublishReasonInput" name="reason" required minlength="3" rows="3" placeholder="e.g. Rechecking Science answer sheets..." class="w-full px-3 py-2 border border-red-200 rounded-xl text-xs bg-white"></textarea>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" id="vsUnpubCancel" class="px-4 py-2 rounded-xl border border-gray-300 font-bold text-gray-700">Cancel</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700">Confirm Unpublish</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function(){
+  const modal = document.getElementById('vsActionModal');
+  const titleEl = document.getElementById('vsActionTitle');
+  const descEl = document.getElementById('vsActionDesc');
+  const confirmBtn = document.getElementById('vsActionConfirm');
+  let targetForm = null;
+
+  function openConfirm(title, desc, formEl, danger) {
+    targetForm = formEl;
+    titleEl.textContent = title;
+    descEl.textContent = desc;
+    confirmBtn.className = danger ? 'px-5 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700' : 'vs-btn-primary px-5 py-2 font-bold';
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+  function closeConfirm() {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    targetForm = null;
+  }
+  document.getElementById('vsActionCancel')?.addEventListener('click', closeConfirm);
+  confirmBtn?.addEventListener('click', () => { if (targetForm) targetForm.submit(); });
+
+  document.getElementById('openPublishModalBtn')?.addEventListener('click', () => {
+    openConfirm('Publish Official Results?', 'All students in {{ session_obj.class_label }} will see their official result and PDF report card immediately, and marks will be locked.', document.getElementById('publishNowForm'), false);
+  });
+  document.getElementById('openLockModalBtn')?.addEventListener('click', () => {
+    openConfirm('Lock Result Session?', 'Locking marks this session as final. Only audited Admin Corrections will be permitted.', document.getElementById('lockSessionForm'), false);
+  });
+  document.getElementById('openDeleteDraftBtn')?.addEventListener('click', () => {
+    openConfirm('Delete Draft Session?', 'This permanently deletes the draft session and its un-published marks.', document.getElementById('deleteDraftForm'), true);
+  });
+
+  const unpubModal = document.getElementById('vsUnpublishModal');
+  document.getElementById('openUnpublishModalBtn')?.addEventListener('click', () => {
+    unpubModal?.classList.remove('hidden');
+    unpubModal?.classList.add('flex');
+    document.getElementById('unpublishReasonInput')?.focus();
+  });
+  document.getElementById('vsUnpubCancel')?.addEventListener('click', () => {
+    unpubModal?.classList.add('hidden');
+    unpubModal?.classList.remove('flex');
+  });
+})();
+</script>
 {% endblock %}

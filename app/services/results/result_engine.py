@@ -316,6 +316,15 @@ def validate_session_for_publish(session_obj: ResultSession) -> dict:
         blocking_errors.append(f"{len(above_max_errors)} mark entry exceeds maximum marks or is negative.")
     if duplicate_rolls:
         blocking_errors.append(f"Duplicate roll number(s) found: {', '.join(duplicate_rolls)}.")
+    if missing_entries:
+        sample = "; ".join(
+            f"{m['student']} ({m['roll'] or 'No Roll'}): {', '.join(m['missing_subjects'])}"
+            for m in missing_entries[:5]
+        )
+        more = f" (+{len(missing_entries) - 5} more)" if len(missing_entries) > 5 else ""
+        blocking_errors.append(
+            f"{len(missing_entries)} student(s) have missing marks — {sample}{more}."
+        )
 
     checklist = [
         {"label": f"Subjects configured ({len(subjects)})", "ok": len(subjects) > 0},

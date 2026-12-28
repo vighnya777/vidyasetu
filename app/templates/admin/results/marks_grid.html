@@ -1,6 +1,6 @@
 {% extends 'base_admin.html' %}
-{% block title %}Marks Entry Grid — {{ session_obj.name }}{% endblock %}
-{% block page_title %}Marks Entry &amp; Import Grid{% endblock %}
+{% block title %}Marks Entry — {{ session_obj.name }}{% endblock %}
+{% block page_title %}Focused Marks Entry{% endblock %}
 {% block breadcrumbs %}
 <nav class="vs-breadcrumbs" aria-label="Breadcrumb">
   <a href="{{ url_for('dashboard.index') }}">Admin</a>
@@ -9,153 +9,260 @@
   <span class="vs-bc-sep">/</span>
   <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}">{{ session_obj.name }}</a>
   <span class="vs-bc-sep">/</span>
-  <span class="vs-bc-cur">Marks Grid</span>
+  <span class="vs-bc-cur">Marks Entry</span>
 </nav>
 {% endblock %}
 {% block content %}
-<div class="space-y-6 text-xs">
-  <div class="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
-    <div>
-      <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}" class="text-emerald-700 font-bold hover:underline">&larr; Back to Session Control Center</a>
-      <h2 class="text-lg font-extrabold text-[#0D3B26] mt-1">{{ session_obj.name }} — Marks Grid</h2>
-      <p class="text-[11px] text-gray-500">
-        Type number, <strong>AB</strong> (Absent = 0), or <strong>EX</strong> (Exempt). Press Enter/Tab to autosave and move to next cell.
-        <span id="autosaveStatus" class="ml-2 font-bold text-emerald-700">Ready</span>
-      </p>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="px-3 py-1.5 rounded-xl bg-[#F7F6F2] text-[#0D3B26] font-bold">
-        Avg: <span id="sumAvg">{{ analytics.avg_pct }}</span>% &middot; High: <span id="sumHigh">{{ analytics.highest_pct }}</span>% &middot; Pass: <span id="sumPass">{{ analytics.pass_pct }}</span>%
+<style>
+  .vs-me-input {
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .vs-me-input.is-invalid {
+    border-color: #DC2626 !important;
+    background: #FEF2F2 !important;
+    color: #991B1B !important;
+  }
+  .vs-me-sticky-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 30;
+    background: rgba(255, 255, 255, 0.97);
+    border-top: 1px solid #D1FAE5;
+    box-shadow: 0 -8px 24px rgba(13, 59, 38, 0.08);
+  }
+  .vs-me-stu-item.is-active {
+    background: #ECFDF5;
+    border-color: #059669;
+    box-shadow: inset 3px 0 0 #059669;
+  }
+</style>
+
+<div class="space-y-4 text-xs pb-16 sm:pb-6" style="max-width:100%;">
+  <!-- Top Progress & Bulk Tools Bar -->
+  <div class="vs-card p-4 sm:p-5 space-y-3">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}" class="text-emerald-700 font-bold hover:underline">&larr; Back to Session Control Center</a>
+        <h2 class="text-base sm:text-lg font-extrabold text-[#0D3B26] mt-1 break-words">{{ session_obj.name }}</h2>
+        <p class="text-[11px] text-gray-500 mt-0.5">
+          One student at a time for focused, error-free marks entry. Press <strong>Enter</strong> to move to the next subject (or <strong>Save &amp; Next</strong> on the last subject).
+        </p>
       </div>
-      <a href="{{ url_for('official_results.marks_template', session_id=session_obj.id) }}" class="px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold">Download CSV Template</a>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ url_for('official_results.marks_template', session_id=session_obj.id) }}" class="px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold whitespace-nowrap">CSV Template</a>
+        <a href="{{ url_for('official_results.export_backup', session_id=session_obj.id) }}" class="px-3 py-2 rounded-xl border border-gray-300 bg-white text-gray-700 font-bold whitespace-nowrap">Export Marks</a>
+        {% if not session_obj.is_marks_locked %}
+          <button type="button" id="toggleBulkImportBtn" class="px-3 py-2 rounded-xl border border-[#0D3B26] text-[#0D3B26] bg-white font-bold whitespace-nowrap">Bulk CSV / Excel Import</button>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Completion Progress Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="stuPositionBadge" class="px-2.5 py-1 rounded-full bg-[#0D3B26] text-white font-bold text-[11px]">
+          Student {{ 1 if students_payload else 0 }} of {{ students_payload|length }}
+        </span>
+        <span id="stuCompleteBadge" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[11px]">
+          {{ validation.complete_students }}/{{ validation.total_students }} complete
+        </span>
+      </div>
+      <div class="text-[11px] text-gray-600 font-semibold">
+        Class Avg: <span id="sumAvg" class="text-[#0D3B26] font-bold">{{ analytics.avg_pct }}</span>%
+        &middot; Highest: <span id="sumHigh" class="text-[#0D3B26] font-bold">{{ analytics.highest_pct }}</span>%
+        &middot; Pass: <span id="sumPass" class="text-[#0D3B26] font-bold">{{ analytics.pass_pct }}</span>%
+      </div>
+    </div>
+    <div class="w-full h-2 rounded-full bg-gray-200 overflow-hidden">
+      {% set pct_done = ((validation.complete_students * 100) / validation.total_students)|round(1) if validation.total_students else 0 %}
+      <div id="completeProgressBar" class="h-full bg-emerald-600 transition-all duration-200" style="width: {{ pct_done }}%;"></div>
     </div>
   </div>
 
-  <!-- CSV / Excel Bulk Import -->
+  <!-- Collapsible Bulk CSV / Excel Import Panel -->
   {% if not session_obj.is_marks_locked %}
-  <div class="vs-card p-4 sm:p-5">
+  <div id="bulkImportPanel" class="vs-card p-4 sm:p-5 hidden">
     <form method="POST" action="{{ url_for('official_results.marks_import', session_id=session_obj.id) }}" enctype="multipart/form-data" class="flex flex-wrap items-end gap-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="flex-1 min-w-[220px]">
-        <label class="block font-semibold text-[#0D3B26] mb-1">Import Marks via CSV or Excel (.xlsx)</label>
-        <input type="file" name="marks_file" accept=".csv,.xlsx" required class="w-full px-3 py-1.5 border rounded-xl bg-white">
+        <label class="block font-bold text-[#0D3B26] mb-1">Bulk Import Whole Class via CSV or Excel (.xlsx)</label>
+        <input type="file" name="marks_file" accept=".csv,.xlsx" required class="w-full px-3 py-2 border rounded-xl bg-white">
+        <p class="text-[11px] text-gray-500 mt-1">Use the downloaded CSV template. Supports numeric marks, AB (Absent), and EX (Exempt) with row-level error reporting.</p>
       </div>
-      <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Upload &amp; Validate Import</button>
+      <button type="submit" class="vs-btn-primary px-4 py-2.5 font-bold whitespace-nowrap">Upload &amp; Validate Import</button>
     </form>
   </div>
   {% else %}
   <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
-    Session is <strong>{{ session_obj.status }}</strong>. Direct editing is locked — use the <strong>Correct</strong> button on a student row for audited post-publish corrections.
+    Session is <strong>{{ session_obj.status }}</strong>. Direct marks editing is locked &mdash; use the <strong>Correct Result</strong> button on any student card for audited post-publish corrections.
   </div>
   {% endif %}
 
-  <!-- Marks Entry Grid Table -->
-  <div class="vs-card p-4 sm:p-5 min-w-0 overflow-hidden" style="max-width:100%;">
-    <div class="table-wrap" style="max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch;">
-      <table class="w-full text-xs text-left vs-sticky-first">
-        <thead>
-          <tr>
-            <th class="pr-3">Student</th>
-            {% for s in subjects %}
-              <th class="pr-2 whitespace-nowrap">
-                <div>{{ s.subject_name }}</div>
-                <div class="text-[10px] font-normal text-gray-500">Max {{ '%g'|format(s.max_marks) }} / Pass {{ '%g'|format(s.passing_marks) }}</div>
-              </th>
-            {% endfor %}
-            <th class="pr-2 whitespace-nowrap">Total / %</th>
-            <th class="pr-2 whitespace-nowrap">Grade / Rank</th>
-            <th class="pr-2">Overall Remarks</th>
-            {% if session_obj.is_marks_locked and is_publisher %}<th class="text-right">Correction</th>{% endif %}
-          </tr>
-        </thead>
-        <tbody>
-          {% for r in records %}
-            {% set m_map = r.marks_by_subject_id %}
-            <tr data-record-row="{{ r.id }}">
-              <td class="py-2.5 pr-3 whitespace-nowrap">
-                <div class="font-bold text-[#0D3B26]">{{ r.student.full_name if r.student else '-' }}</div>
-                <div class="text-[10px] text-gray-500">Roll {{ r.student.roll_number if r.student else '-' }} {% if r.is_updated %}<span class="text-amber-700 font-bold">&middot; v{{ r.version }}</span>{% endif %}</div>
-              </td>
-              {% for s in subjects %}
-                {% set m = m_map.get(s.id) %}
-                {% set can_edit = (not session_obj.is_marks_locked) and (s.id in editable_subject_ids) %}
-                {% set cur_val = 'AB' if (m and m.is_absent) else ('EX' if (m and m.is_exempt) else (('%g'|format(m.marks_obtained)) if (m and m.marks_obtained is not none) else '')) %}
-                <td class="py-2 pr-2">
-                  <input type="text"
-                         class="vs-mark-input w-20 px-2 py-1.5 border rounded-lg text-center font-bold {{ 'bg-white' if can_edit else 'bg-gray-100 text-gray-500' }}"
-                         value="{{ cur_val }}"
-                         placeholder="0-{{ '%g'|format(s.max_marks) }}"
-                         data-record-id="{{ r.id }}"
-                         data-subject-id="{{ s.id }}"
-                         data-max="{{ s.max_marks }}"
-                         {{ 'disabled' if not can_edit }}>
-                  {% if m and (m.grace_marks or 0) > 0 %}
-                    <div class="text-[10px] text-blue-700 font-bold text-center">+{{ '%g'|format(m.grace_marks) }}G</div>
-                  {% endif %}
-                </td>
-              {% endfor %}
-              <td class="py-2 pr-2 whitespace-nowrap font-bold text-[#0D3B26]">
-                <span data-rec-total="{{ r.id }}">{{ '%g'|format(r.total_obtained) }}/{{ '%g'|format(r.total_max) }}</span>
-                <div class="text-[11px] text-emerald-700"><span data-rec-pct="{{ r.id }}">{{ r.percentage }}</span>%</div>
-              </td>
-              <td class="py-2 pr-2 whitespace-nowrap">
-                <span data-rec-grade="{{ r.id }}" class="font-bold text-[#0D3B26]">{{ r.grade }}</span>
-                <span data-rec-rank="{{ r.id }}" class="text-[11px] text-gray-500">{{ (' #' ~ r.class_rank) if r.class_rank else '' }}</span>
-                <div data-rec-status="{{ r.id }}" class="text-[10px] font-bold {{ 'text-emerald-700' if r.result_status == 'Pass' else 'text-red-600' }}">{{ r.result_status }}</div>
-              </td>
-              <td class="py-2 pr-2">
-                <input type="text"
-                       class="vs-remark-input w-40 px-2 py-1.5 border rounded-lg {{ 'bg-white' if not session_obj.is_marks_locked else 'bg-gray-100 text-gray-500' }}"
-                       value="{{ r.overall_remarks or '' }}"
-                       placeholder="Remarks..."
-                       data-record-id="{{ r.id }}"
-                       {{ 'disabled' if session_obj.is_marks_locked }}>
-              </td>
-              {% if session_obj.is_marks_locked and is_publisher %}
-                <td class="py-2 text-right whitespace-nowrap">
-                  <button type="button" onclick="openCorrectionModal({{ r.id }}, '{{ (r.student.full_name if r.student else 'Student')|e }}')" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 font-bold whitespace-nowrap">
-                    Correct
-                  </button>
-                </td>
-              {% endif %}
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+  {% if not students_payload %}
+    <div class="vs-card p-8 text-center text-gray-500">
+      No active students found in {{ session_obj.class_label }}. Enroll active students in this class first.
+    </div>
+  {% elif not subjects_payload %}
+    <div class="vs-card p-8 text-center text-gray-500">
+      No subjects configured for this session. <a href="{{ url_for('official_results.session_detail', session_id=session_obj.id) }}" class="text-emerald-700 font-bold underline">Add subjects first &rarr;</a>
+    </div>
+  {% else %}
+  <!-- Mobile Student Quick Switcher (visible < lg) -->
+  <div class="vs-card p-3.5 space-y-2.5 lg:hidden">
+    <div class="flex items-center justify-between gap-2">
+      <label for="mobileStudentSelect" class="font-bold text-[#0D3B26]">Jump to Student</label>
+      <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-700 cursor-pointer">
+        <input type="checkbox" id="mobileOnlyMissing" class="rounded"> Only missing
+      </label>
+    </div>
+    <input type="search" id="mobileStudentSearch" placeholder="Search roll or name..." class="w-full px-3 py-2 border rounded-xl bg-white text-xs">
+    <select id="mobileStudentSelect" class="w-full px-3 py-2.5 border rounded-xl bg-white font-semibold text-[#0D3B26]" style="min-height:44px;"></select>
+  </div>
+
+  <!-- Main Workspace: Desktop Student Sidebar + Focused Single Student Card -->
+  <div class="grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)] gap-4 items-start">
+    <!-- Left Student Sidebar (Desktop) -->
+    <aside class="vs-card p-3.5 hidden lg:flex flex-col gap-2.5 sticky top-20 max-h-[75vh]">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-extrabold text-[#0D3B26] text-xs uppercase tracking-wider">Students ({{ students_payload|length }})</h3>
+        <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-700 cursor-pointer">
+          <input type="checkbox" id="desktopOnlyMissing" class="rounded"> Missing only
+        </label>
+      </div>
+      <input type="search" id="desktopStudentSearch" placeholder="Search roll or name..." class="w-full px-3 py-2 border rounded-xl bg-white text-xs">
+      <div id="studentListSidebar" class="overflow-y-auto space-y-1.5 pr-1 flex-1"></div>
+    </aside>
+
+    <!-- Right Focused Single-Student Marks Card (ONLY ONE STUDENT'S INPUTS EXIST IN DOM) -->
+    <section class="vs-card overflow-hidden min-w-0" style="max-width:100%;">
+      <!-- Student Card Header -->
+      <div class="p-4 sm:p-5 bg-[#F7F6F2] border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <div class="relative shrink-0" style="width:52px;height:52px;">
+            <img id="curStuPhoto" src="" alt="" aria-hidden="true" class="vs-avatar-sidebar hidden" style="display:none;width:52px;height:52px;border-radius:9999px;object-fit:cover;">
+            <div id="curStuInitials" class="vs-avatar-sidebar" style="width:52px;height:52px;border-radius:9999px;background:#0D3B26;color:#fff;font-size:17px;">ST</div>
+          </div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 id="curStuName" class="text-base sm:text-lg font-extrabold text-[#0D3B26] break-words">—</h3>
+              <span id="curStuVersionBadge" class="hidden px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">Updated</span>
+            </div>
+            <div id="curStuMeta" class="text-xs text-gray-600 mt-0.5">Roll — &middot; {{ session_obj.class_label }}</div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Autosave Status Badge -->
+          <span id="saveStatePill" class="px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[11px] inline-flex items-center gap-1.5">
+            Saved
+          </span>
+          <button type="button" id="retrySaveBtn" class="hidden px-3 py-1.5 rounded-xl bg-red-600 text-white font-bold text-[11px]">Retry Save</button>
+          {% if session_obj.is_marks_locked and is_publisher %}
+            <button type="button" id="openCorrectionBtn" class="px-3.5 py-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 font-bold whitespace-nowrap">Correct Result</button>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Live Summary Strip (Current Student Only) -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-4 bg-emerald-50/70 border-b border-emerald-100 text-center">
+        <div class="p-2.5 rounded-xl bg-white border border-emerald-100">
+          <div class="text-[10px] font-bold uppercase text-gray-500">Total</div>
+          <div id="liveTotal" class="text-base font-extrabold text-[#0D3B26] mt-0.5">0/0</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-white border border-emerald-100">
+          <div class="text-[10px] font-bold uppercase text-gray-500">Percentage</div>
+          <div id="livePct" class="text-base font-extrabold text-emerald-700 mt-0.5">0%</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-white border border-emerald-100">
+          <div class="text-[10px] font-bold uppercase text-gray-500">Grade</div>
+          <div id="liveGrade" class="text-base font-extrabold text-[#0D3B26] mt-0.5">&mdash;</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-white border border-emerald-100">
+          <div class="text-[10px] font-bold uppercase text-gray-500">Status</div>
+          <div id="liveStatus" class="text-base font-extrabold text-gray-600 mt-0.5">Incomplete</div>
+        </div>
+      </div>
+
+      <!-- Save Error Banner -->
+      <div id="saveErrorBanner" class="hidden mx-4 mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 font-semibold flex flex-wrap items-center justify-between gap-2">
+        <span id="saveErrorText">Could not save marks.</span>
+        <button type="button" id="retryBannerBtn" class="px-3 py-1 rounded-lg bg-red-600 text-white font-bold text-[11px]">Retry Now</button>
+      </div>
+
+      <!-- Current Student's Subject Inputs (ONLY ONE STUDENT) -->
+      <div id="subjectInputsContainer" class="p-4 sm:p-5 space-y-3"></div>
+
+      <!-- Overall Remarks -->
+      <div class="px-4 sm:px-5 pb-4">
+        <label for="curOverallRemarks" class="block font-bold text-[#0D3B26] mb-1">Overall Remarks (Optional)</label>
+        <input type="text" id="curOverallRemarks" maxlength="500" placeholder="e.g. Excellent performance in Mathematics"
+               class="w-full px-3.5 py-2.5 border rounded-xl bg-white text-xs" style="min-height:44px;"
+               {{ 'disabled' if session_obj.is_marks_locked }}>
+      </div>
+
+      <!-- Sticky Bottom Navigation & Save Bar -->
+      <div class="vs-me-sticky-bar p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2">
+          <button type="button" id="prevStudentBtn" class="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-800 font-bold whitespace-nowrap" style="min-height:44px;">
+            &larr; Previous
+          </button>
+          <button type="button" id="nextStudentBtn" class="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-800 font-bold whitespace-nowrap" style="min-height:44px;">
+            Next &rarr;
+          </button>
+        </div>
+        {% if not session_obj.is_marks_locked %}
+          <div class="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+            <button type="button" id="saveCurrentBtn" class="px-4 py-2.5 rounded-xl border border-emerald-600 text-emerald-800 bg-emerald-50 font-bold whitespace-nowrap" style="min-height:44px;">
+              Save
+            </button>
+            <button type="button" id="saveAndNextBtn" class="vs-btn-primary px-5 py-2.5 font-extrabold whitespace-nowrap flex-1 sm:flex-initial text-center" style="min-height:44px;">
+              Save &amp; Next &rarr;
+            </button>
+          </div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+  {% endif %}
+</div>
+
+<!-- In-Page Unsaved Changes Confirmation Modal -->
+<div id="unsavedModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+    <h3 class="text-base font-extrabold text-[#0D3B26]">Unsaved Changes</h3>
+    <p class="text-xs text-gray-600">You have unsaved marks for <strong id="unsavedStuName">this student</strong>. What would you like to do before switching?</p>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button type="button" id="unsavedStayBtn" class="px-3.5 py-2 rounded-xl border border-gray-300 text-gray-700 font-bold">Stay</button>
+      <button type="button" id="unsavedDiscardBtn" class="px-3.5 py-2 rounded-xl border border-red-300 text-red-700 bg-red-50 font-bold">Discard &amp; Switch</button>
+      <button type="button" id="unsavedSaveBtn" class="vs-btn-primary px-4 py-2 font-bold">Save &amp; Switch</button>
     </div>
   </div>
 </div>
 
-<!-- Post-Publish Audited Correction Modal -->
+<!-- Audited Post-Publish Correction Modal -->
 {% if session_obj.is_marks_locked and is_publisher %}
-<div id="correctionModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(13,59,38,0.75);align-items:center;justify-content:center;padding:16px;">
-  <div class="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-    <div class="flex items-center justify-between">
-      <h3 class="text-base font-extrabold text-[#0D3B26]">Audited Result Correction — <span id="corrStudentName"></span></h3>
-      <button type="button" onclick="document.getElementById('correctionModal').style.display='none'" class="text-lg font-bold text-gray-500">&times;</button>
+<div id="correctionModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+  <div class="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-5 shadow-2xl space-y-4">
+    <div class="flex items-center justify-between gap-2 border-b pb-3">
+      <h3 class="text-base font-extrabold text-[#0D3B26]">Audited Result Correction &mdash; <span id="corrStuName"></span></h3>
+      <button type="button" id="closeCorrectionBtn" class="text-gray-400 hover:text-gray-700 text-xl font-bold">&times;</button>
     </div>
-    <form id="correctionForm" method="POST" class="space-y-3 text-xs">
+    <form id="correctionForm" method="POST" action="" class="space-y-3 text-xs">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div>
-        <label class="block font-bold text-red-800 mb-1">Correction Reason (Required for Audit Log) *</label>
-        <input type="text" name="reason" required minlength="3" placeholder="e.g. Re-evaluation approved by Principal" class="w-full px-3 py-2 border rounded-xl">
+        <label class="block font-bold text-[#0D3B26] mb-1">Correction Reason (Required for Audit Log)</label>
+        <input type="text" name="reason" required minlength="3" placeholder="e.g. Re-totaling correction approved by Principal" class="w-full px-3 py-2 border rounded-xl">
       </div>
-      <div class="space-y-2">
-        {% for s in subjects %}
-          <div class="grid grid-cols-3 gap-2 items-center p-2 rounded-xl bg-[#F7F6F2]">
-            <div class="font-bold text-[#0D3B26]">{{ s.subject_name }} (Max {{ '%g'|format(s.max_marks) }})</div>
-            <input type="text" name="sub_{{ s.id }}" placeholder="Marks / AB / EX" class="px-2.5 py-1.5 border rounded-lg bg-white">
-            <input type="number" step="0.5" min="0" name="grace_{{ s.id }}" placeholder="Grace (0)" class="px-2.5 py-1.5 border rounded-lg bg-white">
-          </div>
-        {% endfor %}
-      </div>
+      <div id="corrSubjectsBox" class="space-y-2"></div>
       <div>
-        <label class="block font-semibold text-[#0D3B26] mb-1">Updated Overall Remarks</label>
-        <input type="text" name="overall_remarks" class="w-full px-3 py-2 border rounded-xl">
+        <label class="block font-bold text-[#0D3B26] mb-1">Overall Remarks</label>
+        <input type="text" name="overall_remarks" id="corrRemarks" class="w-full px-3 py-2 border rounded-xl">
       </div>
       <div class="flex justify-end gap-2 pt-2">
-        <button type="button" onclick="document.getElementById('correctionModal').style.display='none'" class="px-4 py-2 rounded-xl border border-gray-300 font-bold">Cancel</button>
-        <button type="submit" class="vs-btn-primary px-5 py-2 font-bold">Save Correction &amp; Mark Updated</button>
+        <button type="button" id="cancelCorrectionBtn" class="px-4 py-2 rounded-xl border border-gray-300 font-bold">Cancel</button>
+        <button type="submit" class="vs-btn-primary px-5 py-2 font-bold">Apply Audited Correction</button>
       </div>
     </form>
   </div>
@@ -164,90 +271,555 @@
 
 <script>
 (function(){
-  var csrf = "{{ csrf_token() }}";
-  var url = "{{ url_for('official_results.marks_autosave', session_id=session_obj.id) }}";
-  var statusEl = document.getElementById('autosaveStatus');
+  const CSRF = "{{ csrf_token() }}";
+  const SESSION_ID = {{ session_obj.id }};
+  const IS_LOCKED = {{ 'true' if session_obj.is_marks_locked else 'false' }};
+  const ROUNDING_RULE = {{ session_obj.rounding_rule|tojson }};
+  const GRADE_SCALE = {{ grade_scale|tojson }};
+  const SUBJECTS = {{ subjects_payload|tojson }};
+  const STUDENTS = {{ students_payload|tojson }};
+  const INITIAL_RECORD_ID = {{ initial_record_id|tojson }};
+  const SAVE_STUDENT_URL = "{{ url_for('official_results.marks_save_student', session_id=session_obj.id) }}";
+  const CORRECTION_URL_BASE = "{{ url_for('official_results.apply_correction', session_id=session_obj.id, record_id=0) }}".replace(/0$/, '');
 
-  function setStatus(txt, isErr) {
-    if (!statusEl) return;
-    statusEl.textContent = txt;
-    statusEl.className = 'ml-2 font-bold ' + (isErr ? 'text-red-600' : 'text-emerald-700');
+  if (!STUDENTS.length || !SUBJECTS.length) return;
+
+  const bulkToggle = document.getElementById('toggleBulkImportBtn');
+  const bulkPanel = document.getElementById('bulkImportPanel');
+  if (bulkToggle && bulkPanel) {
+    bulkToggle.addEventListener('click', () => bulkPanel.classList.toggle('hidden'));
   }
 
-  document.querySelectorAll('.vs-mark-input').forEach(function(inp, idx, all){
-    inp.addEventListener('keydown', function(ev){
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        inp.blur();
-        if (all[idx + 1]) all[idx + 1].focus();
-      }
-    });
-    inp.addEventListener('change', function(){
-      setStatus('Saving...', false);
-      fetch(url, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
-        body: JSON.stringify({
-          kind: 'mark',
-          record_id: Number(inp.dataset.recordId),
-          result_subject_id: Number(inp.dataset.subjectId),
-          value: inp.value.trim()
-        })
-      }).then(function(r){ return r.json().then(function(d){ return {ok: r.ok, d: d}; }); })
-        .then(function(res){
-          if (!res.ok || !res.d.ok) {
-            inp.classList.add('border-red-500', 'bg-red-50');
-            setStatus(res.d.error || 'Save error', true);
-            return;
-          }
-          inp.classList.remove('border-red-500', 'bg-red-50');
-          var rec = res.d.record;
-          var sum = res.d.summary;
-          var rid = rec.id;
-          var tEl = document.querySelector('[data-rec-total="' + rid + '"]');
-          var pEl = document.querySelector('[data-rec-pct="' + rid + '"]');
-          var gEl = document.querySelector('[data-rec-grade="' + rid + '"]');
-          var rEl = document.querySelector('[data-rec-rank="' + rid + '"]');
-          var sEl = document.querySelector('[data-rec-status="' + rid + '"]');
-          if (tEl) tEl.textContent = rec.total_obtained + '/' + rec.total_max;
-          if (pEl) pEl.textContent = rec.percentage;
-          if (gEl) gEl.textContent = rec.grade;
-          if (rEl) rEl.textContent = rec.class_rank ? (' #' + rec.class_rank) : '';
-          if (sEl) sEl.textContent = rec.result_status;
-          if (sum) {
-            document.getElementById('sumAvg').textContent = sum.avg_pct;
-            document.getElementById('sumHigh').textContent = sum.highest_pct;
-            document.getElementById('sumPass').textContent = sum.pass_pct;
-          }
-          setStatus('Saved', false);
-        }).catch(function(){ setStatus('Network error', true); });
-    });
-  });
+  let currentIndex = 0;
+  if (INITIAL_RECORD_ID) {
+    const idx = STUDENTS.findIndex(s => s.record_id === INITIAL_RECORD_ID);
+    if (idx >= 0) currentIndex = idx;
+  }
+  let isDirty = false;
+  let isSaving = false;
+  let autosaveTimer = null;
+  let pendingSwitchIdx = null;
 
-  document.querySelectorAll('.vs-remark-input').forEach(function(inp){
-    inp.addEventListener('change', function(){
-      setStatus('Saving remark...', false);
-      fetch(url, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
-        body: JSON.stringify({
-          kind: 'overall_remarks',
-          record_id: Number(inp.dataset.recordId),
-          overall_remarks: inp.value.trim()
-        })
-      }).then(function(r){ return r.json(); }).then(function(d){
-        setStatus(d.ok ? 'Saved' : (d.error || 'Error'), !d.ok);
+  function roundPct(pct) {
+    if (ROUNDING_RULE === 'half_up_1') return Math.round((pct + Number.EPSILON) * 10) / 10;
+    if (ROUNDING_RULE === 'nearest_int') return Math.round(pct);
+    if (ROUNDING_RULE === 'ceil_int') return Math.ceil(pct);
+    if (ROUNDING_RULE === 'floor_int') return Math.floor(pct);
+    return Math.round((pct + Number.EPSILON) * 100) / 100;
+  }
+
+  function computeGrade(pct) {
+    for (const band of GRADE_SCALE) {
+      if (pct >= Number(band.min || 0)) return band.grade || 'E';
+    }
+    return GRADE_SCALE.length ? GRADE_SCALE[GRADE_SCALE.length - 1].grade : 'E';
+  }
+
+  function setSaveState(state, msg) {
+    const pill = document.getElementById('saveStatePill');
+    const retryBtn = document.getElementById('retrySaveBtn');
+    const errBanner = document.getElementById('saveErrorBanner');
+    const errText = document.getElementById('saveErrorText');
+    if (!pill) return;
+    retryBtn.classList.add('hidden');
+    errBanner.classList.add('hidden');
+    if (state === 'saving') {
+      pill.className = 'px-3 py-1.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[11px] inline-flex items-center gap-1.5';
+      pill.textContent = 'Saving...';
+    } else if (state === 'dirty') {
+      pill.className = 'px-3 py-1.5 rounded-full bg-blue-100 text-blue-900 font-bold text-[11px] inline-flex items-center gap-1.5';
+      pill.textContent = 'Unsaved edits';
+    } else if (state === 'error') {
+      pill.className = 'px-3 py-1.5 rounded-full bg-red-100 text-red-900 font-bold text-[11px] inline-flex items-center gap-1.5';
+      pill.textContent = 'Save Error';
+      retryBtn.classList.remove('hidden');
+      errBanner.classList.remove('hidden');
+      errText.textContent = msg || 'Failed to save marks. Click Retry to try again.';
+    } else {
+      pill.className = 'px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[11px] inline-flex items-center gap-1.5';
+      pill.textContent = 'Saved';
+    }
+  }
+
+  function getFilteredStudents() {
+    const q = (
+      (document.getElementById('desktopStudentSearch')?.value || '') ||
+      (document.getElementById('mobileStudentSearch')?.value || '')
+    ).trim().toLowerCase();
+    const onlyMissing = !!(
+      document.getElementById('desktopOnlyMissing')?.checked ||
+      document.getElementById('mobileOnlyMissing')?.checked
+    );
+    return STUDENTS.map((s, idx) => ({ s, idx })).filter(({ s }) => {
+      if (onlyMissing && s.is_complete) return false;
+      if (!q) return true;
+      return (s.full_name || '').toLowerCase().includes(q) || (s.roll_number || '').toLowerCase().includes(q);
+    });
+  }
+
+  function renderStudentNav() {
+    const list = getFilteredStudents();
+    const sidebar = document.getElementById('studentListSidebar');
+    const mobileSel = document.getElementById('mobileStudentSelect');
+
+    if (sidebar) {
+      sidebar.innerHTML = '';
+      if (!list.length) {
+        sidebar.innerHTML = '<div class="p-3 text-center text-gray-400 text-[11px]">No matching students</div>';
+      } else {
+        list.forEach(({ s, idx }) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'vs-me-stu-item w-full text-left px-3 py-2 rounded-xl border border-gray-200 bg-white hover:bg-emerald-50/60 transition flex items-center justify-between gap-2' + (idx === currentIndex ? ' is-active' : '');
+          btn.innerHTML = `
+            <div class="min-w-0">
+              <div class="font-bold text-[#0D3B26] truncate">${escapeHtml(s.full_name)}</div>
+              <div class="text-[10px] text-gray-500">Roll ${escapeHtml(s.roll_number || '-')} &middot; ${s.is_complete ? (s.percentage + '%') : (s.missing_subjects.length + ' missing')}</div>
+            </div>
+            <span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full ${s.is_complete ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+              ${s.is_complete ? '✓' : s.missing_subjects.length}
+            </span>`;
+          btn.addEventListener('click', () => requestSwitchStudent(idx));
+          sidebar.appendChild(btn);
+        });
+      }
+    }
+
+    if (mobileSel) {
+      mobileSel.innerHTML = '';
+      list.forEach(({ s, idx }) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `${s.is_complete ? '✓' : '○'} ${s.roll_number || '-'} — ${s.full_name} (${s.is_complete ? s.percentage + '%' : s.missing_subjects.length + ' missing'})`;
+        if (idx === currentIndex) opt.selected = true;
+        mobileSel.appendChild(opt);
+      });
+    }
+
+    const completeCount = STUDENTS.filter(s => s.is_complete).length;
+    document.getElementById('stuPositionBadge').textContent = `Student ${currentIndex + 1} of ${STUDENTS.length}`;
+    document.getElementById('stuCompleteBadge').textContent = `${completeCount}/${STUDENTS.length} complete`;
+    const pct = STUDENTS.length ? Math.round((completeCount * 100) / STUDENTS.length) : 0;
+    document.getElementById('completeProgressBar').style.width = `${pct}%`;
+  }
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  function readAndValidateCurrentForm() {
+    const entries = [];
+    let hasError = false;
+    let firstInvalidEl = null;
+    let totalObt = 0, totalMax = 0, enteredCnt = 0, failedCnt = 0;
+
+    SUBJECTS.forEach(sub => {
+      const valEl = document.getElementById(`mark_inp_${sub.id}`);
+      const graceEl = document.getElementById(`grace_inp_${sub.id}`);
+      const reasonEl = document.getElementById(`reason_inp_${sub.id}`);
+      const errEl = document.getElementById(`err_sub_${sub.id}`);
+      const badgeEl = document.getElementById(`badge_sub_${sub.id}`);
+
+      const raw = (valEl?.value || '').trim();
+      const up = raw.toUpperCase();
+      const graceRaw = (graceEl?.value || '0').trim();
+      const graceReason = (reasonEl?.value || '').trim();
+
+      let err = '';
+      let subStatus = '—';
+      let subColor = 'text-gray-400';
+
+      if (up === 'AB' || up === 'ABSENT') {
+        enteredCnt++;
+        totalMax += sub.max_marks;
+        failedCnt++;
+        subStatus = 'AB · Fail';
+        subColor = 'text-red-600';
+      } else if (up === 'EX' || up === 'EXEMPT') {
+        enteredCnt++;
+        subStatus = 'EX · Exempt';
+        subColor = 'text-blue-700';
+      } else if (raw !== '') {
+        const num = Number(raw);
+        if (Number.isNaN(num) || num < 0 || num > sub.max_marks) {
+          err = `Enter 0 to ${sub.max_marks}, AB, or EX`;
+        } else {
+          const gval = Number(graceRaw || 0);
+          if (Number.isNaN(gval) || gval < 0) {
+            err = 'Grace marks must be >= 0';
+          } else if (gval > 0 && !graceReason) {
+            err = 'Enter a reason for grace marks';
+          } else if (num + gval > sub.max_marks) {
+            err = `Marks + Grace (${num + gval}) exceeds max (${sub.max_marks})`;
+          } else {
+            const eff = num + gval;
+            enteredCnt++;
+            totalObt += eff;
+            totalMax += sub.max_marks;
+            const pass = eff >= sub.passing_marks;
+            if (!pass) failedCnt++;
+            const subPct = sub.max_marks > 0 ? roundPct((eff / sub.max_marks) * 100) : 0;
+            subStatus = `${computeGrade(subPct)} · ${pass ? 'Pass' : 'Fail'}`;
+            subColor = pass ? 'text-emerald-700' : 'text-red-600';
+          }
+        }
+      }
+
+      if (err) {
+        hasError = true;
+        valEl?.classList.add('is-invalid');
+        if (!firstInvalidEl) firstInvalidEl = valEl;
+        if (errEl) { errEl.textContent = err; errEl.classList.remove('hidden'); }
+      } else {
+        valEl?.classList.remove('is-invalid');
+        if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+      }
+      if (badgeEl) {
+        badgeEl.textContent = subStatus;
+        badgeEl.className = `text-[11px] font-extrabold whitespace-nowrap ${subColor}`;
+      }
+
+      entries.push({
+        result_subject_id: sub.id,
+        value: raw,
+        grace_marks: graceRaw || '0',
+        grace_reason: graceReason,
       });
     });
+
+    // Live optimistic summary (always consistent, never partial wrong values)
+    const pct = totalMax > 0 ? roundPct((totalObt / totalMax) * 100) : 0;
+    let status = 'Incomplete';
+    let grade = '—';
+    if (enteredCnt === 0) {
+      status = 'Incomplete';
+    } else if (failedCnt > 0) {
+      status = 'Fail';
+      grade = computeGrade(pct);
+    } else if (enteredCnt < SUBJECTS.length) {
+      status = 'Incomplete';
+      grade = computeGrade(pct);
+    } else {
+      status = 'Pass';
+      grade = computeGrade(pct);
+    }
+
+    document.getElementById('liveTotal').textContent = `${Math.round(totalObt * 100) / 100}/${Math.round(totalMax * 100) / 100}`;
+    document.getElementById('livePct').textContent = `${pct}%`;
+    document.getElementById('liveGrade').textContent = grade;
+    const stEl = document.getElementById('liveStatus');
+    stEl.textContent = status;
+    stEl.className = 'text-base font-extrabold mt-0.5 ' + (status === 'Pass' ? 'text-emerald-700' : (status === 'Fail' ? 'text-red-600' : 'text-amber-700'));
+
+    return { entries, hasError, firstInvalidEl, overall_remarks: (document.getElementById('curOverallRemarks')?.value || '').trim() };
+  }
+
+  function renderCurrentStudent() {
+    const stu = STUDENTS[currentIndex];
+    if (!stu) return;
+
+    document.getElementById('curStuName').textContent = stu.full_name;
+    document.getElementById('curStuMeta').textContent = `Roll ${stu.roll_number || '—'} · ${stu.class_section || '{{ session_obj.class_label }}'}`;
+    const vBadge = document.getElementById('curStuVersionBadge');
+    if (stu.is_updated) {
+      vBadge.textContent = `Updated v${stu.version}`;
+      vBadge.classList.remove('hidden');
+    } else {
+      vBadge.classList.add('hidden');
+    }
+
+    // Single clean avatar (photo OR centered initials, never double circle)
+    const photoEl = document.getElementById('curStuPhoto');
+    const iniEl = document.getElementById('curStuInitials');
+    iniEl.textContent = stu.initials || 'ST';
+    if (stu.photo_url) {
+      photoEl.src = stu.photo_url;
+      photoEl.classList.remove('hidden');
+      photoEl.style.display = 'block';
+      iniEl.classList.add('hidden');
+      iniEl.style.display = 'none';
+      photoEl.onerror = () => {
+        photoEl.classList.add('hidden');
+        photoEl.style.display = 'none';
+        iniEl.classList.remove('hidden');
+        iniEl.style.display = 'inline-flex';
+      };
+    } else {
+      photoEl.classList.add('hidden');
+      photoEl.style.display = 'none';
+      iniEl.classList.remove('hidden');
+      iniEl.style.display = 'inline-flex';
+    }
+
+    // Build ONLY current student's subject inputs
+    const box = document.getElementById('subjectInputsContainer');
+    box.innerHTML = '';
+    SUBJECTS.forEach((sub, sIdx) => {
+      const m = stu.marks[String(sub.id)] || { value: '', grace_marks: 0, grace_reason: '' };
+      const hasGrace = Number(m.grace_marks || 0) > 0;
+      const row = document.createElement('div');
+      row.className = 'p-3.5 rounded-xl border border-gray-200 bg-white space-y-2';
+      row.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-extrabold text-[#0D3B26] text-sm">${escapeHtml(sub.name)}</div>
+            <div class="text-[11px] text-gray-500">Max ${sub.max_marks} &middot; Pass ${sub.passing_marks}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="badge_sub_${sub.id}" class="text-[11px] font-extrabold text-gray-400">&mdash;</span>
+            ${sub.can_edit ? `<button type="button" data-ab-btn="${sub.id}" class="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 font-bold text-[11px]" title="Mark Absent">AB</button>` : ''}
+            ${sub.can_edit ? `<button type="button" data-grace-toggle="${sub.id}" class="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-bold text-[11px]">${hasGrace ? 'Grace +' + m.grace_marks : '+ Grace'}</button>` : ''}
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <input type="text"
+                 id="mark_inp_${sub.id}"
+                 data-sub-idx="${sIdx}"
+                 value="${escapeHtml(m.value)}"
+                 placeholder="0–${sub.max_marks}, AB, or EX"
+                 inputmode="decimal"
+                 class="vs-me-input flex-1 px-3.5 py-2 border rounded-xl ${sub.can_edit ? 'bg-white text-[#0D3B26]' : 'bg-gray-100 text-gray-500'}"
+                 ${sub.can_edit ? '' : 'disabled'}>
+        </div>
+        <div id="err_sub_${sub.id}" class="hidden text-[11px] font-bold text-red-600"></div>
+        <div id="grace_box_${sub.id}" class="${hasGrace ? 'grid' : 'hidden'} grid-cols-1 sm:grid-cols-[120px_1fr] gap-2 pt-1">
+          <input type="number" step="0.5" min="0" max="${sub.max_marks}" id="grace_inp_${sub.id}" value="${m.grace_marks || ''}" placeholder="Grace marks" class="px-3 py-2 border rounded-xl bg-blue-50/40 text-xs font-bold" style="min-height:40px;" ${sub.can_edit ? '' : 'disabled'}>
+          <input type="text" id="reason_inp_${sub.id}" value="${escapeHtml(m.grace_reason)}" placeholder="Grace reason (required if grace > 0)" class="px-3 py-2 border rounded-xl bg-blue-50/40 text-xs" style="min-height:40px;" ${sub.can_edit ? '' : 'disabled'}>
+        </div>`;
+      box.appendChild(row);
+
+      const inp = row.querySelector(`#mark_inp_${sub.id}`);
+      const gInp = row.querySelector(`#grace_inp_${sub.id}`);
+      const rInp = row.querySelector(`#reason_inp_${sub.id}`);
+
+      const onEdit = () => {
+        isDirty = true;
+        const { hasError } = readAndValidateCurrentForm();
+        if (!hasError && !IS_LOCKED) {
+          setSaveState('dirty');
+          clearTimeout(autosaveTimer);
+          autosaveTimer = setTimeout(() => saveCurrentStudent(false), 650);
+        }
+      };
+
+      inp?.addEventListener('input', onEdit);
+      gInp?.addEventListener('input', onEdit);
+      rInp?.addEventListener('input', onEdit);
+
+      inp?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (sIdx < SUBJECTS.length - 1) {
+            document.getElementById(`mark_inp_${SUBJECTS[sIdx + 1].id}`)?.focus();
+          } else {
+            // Enter on last subject = Save & Next!
+            saveAndAdvance();
+          }
+        }
+      });
+
+      row.querySelector(`[data-ab-btn="${sub.id}"]`)?.addEventListener('click', () => {
+        if (!inp || inp.disabled) return;
+        inp.value = inp.value.trim().toUpperCase() === 'AB' ? '' : 'AB';
+        onEdit();
+      });
+      row.querySelector(`[data-grace-toggle="${sub.id}"]`)?.addEventListener('click', () => {
+        const gb = row.querySelector(`#grace_box_${sub.id}`);
+        if (gb) gb.classList.toggle('hidden'), gb.classList.toggle('grid');
+      });
+    });
+
+    const remEl = document.getElementById('curOverallRemarks');
+    if (remEl) {
+      remEl.value = stu.overall_remarks || '';
+      remEl.oninput = () => {
+        isDirty = true;
+        setSaveState('dirty');
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(() => saveCurrentStudent(false), 800);
+      };
+    }
+
+    document.getElementById('prevStudentBtn').disabled = (currentIndex === 0);
+    document.getElementById('nextStudentBtn').disabled = (currentIndex >= STUDENTS.length - 1);
+    const snBtn = document.getElementById('saveAndNextBtn');
+    if (snBtn) snBtn.textContent = currentIndex >= STUDENTS.length - 1 ? 'Save Final Student ✓' : 'Save & Next →';
+
+    isDirty = false;
+    setSaveState('saved');
+    readAndValidateCurrentForm();
+    renderStudentNav();
+
+    // Auto-focus first editable input
+    const firstInput = document.getElementById(`mark_inp_${SUBJECTS[0].id}`);
+    if (firstInput && !firstInput.disabled) firstInput.focus();
+  }
+
+  async function saveCurrentStudent(explicit) {
+    if (IS_LOCKED) return true;
+    clearTimeout(autosaveTimer);
+    const { entries, hasError, firstInvalidEl, overall_remarks } = readAndValidateCurrentForm();
+    if (hasError) {
+      setSaveState('error', 'Fix the highlighted invalid marks before saving or moving to the next student.');
+      if (firstInvalidEl) firstInvalidEl.focus();
+      return false;
+    }
+
+    const stu = STUDENTS[currentIndex];
+    isSaving = true;
+    setSaveState('saving');
+    try {
+      const resp = await fetch(SAVE_STUDENT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+        body: JSON.stringify({
+          record_id: stu.record_id,
+          entries,
+          overall_remarks,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        setSaveState('error', data.error || 'Server rejected marks save.');
+        isSaving = false;
+        return false;
+      }
+      // Sync authoritative server record into STUDENTS[currentIndex]
+      STUDENTS[currentIndex] = data.student;
+      if (data.summary) {
+        document.getElementById('sumAvg').textContent = data.summary.avg_pct;
+        document.getElementById('sumHigh').textContent = data.summary.highest_pct;
+        document.getElementById('sumPass').textContent = data.summary.pass_pct;
+      }
+      isDirty = false;
+      isSaving = false;
+      setSaveState('saved');
+      renderStudentNav();
+      return true;
+    } catch (err) {
+      isSaving = false;
+      setSaveState('error', 'Network error while saving marks. Click Retry.');
+      return false;
+    }
+  }
+
+  async function saveAndAdvance() {
+    const ok = await saveCurrentStudent(true);
+    if (!ok) return;
+    if (currentIndex < STUDENTS.length - 1) {
+      currentIndex++;
+      renderCurrentStudent();
+    }
+  }
+
+  function requestSwitchStudent(targetIdx) {
+    if (targetIdx < 0 || targetIdx >= STUDENTS.length || targetIdx === currentIndex) return;
+    const { hasError, firstInvalidEl } = readAndValidateCurrentForm();
+    if (hasError) {
+      setSaveState('error', 'Cannot switch student while invalid marks are highlighted.');
+      if (firstInvalidEl) firstInvalidEl.focus();
+      return;
+    }
+    if (isDirty) {
+      pendingSwitchIdx = targetIdx;
+      document.getElementById('unsavedStuName').textContent = STUDENTS[currentIndex].full_name;
+      const modal = document.getElementById('unsavedModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      return;
+    }
+    currentIndex = targetIdx;
+    renderCurrentStudent();
+  }
+
+  function closeUnsavedModal() {
+    const modal = document.getElementById('unsavedModal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    pendingSwitchIdx = null;
+  }
+
+  document.getElementById('unsavedStayBtn')?.addEventListener('click', closeUnsavedModal);
+  document.getElementById('unsavedDiscardBtn')?.addEventListener('click', () => {
+    const t = pendingSwitchIdx;
+    closeUnsavedModal();
+    if (t !== null) { isDirty = false; currentIndex = t; renderCurrentStudent(); }
+  });
+  document.getElementById('unsavedSaveBtn')?.addEventListener('click', async () => {
+    const t = pendingSwitchIdx;
+    closeUnsavedModal();
+    const ok = await saveCurrentStudent(true);
+    if (ok && t !== null) { currentIndex = t; renderCurrentStudent(); }
   });
 
-  window.openCorrectionModal = function(recordId, studentName) {
-    var modal = document.getElementById('correctionModal');
-    var form = document.getElementById('correctionForm');
-    document.getElementById('corrStudentName').textContent = studentName;
-    form.action = "{{ url_for('official_results.apply_correction', session_id=session_obj.id, record_id=0) }}".replace('/0', '/' + recordId);
-    modal.style.display = 'flex';
-  };
+  document.getElementById('prevStudentBtn')?.addEventListener('click', () => requestSwitchStudent(currentIndex - 1));
+  document.getElementById('nextStudentBtn')?.addEventListener('click', () => requestSwitchStudent(currentIndex + 1));
+  document.getElementById('saveCurrentBtn')?.addEventListener('click', () => saveCurrentStudent(true));
+  document.getElementById('saveAndNextBtn')?.addEventListener('click', saveAndAdvance);
+  document.getElementById('retrySaveBtn')?.addEventListener('click', () => saveCurrentStudent(true));
+  document.getElementById('retryBannerBtn')?.addEventListener('click', () => saveCurrentStudent(true));
+
+  // Search & filter sync (desktop + mobile)
+  ['desktopStudentSearch', 'mobileStudentSearch'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      const v = e.target.value;
+      ['desktopStudentSearch', 'mobileStudentSearch'].forEach(other => {
+        const el = document.getElementById(other);
+        if (el && el !== e.target) el.value = v;
+      });
+      renderStudentNav();
+    });
+  });
+  ['desktopOnlyMissing', 'mobileOnlyMissing'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      const c = e.target.checked;
+      ['desktopOnlyMissing', 'mobileOnlyMissing'].forEach(other => {
+        const el = document.getElementById(other);
+        if (el && el !== e.target) el.checked = c;
+      });
+      renderStudentNav();
+    });
+  });
+  document.getElementById('mobileStudentSelect')?.addEventListener('change', (e) => {
+    const idx = parseInt(e.target.value, 10);
+    if (!Number.isNaN(idx)) requestSwitchStudent(idx);
+  });
+
+  // Audited Post-Publish Correction Modal
+  const corrModal = document.getElementById('correctionModal');
+  document.getElementById('openCorrectionBtn')?.addEventListener('click', () => {
+    const stu = STUDENTS[currentIndex];
+    if (!stu || !corrModal) return;
+    document.getElementById('corrStuName').textContent = stu.full_name;
+    document.getElementById('correctionForm').action = CORRECTION_URL_BASE + stu.record_id;
+    document.getElementById('corrRemarks').value = stu.overall_remarks || '';
+    const box = document.getElementById('corrSubjectsBox');
+    box.innerHTML = '';
+    SUBJECTS.forEach(sub => {
+      const m = stu.marks[String(sub.id)] || { value: '', grace_marks: 0, grace_reason: '' };
+      box.innerHTML += `
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-xl bg-[#F7F6F2]">
+          <div class="font-bold text-[#0D3B26] self-center">${escapeHtml(sub.name)} (Max ${sub.max_marks})</div>
+          <input type="text" name="sub_${sub.id}" value="${escapeHtml(m.value)}" placeholder="Marks / AB / EX" class="px-2.5 py-1.5 border rounded-lg bg-white font-bold">
+          <input type="number" step="0.5" min="0" name="grace_${sub.id}" value="${m.grace_marks || 0}" placeholder="Grace" class="px-2.5 py-1.5 border rounded-lg bg-white">
+          <input type="hidden" name="grace_reason_${sub.id}" value="${escapeHtml(m.grace_reason || 'Admin correction')}">
+        </div>`;
+    });
+    corrModal.classList.remove('hidden');
+    corrModal.classList.add('flex');
+  });
+  ['closeCorrectionBtn', 'cancelCorrectionBtn'].forEach(id => {
+    document.getElementById(id)?.addEventListener('click', () => {
+      corrModal?.classList.add('hidden');
+      corrModal?.classList.remove('flex');
+    });
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (isDirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  renderCurrentStudent();
 })();
 </script>
 {% endblock %}
