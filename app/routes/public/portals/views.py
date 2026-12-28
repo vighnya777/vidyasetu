@@ -862,18 +862,72 @@ def quiz_result(quiz_id):
 @portals_bp.route("/teacher/")
 @login_required
 def teacher_dashboard():
+    import calendar as _cal
+    from app.core.runtime.toggles import get_feature_toggles
+    from app.models import AttendanceStaff, LeaveRequest, Staff
     if current_user.role_slug not in ("teacher", "school_admin", "vice_principal", "super_admin"):
         flash("Access restricted to Teachers.", "danger")
         return redirect(url_for("public.home"))
     sid = current_school_id()
-    sections = Section.query.filter_by(school_id=sid, class_teacher_id=current_user.id).all()
+    sections = Section.query.filter_by(school_id=sid, class_teacher_id=current_user.id, is_archived=False).all()
     if not sections:
-        sections = Section.query.filter_by(school_id=sid).limit(2).all()
+        sections = Section.query.filter_by(school_id=sid, is_archived=False).limit(2).all()
     section_ids = [s.id for s in sections]
     students = Student.query.filter(Student.school_id == sid, Student.section_id.in_(section_ids)).all() if section_ids else []
     tt = TimetableSlot.query.filter_by(school_id=sid, teacher_id=current_user.id).all()
     hw = Homework.query.filter_by(school_id=sid).order_by(Homework.due_date.desc()).limit(8).all()
-    return render_template("portals/teacher_dashboard.html", sections=sections, students=students, timetable=tt, homework=hw)
+
+    staff_rec = Staff.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    today = date.today()
+    yr, mo = today.year, today.month
+    days_in_mo = _cal.monthrange(yr, mo)[1]
+    my_att_rows = (
+        AttendanceStaff.query.filter(
+            AttendanceStaff.school_id == sid,
+            AttendanceStaff.staff_id == staff_rec.id,
+            AttendanceStaff.attendance_date >= date(yr, mo, 1),
+            AttendanceStaff.attendance_date <= date(yr, mo, days_in_mo),
+        ).all()
+        if staff_rec else []
+    )
+    today_checkin = AttendanceStaff.query.filter_by(school_id=sid, staff_id=staff_rec.id, attendance_date=today).first() if staff_rec else None
+    present_cnt = sum(1 for r in my_att_rows if r.status in ("Present", "Late"))
+    late_cnt = sum(1 for r in my_att_rows if r.status == "Late")
+    att_pct = round(present_cnt / len(my_att_rows) * 100, 1) if my_att_rows else 100.0
+    status_by_day = {r.attendance_date.day: r.status for r in my_att_rows}
+    cal_weeks = []
+    for wk in _cal.Calendar(firstweekday=0).monthdayscalendar(yr, mo):
+        cal_weeks.append([{"day": d, "status": status_by_day.get(d, ""), "is_today": d == today.day} for d in wk])
+
+    my_leaves = (
+        LeaveRequest.query.filter_by(school_id=sid, applicant_type="staff", staff_id=staff_rec.id)
+        .order_by(LeaveRequest.created_at.desc())
+        .limit(12)
+        .all()
+        if staff_rec else []
+    )
+    approved_days = sum(max(1, (lv.to_date - lv.from_date).days + 1) for lv in my_leaves if lv.status == "Approved")
+    leave_balance = max(0, 12 - approved_days)
+    toggles = get_feature_toggles(sid)
+
+    return render_template(
+        "portals/teacher_dashboard.html",
+        sections=sections,
+        students=students,
+        timetable=tt,
+        homework=hw,
+        staff_rec=staff_rec,
+        today_checkin=today_checkin,
+        my_att_pct=att_pct,
+        my_att_present=present_cnt,
+        my_att_late=late_cnt,
+        my_att_total=len(my_att_rows),
+        cal_month_label=today.strftime("%B %Y"),
+        cal_weeks=cal_weeks,
+        my_leaves=my_leaves,
+        leave_balance=leave_balance,
+        toggles=toggles,
+    )
 
 
 # ==============================================================================
@@ -1133,3 +1187,209 @@ def student_reserve_book(book_id):
         db.session.commit()
         flash(f"Reserved '{book.title}'. You'll be notified when a copy returns.", "success")
     return redirect(url_for("portals.student_dashboard") + "#library")
+
+
+# ==============================================================================
+# v47 Student Rotating QR Attendance + Teacher Self Check-In & Leave Apply
+# ==============================================================================
+
+@portals_bp.route("/student/attendance/qr-scan", methods=["POST"])
+@login_required
+def student_qr_attendance_scan():
+    from app.core.runtime.toggles import get_feature_toggles
+    from app.models import AttendanceQRSession, AttendanceStudent, PeriodAttendance
+    from app.services.academic.attendance_service import log_attendance_audit, sync_daily_from_period
+
+    if current_user.role_slug != "student":
+        flash("Only students can scan class QR attendance.", "warning")
+        return redirect(url_for("portals.student_dashboard") + "#attendance")
+
+    sid = current_school_id()
+    toggles = get_feature_toggles(sid)
+    if not toggles.get("enable_qr_student_attendance", True):
+        flash("QR Attendance is currently turned OFF by college admin.", "warning")
+        return redirect(url_for("portals.student_dashboard") + "#attendance")
+
+    student = Student.query.filter_by(school_id=sid, user_id=current_user.id).first_or_404()
+    token = (request.form.get("qr_token") or "").strip().upper()
+    loc_note = (request.form.get("location_note") or "").strip()
+
+    sess = AttendanceQRSession.query.filter_by(school_id=sid, session_type="student", token=token, is_active=True).first()
+    if not sess:
+        flash("Invalid QR code token. Please scan the live classroom QR code.", "danger")
+        return redirect(url_for("portals.student_dashboard") + "#attendance")
+    if sess.expires_at <= datetime.utcnow():
+        flash("This QR code has expired. Ask your faculty to rotate a fresh QR.", "danger")
+        return redirect(url_for("portals.student_dashboard") + "#attendance")
+    if sess.section_id and sess.section_id != student.section_id:
+        flash("This QR code belongs to a different class section.", "danger")
+        return redirect(url_for("portals.student_dashboard") + "#attendance")
+    if sess.require_location and not loc_note:
+        flash("Campus location verification is enabled. Please allow location and try again.", "warning")
+        return redirect(url_for("portals.student_dashboard") + "#attendance")
+
+    # Anti-proxy: one scan per student per period/day
+    if sess.period_no > 0:
+        existing = PeriodAttendance.query.filter_by(student_id=student.id, attendance_date=sess.session_date, period_no=sess.period_no).first()
+        if existing:
+            flash("Already marked for this period (anti-proxy: one scan per student per period).", "info")
+            return redirect(url_for("portals.student_dashboard") + "#attendance")
+        db.session.add(
+            PeriodAttendance(
+                school_id=sid,
+                student_id=student.id,
+                class_id=student.class_id,
+                section_id=student.section_id,
+                subject_id=sess.subject_id,
+                attendance_date=sess.session_date,
+                period_no=sess.period_no,
+                status="Present",
+                marked_by=current_user.id,
+                source="QR",
+                remarks=f"QR {sess.token}" + (f" · {loc_note}" if loc_note else ""),
+            )
+        )
+        db.session.flush()
+        sync_daily_from_period(sid, student, sess.session_date, marked_by=current_user.id, subject_id=sess.subject_id, source="QR")
+    else:
+        existing = AttendanceStudent.query.filter_by(student_id=student.id, attendance_date=sess.session_date).first()
+        if existing:
+            flash("Already marked Present today (anti-proxy: one scan per student).", "info")
+            return redirect(url_for("portals.student_dashboard") + "#attendance")
+        db.session.add(
+            AttendanceStudent(
+                school_id=sid,
+                student_id=student.id,
+                class_id=student.class_id,
+                section_id=student.section_id,
+                subject_id=sess.subject_id,
+                attendance_date=sess.session_date,
+                status="Present",
+                marked_by=current_user.id,
+                source="QR",
+                remarks=f"QR {sess.token}" + (f" · {loc_note}" if loc_note else ""),
+            )
+        )
+
+    log_attendance_audit(sid, "student", student.id, student.full_name, sess.session_date, "Unmarked", "Present", f"QR Scan ({sess.token})", current_user, period_no=sess.period_no)
+    db.session.commit()
+    flash("Attendance marked Present via live QR code!", "success")
+    return redirect(url_for("portals.student_dashboard") + "#attendance")
+
+
+@portals_bp.route("/teacher/check-in", methods=["POST"])
+@login_required
+def teacher_self_checkin():
+    from app.core.runtime.toggles import get_feature_toggles
+    from app.models import AttendanceQRSession, AttendanceStaff, Staff
+    from app.services.academic.attendance_service import log_attendance_audit
+
+    if current_user.role_slug not in ("teacher", "school_admin", "vice_principal", "super_admin"):
+        flash("Access restricted to faculty.", "danger")
+        return redirect(url_for("public.home"))
+
+    sid = current_school_id()
+    toggles = get_feature_toggles(sid)
+    if not toggles.get("enable_teacher_self_checkin", True):
+        flash("Teacher Self Check-In is currently turned OFF in Admin Settings.", "warning")
+        return redirect(url_for("portals.teacher_dashboard"))
+
+    staff = Staff.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not staff:
+        flash("No linked Staff profile found for your account. Ask Admin to link your Staff record.", "warning")
+        return redirect(url_for("portals.teacher_dashboard"))
+
+    qr_token = (request.form.get("qr_token") or "").strip().upper()
+    loc_note = (request.form.get("location_note") or "").strip()
+    if toggles.get("teacher_checkin_location_check", False) and not loc_note:
+        flash("Location verification is required for Teacher Check-In.", "warning")
+        return redirect(url_for("portals.teacher_dashboard"))
+
+    source = "Self-CheckIn"
+    if qr_token:
+        sess = AttendanceQRSession.query.filter_by(school_id=sid, session_type="staff", token=qr_token, is_active=True).first()
+        if not sess or sess.expires_at <= datetime.utcnow():
+            flash("Invalid or expired Staff Check-In QR token.", "danger")
+            return redirect(url_for("portals.teacher_dashboard"))
+        source = "QR"
+
+    ist_now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    today = ist_now.date()
+    ts_str = ist_now.strftime("%H:%M IST")
+    status_val = "Late" if (ist_now.hour > 9 or (ist_now.hour == 9 and ist_now.minute > 15)) else "Present"
+
+    rec = AttendanceStaff.query.filter_by(staff_id=staff.id, attendance_date=today).first()
+    if rec:
+        flash(f"Already checked in today as {rec.status} at {rec.check_in_time or ts_str}.", "info")
+        return redirect(url_for("portals.teacher_dashboard"))
+
+    db.session.add(
+        AttendanceStaff(
+            school_id=sid,
+            staff_id=staff.id,
+            attendance_date=today,
+            status=status_val,
+            check_in_time=ts_str,
+            source=source,
+            location_note=loc_note[:120],
+            marked_by=current_user.id,
+        )
+    )
+    log_attendance_audit(sid, "staff", staff.id, staff.full_name, today, "Unmarked", status_val, f"{source} at {ts_str}", current_user)
+    db.session.commit()
+    flash(f"Checked in as {status_val} at {ts_str} ({source}).", "success")
+    return redirect(url_for("portals.teacher_dashboard"))
+
+
+@portals_bp.route("/teacher/leave/apply", methods=["POST"])
+@login_required
+def teacher_leave_apply():
+    from app.models import LeaveRequest, Role, Staff, User
+    from app.services.messaging.notification_service import notify_user
+
+    if current_user.role_slug not in ("teacher", "school_admin", "vice_principal", "super_admin"):
+        flash("Access restricted to faculty.", "danger")
+        return redirect(url_for("public.home"))
+
+    sid = current_school_id()
+    staff = Staff.query.filter_by(school_id=sid, user_id=current_user.id).first()
+    if not staff:
+        flash("No linked Staff profile found for leave submission.", "warning")
+        return redirect(url_for("portals.teacher_dashboard"))
+
+    try:
+        from_d = datetime.strptime(request.form.get("from_date", ""), "%Y-%m-%d").date()
+        to_d = datetime.strptime(request.form.get("to_date", ""), "%Y-%m-%d").date()
+    except Exception:
+        flash("Please provide valid From and To dates.", "danger")
+        return redirect(url_for("portals.teacher_dashboard"))
+
+    reason = (request.form.get("reason") or "").strip()
+    if not reason or to_d < from_d:
+        flash("Enter a valid date range and reason for leave.", "warning")
+        return redirect(url_for("portals.teacher_dashboard"))
+
+    lv = LeaveRequest(
+        school_id=sid,
+        applicant_type="staff",
+        staff_id=staff.id,
+        applied_by_user_id=current_user.id,
+        from_date=from_d,
+        to_date=to_d,
+        reason=reason,
+        status="Pending",
+    )
+    db.session.add(lv)
+    db.session.commit()
+
+    # Notify admins
+    adm_roles = [r.id for r in Role.query.filter(Role.slug.in_(["school_admin", "vice_principal", "super_admin"])).all()]
+    for adm in User.query.filter(User.school_id == sid, User.role_id.in_(adm_roles), User.is_active == True).limit(5).all():  # noqa: E712
+        notify_user(
+            sid, adm.id, "leave_request",
+            f"Teacher Leave Request: {staff.full_name}",
+            f"{staff.full_name} requested leave ({from_d.strftime('%d %b')} to {to_d.strftime('%d %b')}): {reason[:100]}",
+            "/admin/attendance/teachers",
+        )
+    flash("Leave application submitted for Admin approval.", "success")
+    return redirect(url_for("portals.teacher_dashboard"))
