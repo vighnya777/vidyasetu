@@ -5,12 +5,48 @@
 # VidyaSetu
 
 ### **Modern College Campus ERP & Digital Examination Platform**
-
 *Built for Junior Colleges, Undergraduate, Postgraduate & Diploma Institutions — Fast, Transparent, Mobile-First, and 100% Self-Hosted.*
 
-<p> <a href="https://vidyasetu-1z2y.onrender.com"><img src="https://img.shields.io/badge/Live_Demo-vidyasetu--1z2y.onrender.com-059669?style=for-the-badge&logo=render&logoColor=white" alt="Live Demo"></a> <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-0D3B26?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+"></a> <a href="#modular-architecture"><img src="https://img.shields.io/badge/Flask-3.x_Modular_ERP-059669?style=for-the-badge&logo=flask&logoColor=white" alt="Flask 3.x"></a> <a href="#production-deployment"><img src="https://img.shields.io/badge/Database-Neon_PostgreSQL\_%7C_SQLite-0D3B26?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"></a> <a href="#security--rbac-architecture"><img src="https://img.shields.io/badge/Security-RBAC\_%2B_OTP\_%2B_Rate_Limit-F59E0B?style=for-the-badge&logoColor=black" alt="Security"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1F2937?style=for-the-badge" alt="MIT License"></a> </p>
+<p>
+  <a href="https://vidyasetu-1z2y.onrender.com"><img src="https://img.shields.io/badge/Live_Demo-vidyasetu--1z2y.onrender.com-059669?style=for-the-badge&logo=render&logoColor=white" alt="Live Demo"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-0D3B26?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+"></a>
+  <a href="#modular-architecture"><img src="https://img.shields.io/badge/Flask-3.x_Modular_ERP-059669?style=for-the-badge&logo=flask&logoColor=white" alt="Flask 3.x"></a>
+  <a href="#production-deployment"><img src="https://img.shields.io/badge/Database-Neon_PostgreSQL_%7C_SQLite-0D3B26?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"></a>
+  <a href="#security--rbac-architecture"><img src="https://img.shields.io/badge/Security-RBAC_%2B_OTP_%2B_Rate_Limit-F59E0B?style=for-the-badge&logoColor=black" alt="Security"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1F2937?style=for-the-badge" alt="MIT License"></a>
+</p>
 
-<p> <a href="#flagship-capabilities"><strong>Flagship Engines</strong></a> &nbsp;&bull;&nbsp; <a href="#official-result-announcement-system"><strong>Official Results</strong></a> &nbsp;&bull;&nbsp; <a href="#complete-module-suite"><strong>Campus Modules</strong></a> &nbsp;&bull;&nbsp; <a href="#security--rbac-architecture"><strong>Security & RBAC</strong></a> &nbsp;&bull;&nbsp; <a href="#integrations"><strong>Integrations</strong></a> &nbsp;&bull;&nbsp; <a href="#modular-architecture"><strong>Architecture</strong></a> &nbsp;&bull;&nbsp; <a href="#quick-start"><strong>Quick Start</strong></a> &nbsp;&bull;&nbsp; <a href="#production-deployment"><strong>Deploy</strong></a> </p>
+<p>
+  <a href="#flagship-capabilities"><strong>Flagship Engines</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#official-result-announcement-system"><strong>Official Results</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#complete-module-suite"><strong>Campus Modules</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#security--rbac-architecture"><strong>Security & RBAC</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#integrations"><strong>Integrations</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#modular-architecture"><strong>Architecture</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#quick-start"><strong>Quick Start</strong></a> &nbsp;&bull;&nbsp;
+  <a href="#production-deployment"><strong>Deploy</strong></a>
+</p>
+
+
+<br />
+
+<table align="center">
+  <tr>
+    <td align="center" width="680">
+      <sub><strong>OFFICIAL EMAIL INFRASTRUCTURE</strong></sub><br /><br />
+      <a href="https://equivalent-alisa-spideyofficial777-c749c4c7.apps.mistral.run">
+        <img src="https://img.shields.io/badge/MailSetu-Transactional_Email_API-059669?style=for-the-badge&logo=maildotru&logoColor=white" alt="MailSetu — Transactional Email API" height="36" />
+      </a>
+      <br /><br />
+      <strong>Powering every OTP, admission confirmation, fee receipt &amp; official result alert in VidyaSetu.</strong><br />
+      <sub>Reliable REST API &bull; Platform &amp; Custom SMTP Modes &bull; Built for Indian Developers &amp; Modern Campuses</sub>
+      <br /><br />
+      <a href="https://equivalent-alisa-spideyofficial777-c749c4c7.apps.mistral.run">
+        <img src="https://img.shields.io/badge/Explore_MailSetu_%E2%86%92-0D3B26?style=flat-square" alt="Explore MailSetu" />
+      </a>
+    </td>
+  </tr>
+</table>
 
 </div>
 
@@ -36,7 +72,6 @@ No scattered spreadsheets. No paid SaaS lock-in. No fragile third-party CSS CDNs
 ## Flagship Capabilities
 
 ### Official Result Announcement System
-
 A dedicated, audit-logged examination result engine separate from MCQ quizzes, engineered for zero-leak accuracy:
 
 ```mermaid
@@ -49,21 +84,19 @@ flowchart LR
     D --> F["6. Post-Publish Governance\nAudited Correction · Unpublish · Lock"]
 ```
 
-* **One-Student-At-A-Time Focused Marks Entry (`/admin/results/<id>/marks`)**: Shows strictly one student's subject inputs on screen at a time to eliminate cross-row entry mistakes — complete with Previous/Next navigation, searchable sidebar & mobile jump dropdown, `"Only missing"` filter, completion ticks, `"Save & Next"` (or `Enter` on the last subject), debounced autosave with visible `Saved / Saving / Retry` state, unsaved-changes guard modal, and sticky mobile action bar.
-* **Single Source of Truth for Grades**: One shared grade-scale engine (`A1:91+, A2:81+, ...` or custom percentage bands) powers live marks-entry previews, session analytics, student portals, and printable ReportLab PDF mark sheets identically.
-* **Zero Pre-Publish Leaks**: Before publication (or after unpublishing with a mandatory audit reason), students receive `404` on all result views and APIs — zero marks, ranks, or percentages ever leak.
-* **Bulk Import & Export**: Download pre-filled CSV templates, bulk-upload CSV/Excel (`.xlsx`) with row-level error reports, or export full session backups anytime.
+- **One-Student-At-A-Time Focused Marks Entry (`/admin/results/<id>/marks`)**: Shows strictly one student's subject inputs on screen at a time to eliminate cross-row entry mistakes — complete with Previous/Next navigation, searchable sidebar & mobile jump dropdown, `"Only missing"` filter, completion ticks, `"Save & Next"` (or `Enter` on the last subject), debounced autosave with visible `Saved / Saving / Retry` state, unsaved-changes guard modal, and sticky mobile action bar.
+- **Single Source of Truth for Grades**: One shared grade-scale engine (`A1:91+, A2:81+, ...` or custom percentage bands) powers live marks-entry previews, session analytics, student portals, and printable ReportLab PDF mark sheets identically.
+- **Zero Pre-Publish Leaks**: Before publication (or after unpublishing with a mandatory audit reason), students receive `404` on all result views and APIs — zero marks, ranks, or percentages ever leak.
+- **Bulk Import & Export**: Download pre-filled CSV templates, bulk-upload CSV/Excel (`.xlsx`) with row-level error reports, or export full session backups anytime.
 
 ### Proctored Online MCQ Assessment Engine
-
-* Timed assessments with configurable passing thresholds, negative marking, question/option shuffling, and strict proctoring.
-* Full attempt telemetry: **Asia/Kolkata (IST)** timestamps across started/saved/submitted/violation timelines, parsed User-Agent device & browser details, and accurate per-quiz attempt counters.
-* Admin governance: **Grant Extra Attempt** controls with best/latest counting rules, reason logging, and `QuizAdminAuditLog` audit trails.
+- Timed assessments with configurable passing thresholds, negative marking, question/option shuffling, and strict proctoring.
+- Full attempt telemetry: **Asia/Kolkata (IST)** timestamps across started/saved/submitted/violation timelines, parsed User-Agent device & browser details, and accurate per-quiz attempt counters.
+- Admin governance: **Grant Extra Attempt** controls with best/latest counting rules, reason logging, and `QuizAdminAuditLog` audit trails.
 
 ### Student Profile Self-Service & Governance
-
-* **Two-Way Synced Profiles (`/profile` & `/admin/users/<id>`)**: Students update contact details, residential address, blood group, and a single **Emergency Contact (name + mobile)** while institutional records (Roll No, Class/Section, Admission No, GR No) stay locked to the college office.
-* **Smart Profile Photos**: Server-side Pillow image verification & EXIF stripping, mtime cache-busting, single circular hero/topbar avatars with dead-center initials fallback, honest profile completion metering, and one-click **Download My Profile (JSON)** data export.
+- **Two-Way Synced Profiles (`/profile` & `/admin/users/<id>`)**: Students update contact details, residential address, blood group, and a single **Emergency Contact (name + mobile)** while institutional records (Roll No, Class/Section, Admission No, GR No) stay locked to the college office.
+- **Smart Profile Photos**: Server-side Pillow image verification & EXIF stripping, mtime cache-busting, single circular hero/topbar avatars with dead-center initials fallback, honest profile completion metering, and one-click **Download My Profile (JSON)** data export.
 
 ---
 
@@ -81,26 +114,24 @@ flowchart LR
     E -->|"Verified Session"| A["RBAC-Enforced Admin ERP (/admin/*)"]
 ```
 
-* **Hidden Privileged Surface**: `/admin/*`, `/superadmin/*`, and `/teacher/*` return `404` for unauthenticated visitors and students — never exposing internal ERP routes.
-* **Brute-Force & Abuse Protection**: Persistent database-backed rate limiting (`AuthRateLimit`) across login, OTP send/verify, and fee lookup endpoints, with automatic lockout timers and one-click Admin Unlock.
-* **Settings-Controlled RBAC (`5 Roles × 15 Modules`) & 27 Feature Switches**: Inside **Admin → Settings (`/admin/settings/`)**, toggle any campus module, automation, or role permission live with immediate sidebar and server-side `403` enforcement.
-* **Private Gateway Isolation**: Requests to `*.js`, `/whatsapp_gateway/*`, and `/api/*` are blocked at the Flask `@app.before_request` boundary (`404`), while the WhatsApp Gateway binds strictly to `127.0.0.1`.
-* **Defense in Depth**: CSRF protection on all state-changing forms and JSON endpoints, Content-Security-Policy (CSP) headers, strict tenant isolation (`school_id`), and comprehensive `AuditLog` / `ProfileAuditLog` / `ResultAuditLog` / `QuizAdminAuditLog` trails.
+- **Hidden Privileged Surface**: `/admin/*`, `/superadmin/*`, and `/teacher/*` return `404` for unauthenticated visitors and students — never exposing internal ERP routes.
+- **Brute-Force & Abuse Protection**: Persistent database-backed rate limiting (`AuthRateLimit`) across login, OTP send/verify, and fee lookup endpoints, with automatic lockout timers and one-click Admin Unlock.
+- **Settings-Controlled RBAC (`5 Roles × 15 Modules`) & 27 Feature Switches**: Inside **Admin → Settings (`/admin/settings/`)**, toggle any campus module, automation, or role permission live with immediate sidebar and server-side `403` enforcement.
+- **Private Gateway Isolation**: Requests to `*.js`, `/whatsapp_gateway/*`, and `/api/*` are blocked at the Flask `@app.before_request` boundary (`404`), while the WhatsApp Gateway binds strictly to `127.0.0.1`.
+- **Defense in Depth**: CSRF protection on all state-changing forms and JSON endpoints, Content-Security-Policy (CSP) headers, strict tenant isolation (`school_id`), and comprehensive `AuditLog` / `ProfileAuditLog` / `ResultAuditLog` / `QuizAdminAuditLog` trails.
 
 ---
 
 ## Complete Module Suite
 
 ### 1. Public Campus & Student Self-Service
-
-* **Flagship College Home (`/`)**: Hero & Quick Enquiry, Institutional Metrics, Academic Programs (Junior College, Engineering & Science, Commerce & Management, Postgraduate & Diploma), 4-Step Paperless Admissions, Live Notices/Events/Achievers, and CMS pages (`/page/about`, `/page/facilities`).
-* **Online Admissions (`/admissions/apply`) & Live Status Tracker (`/admissions/status`)**: Login-gated application submission with live validation; approved applicants see their current enrolled class automatically.
-* **Public Result Lookup (`/results` & `/results/official`)**: Student Roll Number + Email OTP verification with instant PDF mark sheet download.
-* **Online Fee Payment (`/pay-fees`)**: Roll Number + Student Email OTP verification, installment breakdown, self-hosted UPI checkout, and instant PDF receipts.
-* **Student Portal (`/student`)**: Live official result announcement banner, academic progress trend chart, MCQ exams & scorecards, attendance, homework/LMS materials, invoices, and profile self-service.
+- **Flagship College Home (`/`)**: Hero & Quick Enquiry, Institutional Metrics, Academic Programs (Junior College, Engineering & Science, Commerce & Management, Postgraduate & Diploma), 4-Step Paperless Admissions, Live Notices/Events/Achievers, and CMS pages (`/page/about`, `/page/facilities`).
+- **Online Admissions (`/admissions/apply`) & Live Status Tracker (`/admissions/status`)**: Login-gated application submission with live validation; approved applicants see their current enrolled class automatically.
+- **Public Result Lookup (`/results` & `/results/official`)**: Student Roll Number + Email OTP verification with instant PDF mark sheet download.
+- **Online Fee Payment (`/pay-fees`)**: Roll Number + Student Email OTP verification, installment breakdown, self-hosted UPI checkout, and instant PDF receipts.
+- **Student Portal (`/student`)**: Live official result announcement banner, academic progress trend chart, MCQ exams & scorecards, attendance, homework/LMS materials, invoices, and profile self-service.
 
 ### 2. Core College ERP (`/admin/*`)
-
 | Module | Key Capabilities |
 | :--- | :--- |
 | **Executive Dashboard** | IST-aware greeting, live admissions, daily attendance %, fee collection vs. dues, and automation counters |
@@ -130,16 +161,13 @@ VidyaSetu ships with a 100% self-contained, zero-CDN-lock-in stylesheet (`app/st
 
 ## Integrations
 
-### MailSetu Transactional Email API
-
+### [MailSetu](https://equivalent-alisa-spideyofficial777-c749c4c7.apps.mistral.run) Transactional Email API
 Primary email engine (`POST {MAILSETU_API_URL}/v1/emails/send`) for OTP delivery, admission approvals, official result alerts, and fee notifications. Supports both `platform` mode and custom `smtp` mode, with direct SMTP and `MessageLog` mock fallbacks.
 
 ### Self-Hosted UPI Payment Gateway
-
 Generates signed UPI checkout orders on `/pay-fees`, verifies webhook callbacks via HMAC (`UPI_GATEWAY_WEBHOOK_SECRET`), updates invoice balances atomically, and issues downloadable ReportLab PDF receipts.
 
 ### Private Loopback WhatsApp Gateway
-
 Runs safely in **Mock Mode** out of the box. To enable live WhatsApp notifications on private loopback:
 
 ```bash
@@ -200,9 +228,8 @@ vidyasetu/
 ## Quick Start
 
 ### Prerequisites
-
-* **Python 3.11+**
-* Optional: **Node.js 18+** (only if enabling the live loopback WhatsApp Gateway)
+- **Python 3.11+**
+- Optional: **Node.js 18+** (only if enabling the live loopback WhatsApp Gateway)
 
 ### Run Locally in 3 Commands
 
@@ -245,4 +272,4 @@ gunicorn -w 4 -b 0.0.0.0:$PORT wsgi:app
 
 ## License
 
-Released under the **MIT License** — see [LICENSE](https://www.google.com/search?q=LICENSE) for details.
+Released under the **MIT License** — see [`LICENSE`](LICENSE) for details.
