@@ -244,20 +244,31 @@ def _sync_env_admins(school):
 
 
 def _audit_and_fix_fourier_quiz_keys():
-    """Idempotent audit & auto-repair for known Fourier series MCQ answer-key errors (e.g. Unit Test 1 Q3).
-
-    - Odd function Fourier series contains ONLY b_n (a_0 = 0, a_n = 0).
-    - Even function Fourier series contains a_0 and a_n (b_n = 0).
-    Automatically re-grades affected submitted attempts and writes a QuizAdminAuditLog entry.
+    """
+    Idempotent startup audit for Fourier / series MCQ answer keys:
+    - Odd function Fourier series (and half-range sine series) contains ONLY b_n (a_0 = 0, a_n = 0).
+    - Even function Fourier series (and half-range cosine series) contains ONLY a_0 and a_n (b_n = 0).
+    Strips HTML tags (e.g. b<sub>n</sub>), Unicode subscripts, and LaTeX before matching.
+    Re-grades ALL non-in-progress attempts of affected quizzes and writes BOTH a quiz-level
+    QuizAdminAuditLog ('answer_key_audit_fix') and a per-attempt QuizAdminAuditLog ('attempt_regrade').
     """
     import json
     import re
     from app.models.smart.smart_suite import OnlineQuiz, QuizAdminAuditLog, QuizAttempt, QuizQuestion
 
-    def _norm_opt(text: str) -> str:
-        s = (text or "").lower()
-        s = s.replace("₀", "0").replace("ₙ", "n").replace("$", "").replace("\\", "")
-        s = re.sub(r"[_{}\s]+", "", s)
+    def _strip_markup(raw: str) -> str:
+        s = re.sub(r"<[^>]+>", "", raw or "")
+        s = s.replace("₀", "0").replace("₁", "1").replace("₂", "2").replace("ₙ", "n")
+        s = s.replace("$", "").replace("\\(", "").replace("\\)", "")
+        s = re.sub(r"\\(?:text|mathrm|mathbf|mathit)\{([^}]*)\}", r"\1", s)
+        s = s.replace("\\", "")
+        return s
+
+    def _norm_opt(raw: str) -> str:
+        s = _strip_markup(raw).lower()
+        # Replace standalone word "and" BEFORE collapsing spaces so it never falsely matches "a_n"
+        s = re.sub(r"\band\b", " ", s)
+        s = re.sub(r"[_{}\s,;()\[\]]+", "", s)
         return s
 
     try:
@@ -266,42 +277,57 @@ def _audit_and_fix_fourier_quiz_keys():
             return
 
         fixed_quizzes = {}  # quiz_id -> list of change summaries
-        for q in questions:
-            qt = (q.question_text or "").lower()
-            all_opts_norm = " ".join(_norm_opt(x) for x in (q.option_a, q.option_b, q.option_c, q.option_d))
-            if "fourier" not in qt and not ("bn" in all_opts_norm and ("a0" in all_opts_norm or "an" in all_opts_norm)):
-                continue
-            is_odd = bool(re.search(r"\bodd\b", qt)) and not bool(re.search(r"\beven\b", qt))
-            is_even = bool(re.search(r"\beven\b", qt)) and not bool(re.search(r"\bodd\b", qt))
-            if not (is_odd or is_even):
-                continue
+        fourier_quiz_ids = set()
 
-            # Strip "non-zero" / "nonzero" / "non zero" before checking whether question asks which terms vanish
-            qt_clean = re.sub(r"non[-\s]?zero", "", qt)
-            asks_zero = bool(re.search(r"\b(vanish|vanishes|zero|absent|missing)\b|=\s*0|not\s+present", qt_clean))
+        for q in questions:
+            qt_plain = _strip_markup(q.question_text).lower()
+            expl_plain = _strip_markup(q.explanation).lower()
             opts = {
                 "A": _norm_opt(q.option_a),
                 "B": _norm_opt(q.option_b),
                 "C": _norm_opt(q.option_c),
                 "D": _norm_opt(q.option_d),
             }
+            all_opts_norm = " ".join(opts.values())
+            is_fourier_q = (
+                "fourier" in qt_plain
+                or "fourier" in expl_plain
+                or "half-range" in qt_plain
+                or "half range" in qt_plain
+                or ("bn" in all_opts_norm and ("a0" in all_opts_norm or "an" in all_opts_norm))
+            )
+            if not is_fourier_q:
+                continue
+            fourier_quiz_ids.add(q.quiz_id)
+
+            is_odd = bool(re.search(r"\bodd\b", qt_plain)) and not bool(re.search(r"\beven\b", qt_plain))
+            is_even = bool(re.search(r"\beven\b", qt_plain)) and not bool(re.search(r"\bodd\b", qt_plain))
+            is_half_sine = bool(re.search(r"half[-\s]?range\s+sine", qt_plain))
+            is_half_cosine = bool(re.search(r"half[-\s]?range\s+cosine", qt_plain))
+
+            if not (is_odd or is_even or is_half_sine or is_half_cosine):
+                continue
+
+            # Strip negated zero/vanish phrases before checking if the question asks which terms vanish
+            qt_clean = re.sub(r"(?:non[-\s]?zero|not\s+zero|do\s+not\s+vanish|does\s+not\s+vanish|not\s+vanish)", "", qt_plain)
+            asks_zero = bool(re.search(r"\b(vanish|vanishes|zero|absent|missing)\b|not\s+present", qt_clean))
 
             only_bn_letters = [
                 k for k, v in opts.items()
-                if "bn" in v and "a0" not in v and "an" not in v
+                if "bn" in v and "a0" not in v and "an" not in v and "all" not in v and "none" not in v
             ]
             a0_an_letters = [
                 k for k, v in opts.items()
-                if "a0" in v and "an" in v and "bn" not in v
+                if "a0" in v and "an" in v and "bn" not in v and "all" not in v and "none" not in v
             ]
 
             target_letter = None
-            if is_odd:
+            if is_odd or is_half_sine:
                 if asks_zero and len(a0_an_letters) == 1:
                     target_letter = a0_an_letters[0]
                 elif not asks_zero and len(only_bn_letters) == 1:
                     target_letter = only_bn_letters[0]
-            elif is_even:
+            elif is_even or is_half_cosine:
                 if asks_zero and len(only_bn_letters) == 1:
                     target_letter = only_bn_letters[0]
                 elif not asks_zero and len(a0_an_letters) == 1:
@@ -310,29 +336,35 @@ def _audit_and_fix_fourier_quiz_keys():
             if target_letter and (q.correct_option or "").strip().upper() != target_letter:
                 old_opt = (q.correct_option or "").strip().upper()
                 q.correct_option = target_letter
-                if is_odd and not asks_zero:
+                if (is_odd or is_half_sine) and not asks_zero and not q.explanation:
                     q.explanation = "For an odd function f(-x) = -f(x), a_0 = 0 and a_n = 0, so its Fourier series contains only b_n (sine) terms."
-                elif is_even and not asks_zero:
+                elif (is_even or is_half_cosine) and not asks_zero and not q.explanation:
                     q.explanation = "For an even function f(-x) = f(x), b_n = 0, so its Fourier series contains only a_0 and a_n (cosine) terms."
                 fixed_quizzes.setdefault(q.quiz_id, []).append(
                     f"Q#{q.id}: {old_opt}->{target_letter} ({q.option_text(target_letter)})"
                 )
 
-        if not fixed_quizzes:
+        # Re-grade all finished attempts for any fixed quiz OR any Fourier quiz with stale attempt scores
+        quizzes_to_check = set(fixed_quizzes.keys()) | fourier_quiz_ids
+        if not quizzes_to_check:
             return
 
-        for quiz_id, changes in fixed_quizzes.items():
+        any_db_change = bool(fixed_quizzes)
+        for quiz_id in quizzes_to_check:
             quiz = db.session.get(OnlineQuiz, quiz_id)
             if not quiz:
                 continue
+            changes = fixed_quizzes.get(quiz_id, [])
             neg = float(quiz.negative_marking or 0.0)
             regraded_count = 0
             attempts = QuizAttempt.query.filter(
                 QuizAttempt.quiz_id == quiz.id,
-                QuizAttempt.status.in_(("Submitted", "Auto-Submitted", "Superseded")),
+                QuizAttempt.status != "In Progress",
             ).all()
             for att in attempts:
                 ans_map = att.answers_map
+                old_score = float(att.score or 0.0)
+                old_pct = float(att.percentage or 0.0)
                 score = 0.0
                 max_score = 0.0
                 correct_c = 0
@@ -350,27 +382,95 @@ def _audit_and_fix_fourier_quiz_keys():
                             wrong_c += 1
                     else:
                         unans_c += 1
-                att.score = max(0.0, round(score, 2))
-                att.max_score = round(max_score, 2)
-                att.percentage = round((att.score / att.max_score) * 100.0, 1) if att.max_score else 0.0
-                att.correct_count = correct_c
-                att.wrong_count = wrong_c
-                att.unanswered_count = unans_c
-                regraded_count += 1
+                new_score = max(0.0, round(score, 2))
+                new_max = round(max_score, 2)
+                new_pct = round((new_score / new_max) * 100.0, 1) if new_max else 0.0
 
-            db.session.add(QuizAdminAuditLog(
-                school_id=quiz.school_id,
-                quiz_id=quiz.id,
-                admin_user_id=None,
-                action="answer_key_audit_fix",
-                reason=f"Auto-fixed Fourier answer key ({'; '.join(changes)}) and re-graded {regraded_count} attempt(s).",
-                details=json.dumps({"changes": changes, "regraded_attempts": regraded_count}),
-            ))
+                score_changed = (
+                    abs(new_score - old_score) > 1e-6
+                    or abs(new_pct - old_pct) > 1e-6
+                    or att.correct_count != correct_c
+                    or att.wrong_count != wrong_c
+                )
+                if changes or score_changed:
+                    att.score = new_score
+                    att.max_score = new_max
+                    att.percentage = new_pct
+                    att.correct_count = correct_c
+                    att.wrong_count = wrong_c
+                    att.unanswered_count = unans_c
+                    regraded_count += 1
+                    any_db_change = True
+                    db.session.add(QuizAdminAuditLog(
+                        school_id=quiz.school_id,
+                        quiz_id=quiz.id,
+                        student_id=att.student_id,
+                        attempt_id=att.id,
+                        admin_user_id=None,
+                        action="attempt_regrade",
+                        reason=f"Re-graded attempt #{att.id} after Fourier answer-key fix: {old_score:g}->{new_score:g} ({old_pct:g}%->{new_pct:g}%).",
+                        details=json.dumps({
+                            "old_score": old_score,
+                            "new_score": new_score,
+                            "old_percentage": old_pct,
+                            "new_percentage": new_pct,
+                            "changes": changes,
+                        }),
+                    ))
 
-        db.session.commit()
+            if changes:
+                db.session.add(QuizAdminAuditLog(
+                    school_id=quiz.school_id,
+                    quiz_id=quiz.id,
+                    admin_user_id=None,
+                    action="answer_key_audit_fix",
+                    reason=f"Auto-fixed Fourier answer key ({'; '.join(changes)}) and re-graded {regraded_count} attempt(s).",
+                    details=json.dumps({"changes": changes, "regraded_attempts": regraded_count}),
+                ))
+
+        if any_db_change:
+            db.session.commit()
     except Exception:
         db.session.rollback()
 
+
+def _clean_legacy_cms_and_templates():
+    """Idempotent startup migration: clean parent/K-12/transstudent leftovers from existing CmsPage & MessageTemplate rows."""
+    try:
+        changed = False
+        for pg in CmsPage.query.all():
+            body = pg.body or ""
+            orig = body
+            body = body.replace("transstudent", "transparent").replace("Transstudent", "Transparent")
+            if pg.slug == "about" and ("parent" in body.lower() or "school" in body.lower()):
+                body = (
+                    "VidyaSetu is a modern college campus ERP committed to academic excellence, "
+                    "student empowerment, and transparent digital governance for every college student and faculty member."
+                )
+            elif "parent" in body.lower():
+                body = body.replace("every parent and student", "every student and faculty member")
+                body = body.replace("parents and students", "students and faculty")
+                body = body.replace("Parent", "Student").replace("parent", "student")
+            if body != orig:
+                pg.body = body
+                changed = True
+
+        for mt in MessageTemplate.query.all():
+            b = mt.body or ""
+            if "Student/Parent" in b or "Parent" in b:
+                mt.body = b.replace("Student/Parent", "Student").replace("Parent", "Student")
+                changed = True
+
+        for n in Notice.query.all():
+            nc = n.content or ""
+            if "K-12, " in nc or "transstudent" in nc.lower():
+                n.content = nc.replace("K-12, ", "").replace("transstudent", "transparent").replace("Transstudent", "Transparent")
+                changed = True
+
+        if changed:
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 
 def _deactivate_legacy_parent_accounts():
@@ -431,6 +531,7 @@ def ensure_database_ready(app):
         _apply_safe_migrations()
         _audit_and_fix_fourier_quiz_keys()
         _deactivate_legacy_parent_accounts()
+        _clean_legacy_cms_and_templates()
         _ensure_perf_indexes()
 
         existing_school = School.query.first()
@@ -601,7 +702,7 @@ def ensure_database_ready(app):
         db.session.add(Notice(
             school_id=school.id,
             title="Admissions Open for Academic Session 2026–27",
-            content="Online applications are now open for K-12, Junior College, and Undergraduate programs through the VidyaSetu Portal.",
+            content="Online applications are now open for Junior College, Undergraduate, Postgraduate, and Diploma programs through the VidyaSetu Portal.",
             category="General",
             audience="All Parents",
             is_public=True,
@@ -614,7 +715,7 @@ def ensure_database_ready(app):
             ("fee_reminder", "Fee Due Reminder", "Dear Parent, {{fee_label}} of INR {{amount}} for {{student_name}} is due on {{due_date}}."),
             ("fee_receipt", "Fee Receipt", "Payment of INR {{amount}} received. Receipt No: {{receipt_no}}."),
             ("absence_alert", "Daily Absence Alert", "{{student_name}} was marked ABSENT today."),
-            ("result_published", "Result Published", "{{exam_name}} result is live inside your VidyaSetu Student/Parent login."),
+            ("result_published", "Result Published", "{{exam_name}} result is live inside your VidyaSetu Student Portal."),
             ("birthday_wish", "Birthday Greeting", "Happy Birthday {{student_name}}!"),
         ]:
             db.session.add(MessageTemplate(school_id=school.id, code=tcode, name=tname, body=tbody))
@@ -650,8 +751,8 @@ def ensure_database_ready(app):
         db.session.add(Asset(school_id=school.id, asset_tag="AST-101", name="Interactive Smartboard Lab-1", category="IT", purchase_cost=95000.0))
 
         for slug, title, body in [
-            ("about", "About VidyaSetu", "VidyaSetu is committed to holistic academic excellence, strong character building, and modern digital transparency for every parent and student."),
-            ("facilities", "Campus Facilities", "Smart digital classrooms, modern STEM & Robotics laboratory, 10,000+ book library, GPS-ready school transport, CCTV-monitored campus, and expansive sports grounds."),
+            ("about", "About VidyaSetu", "VidyaSetu is a modern college campus ERP committed to academic excellence, student empowerment, and transparent digital governance for every college student and faculty member."),
+            ("facilities", "Campus Facilities", "Smart digital lecture halls, modern STEM & Computing laboratories, 10,000+ volume academic library, GPS-ready campus transit, CCTV-monitored campus, and expansive sports grounds."),
             ("gallery", "Campus Life & Gallery", "Highlights from our Annual Science Fair, Inter-House Sports Meet, Independence Day Celebration, and Robotics Olympiad."),
         ]:
             db.session.add(CmsPage(school_id=school.id, slug=slug, title=title, body=body))
