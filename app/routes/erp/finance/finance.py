@@ -22,6 +22,7 @@ from app.services.billing.upi_gateway import (
     cancel_upi_order,
     check_upi_order_status,
     create_upi_order,
+    find_duplicate_utr,
     generate_upi_qr_data_uri,
     get_upi_gateway_health,
     log_upi_webhook_event,
@@ -150,12 +151,40 @@ def create_invoice():
 def collect_offline(inv_id):
     sid = current_school_id()
     inv = Invoice.query.filter_by(id=inv_id, school_id=sid).first_or_404()
+    if inv.balance_due <= 0:
+        flash("This invoice is already fully paid.", "info")
+        return redirect(url_for("finance.index"))
     amount = request.form.get("amount", inv.balance_due, type=float)
-    mode = request.form.get("mode", "Cash")
+    mode = (request.form.get("mode") or "Cash").strip()
     cheque_no = request.form.get("cheque_no", "").strip()
-    if amount <= 0:
+    if amount is None or amount <= 0:
         flash("Payment amount must be greater than zero.", "danger")
         return redirect(url_for("finance.index"))
+    if round(amount, 2) > round(inv.balance_due, 2):
+        flash(f"Payment amount (₹{amount:,.2f}) cannot exceed balance due (₹{inv.balance_due:,.2f}).", "danger")
+        return redirect(url_for("finance.index"))
+
+    # Never mark UPI payments Paid without real UPI QR / Auto-Verify verification
+    if mode.upper() == "UPI":
+        order = create_upi_order(
+            g.school,
+            inv,
+            redirect_url=url_for("finance.upi_orders", _external=True),
+            custom_amount=amount,
+        )
+        log_audit(
+            "GENERATE_ADMIN_UPI_QR",
+            "UPIPaymentOrder",
+            order.id,
+            f"Admin UPI collect redirected to QR for {inv.invoice_no} ({order.order_ref}) INR {order.amount:.2f}",
+        )
+        flash("UPI payments require live QR / Auto-Verify confirmation. Ask the student to scan and pay below.", "info")
+        return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
+
+    if mode == "Cheque" and not cheque_no:
+        flash("Please enter a Cheque Number to record a Cheque payment.", "danger")
+        return redirect(url_for("finance.index"))
+
     _, receipt, _ = record_payment_and_receipt(
         inv,
         amount=amount,
@@ -165,7 +194,7 @@ def collect_offline(inv_id):
         cheque_no=cheque_no,
     )
     log_audit("COLLECT_FEE", "Receipt", receipt.id, f"{receipt.receipt_no} INR {amount} via {mode}")
-    flash(f"Payment recorded! Receipt {receipt.receipt_no} generated and logged for WhatsApp.", "success")
+    flash(f"Offline {mode} payment recorded! Receipt {receipt.receipt_no} generated.", "success")
     return redirect(url_for("finance.index"))
 
 
@@ -268,7 +297,10 @@ def upi_gateway_webhook():
 def approve_upi_order(order_id):
     sid = current_school_id()
     order = UPIPaymentOrder.query.filter_by(id=order_id, school_id=sid).first_or_404()
-    utr = request.form.get("utr_number", "").strip() or order.utr_number
+    utr = (request.form.get("utr_number", "").strip() or order.utr_number or "").upper()
+    if utr and find_duplicate_utr(utr, exclude_order_id=order.id, exclude_invoice_id=order.invoice_id):
+        flash(f"UTR {utr} has already been used for another payment and cannot be approved again.", "danger")
+        return redirect(url_for("finance.upi_orders"))
     order, receipt, _ = settle_upi_order(order, utr=utr)
     log_audit("APPROVE_UPI_ORDER", "UPIPaymentOrder", order.id, f"{order.order_ref} UTR={utr} Receipt={order.receipt_no}")
     flash(f"UPI payment {order.order_ref} verified! Receipt {order.receipt_no} issued.", "success")
@@ -717,8 +749,14 @@ def admin_upi_submit_utr(order_ref):
     order = UPIPaymentOrder.query.filter_by(school_id=sid, order_ref=order_ref).first_or_404()
     utr = (request.form.get("utr_number") or "").strip().upper()
     mark_paid = request.form.get("mark_paid") == "1"
-    if not utr:
-        flash("Please enter a valid UTR / Reference number.", "warning")
+    if order.status in ("Paid", "Expired", "Failed"):
+        flash(f"Cannot submit UTR for an order with status {order.status}.", "warning")
+        return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
+    if len(utr) < 10 or len(utr) > 22 or not utr.isalnum():
+        flash("Please enter a valid 10–22 character alphanumeric UPI UTR / Reference number.", "warning")
+        return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
+    if find_duplicate_utr(utr, exclude_order_id=order.id, exclude_invoice_id=order.invoice_id):
+        flash(f"UTR {utr} has already been used for another payment.", "danger")
         return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
     order.utr_number = utr
     if order.status == "Pending":

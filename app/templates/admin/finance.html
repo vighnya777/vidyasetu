@@ -101,12 +101,13 @@
                 <td data-label="Action" class="py-3 text-right vs-cell-actions">
                   <div class="vs-action-row">
                     {% if inv.balance_due > 0 %}
-                      <form method="POST" action="{{ url_for('finance.collect_offline', inv_id=inv.id) }}" class="inline-flex items-center gap-1.5 flex-wrap">
+                      <form method="POST" action="{{ url_for('finance.collect_offline', inv_id=inv.id) }}" class="inline-flex items-center gap-1.5 flex-wrap" onsubmit="return vsConfirmOfflineCollect(this, '{{ inv.invoice_no }}', {{ '%.2f'|format(inv.balance_due) }});">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="cheque_no" value="">
                         <select name="mode" aria-label="Payment mode" class="border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs">
-                          <option>Cash</option>
-                          <option>UPI</option>
-                          <option>Cheque</option>
+                          <option value="Cash">Cash</option>
+                          <option value="Cheque">Cheque</option>
+                          <option value="UPI">UPI (QR Verify)</option>
                         </select>
                         <button type="submit" class="vs-btn-primary px-3 py-1.5 font-bold">Collect</button>
                       </form>
