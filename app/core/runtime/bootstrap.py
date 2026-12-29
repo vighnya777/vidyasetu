@@ -1066,7 +1066,7 @@ def _ensure_perf_indexes():
             db.session.rollback()
 
 
-_SCHEMA_BOOTSTRAP_STAMP = "2026-12-28-r4"
+_SCHEMA_BOOTSTRAP_STAMP = "2026-12-29-upi-ops"
 
 
 def ensure_database_ready(app):

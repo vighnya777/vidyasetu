@@ -45,6 +45,7 @@ from app.services.billing.upi_gateway import (
     create_upi_order,
     generate_upi_qr_data_uri,
     settle_upi_order,
+    log_upi_webhook_event,
     submit_utr_to_gateway,
     verify_upi_webhook_signature,
 )
@@ -611,6 +612,15 @@ def upi_gateway_webhook_api():
     )
     ts_header = request.headers.get("X-UPIVerify-Timestamp") or ""
     if not verify_upi_webhook_signature(raw, sig, timestamp_header=ts_header):
+        log_upi_webhook_event(
+            event_type=request.headers.get("X-UPIVerify-Event") or "unknown",
+            source_endpoint="/webhooks/upi-gateway",
+            signature_valid=False,
+            http_status=401,
+            processed_ok=False,
+            payload_text=raw.decode("utf-8", errors="replace"),
+            error_message="Invalid webhook signature",
+        )
         return jsonify({"error": "Invalid webhook signature"}), 401
 
     payload = request.get_json(silent=True) or {}
@@ -639,6 +649,18 @@ def upi_gateway_webhook_api():
     if not order and gw_order_id:
         order = UPIPaymentOrder.query.filter_by(gateway_order_id=gw_order_id).first()
     if not order:
+        log_upi_webhook_event(
+            order_ref=order_ref,
+            gateway_order_id=gw_order_id,
+            event_type=event_type,
+            event_id=event_id,
+            source_endpoint="/webhooks/upi-gateway",
+            signature_valid=True,
+            http_status=404,
+            processed_ok=False,
+            payload_text=raw.decode("utf-8", errors="replace"),
+            error_message="UPI order not found",
+        )
         return jsonify({"error": "UPI order not found"}), 404
 
     if event_type in ("payment.paid", "payment.late", "order.paid", "payment.captured", "paid", "success"):
@@ -649,6 +671,18 @@ def upi_gateway_webhook_api():
             gateway_payment_id=utr or gw_order_id or order.order_ref,
             event_id=event_id,
             event_sequence=event_seq,
+        )
+        log_upi_webhook_event(
+            school_id=order.school_id,
+            order_ref=order.order_ref,
+            gateway_order_id=gw_order_id or order.gateway_order_id,
+            event_type=event_type,
+            event_id=event_id,
+            source_endpoint="/webhooks/upi-gateway",
+            signature_valid=True,
+            http_status=200,
+            processed_ok=True,
+            payload_text=raw.decode("utf-8", errors="replace"),
         )
         return jsonify({
             "status": "ok",
@@ -671,6 +705,18 @@ def upi_gateway_webhook_api():
         order.status = "Failed"
         db.session.commit()
 
+    log_upi_webhook_event(
+        school_id=order.school_id,
+        order_ref=order.order_ref,
+        gateway_order_id=gw_order_id or order.gateway_order_id,
+        event_type=event_type,
+        event_id=event_id,
+        source_endpoint="/webhooks/upi-gateway",
+        signature_valid=True,
+        http_status=200,
+        processed_ok=True,
+        payload_text=raw.decode("utf-8", errors="replace"),
+    )
     return jsonify({"status": "ok", "order_ref": order.order_ref, "order_status": order.status})
 
 

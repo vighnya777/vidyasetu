@@ -57,7 +57,7 @@
     <!-- One-Tap Mobile UPI Intent Button -->
     <div class="space-y-2.5">
       <a href="{{ order.upi_uri }}" class="w-full vs-btn-primary py-3.5 text-sm font-bold rounded-xl flex items-center justify-center gap-2 text-center">
-        Open UPI App &amp; Pay ₹{{ "%.0f"|format(order.amount) }} →
+        Open UPI App &amp; Pay ₹{{ "%.2f"|format(order.amount) }} →
       </a>
       {% if order.payment_url %}
         <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="w-full py-2.5 text-xs font-semibold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 rounded-xl flex items-center justify-center gap-1.5 transition">

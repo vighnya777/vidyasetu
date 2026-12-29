@@ -38,6 +38,8 @@
     <a href="{{ url_for('finance.index', export='csv') }}" class="px-3.5 py-2 border border-emerald-300 bg-emerald-50 text-[#0D3B26] rounded-xl font-bold hover:bg-emerald-100 inline-flex items-center vs-tap-target">Export CSV</a>
     <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export Excel</a>
     <a href="{{ url_for('finance.export_fees', fmt='pdf') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export PDF</a>
+    <a href="{{ url_for('finance.upi_orders') }}" class="px-3.5 py-2 border border-emerald-600 bg-[#0D3B26] text-white rounded-xl font-bold hover:bg-emerald-950 inline-flex items-center vs-tap-target">Live UPI Orders &amp; Webhooks</a>
+    <a href="{{ url_for('finance.collection_reports') }}" class="px-3.5 py-2 border border-emerald-400 bg-white text-[#0D3B26] rounded-xl font-bold hover:bg-emerald-50 inline-flex items-center vs-tap-target">Daily / Monthly Reports</a>
   </div>
 
   <!-- Tabbed Finance Workspace (Invoices First) -->

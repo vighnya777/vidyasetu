@@ -1,0 +1,198 @@
+{% extends 'base_admin.html' %}
+{% block title %}Live UPI Orders &amp; Webhooks{% endblock %}
+{% block page_title %}Live UPI Orders &amp; Webhooks{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('finance.index') }}">Fees &amp; Finance</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">Live UPI Orders</span>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="space-y-6 text-xs">
+  <!-- Header Bar -->
+  <div class="vs-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+    <div class="space-y-1">
+      <div class="flex items-center gap-2 flex-wrap">
+        <h2 class="text-sm sm:text-base font-extrabold text-[#0D3B26]">UPI Auto-Verify Control Center</h2>
+        {% if gw_health.online %}
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 whitespace-nowrap">Online · {{ gw_health.mode }}</span>
+        {% elif gw_health.configured %}
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 whitespace-nowrap">Offline</span>
+        {% else %}
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700 whitespace-nowrap">Direct UPI Fallback</span>
+        {% endif %}
+      </div>
+      <p class="text-[11px] text-gray-500">Monitor Pending, Under Review, Paid, Expired &amp; Failed orders, trigger instant polling, and audit every signed webhook.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <form method="POST" action="{{ url_for('finance.upi_orders_poll_now') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Poll Now (/api/poll)</button>
+      </form>
+      <a href="{{ url_for('finance.collection_reports') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-[#0D3B26] hover:bg-gray-50 inline-flex items-center">Collection Reports</a>
+      <a href="{{ url_for('finance.index') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center">← Finance Hub</a>
+    </div>
+  </div>
+
+  <!-- Status KPIs / Filters -->
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+    {% for key, label, tone in [
+      ('All', 'All Orders', 'text-[#0D3B26] bg-white'),
+      ('Pending', 'Pending', 'text-amber-800 bg-amber-50'),
+      ('UnderReview', 'Under Review', 'text-blue-800 bg-blue-50'),
+      ('Paid', 'Paid', 'text-emerald-800 bg-emerald-50'),
+      ('Expired', 'Expired', 'text-gray-700 bg-gray-50'),
+      ('Failed', 'Failed / Cancelled', 'text-red-700 bg-red-50'),
+    ] %}
+    <a href="{{ url_for('finance.upi_orders', status=key) }}" class="vs-card p-3.5 border transition {% if status_filter == key %}ring-2 ring-emerald-600{% endif %} {{ tone }}">
+      <div class="text-[11px] font-semibold opacity-80">{{ label }}</div>
+      <div class="text-xl font-extrabold mt-1">{{ counts.get(key, 0) }}</div>
+    </a>
+    {% endfor %}
+  </div>
+
+  <!-- Orders Table -->
+  <div class="vs-card p-4 sm:p-5 space-y-3">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
+      <h3 class="font-bold text-sm text-[#0D3B26]">UPI Payment Orders ({{ orders|length }})</h3>
+      <span class="text-[11px] text-gray-500">Filter: <strong>{{ status_filter }}</strong></span>
+    </div>
+    {% if orders %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse min-w-[760px]">
+        <thead>
+          <tr class="border-b text-[11px] uppercase text-gray-500 bg-[#F7F6F2]">
+            <th class="py-2.5 px-3">Order Ref</th>
+            <th class="py-2.5 px-3">Student</th>
+            <th class="py-2.5 px-3">Invoice</th>
+            <th class="py-2.5 px-3">Amount</th>
+            <th class="py-2.5 px-3">UTR / Gateway ID</th>
+            <th class="py-2.5 px-3">Status</th>
+            <th class="py-2.5 px-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          {% for o in orders %}
+          <tr class="hover:bg-[#F7F6F2]/60">
+            <td class="py-2.5 px-3 font-mono font-semibold text-[#0D3B26]">
+              {{ o.order_ref }}
+              <div class="text-[10px] font-sans font-normal text-gray-500">{{ o.provider_mode }} · {{ o.created_at.strftime('%d %b %H:%M') if o.created_at else '' }}</div>
+            </td>
+            <td class="py-2.5 px-3">
+              <div class="font-semibold text-gray-800">{{ o.student.full_name if o.student else '—' }}</div>
+              <div class="text-[10px] text-gray-500">{{ o.student.class_section if o.student else '' }}</div>
+            </td>
+            <td class="py-2.5 px-3 font-mono text-gray-700">{{ o.invoice.invoice_no if o.invoice else '—' }}</td>
+            <td class="py-2.5 px-3 font-bold text-[#0D3B26]">₹{{ "%.2f"|format(o.amount) }}</td>
+            <td class="py-2.5 px-3 font-mono text-[11px] text-gray-700">
+              <div>{{ o.utr_number or '—' }}</div>
+              <div class="text-[10px] text-gray-400">{{ o.gateway_order_id or '' }}</div>
+            </td>
+            <td class="py-2.5 px-3">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap {% if o.status == 'Paid' %}bg-emerald-100 text-emerald-800{% elif o.status == 'Pending' %}bg-amber-100 text-amber-800{% elif o.status == 'UnderReview' %}bg-blue-100 text-blue-800{% elif o.status == 'Expired' %}bg-gray-200 text-gray-700{% else %}bg-red-100 text-red-700{% endif %}">
+                {{ o.status }}
+              </span>
+              {% if o.receipt_no %}
+                <div class="text-[10px] font-mono text-emerald-700 mt-0.5">{{ o.receipt_no }}</div>
+              {% endif %}
+            </td>
+            <td class="py-2.5 px-3 text-right">
+              {% if o.status != 'Paid' %}
+              <div class="inline-flex flex-wrap justify-end gap-1.5">
+                <form method="POST" action="{{ url_for('finance.approve_upi_order', order_id=o.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="utr_number" value="{{ o.utr_number or '' }}">
+                  <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700">Approve</button>
+                </form>
+                <form method="POST" action="{{ url_for('finance.reject_upi_order', order_id=o.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100">Reject</button>
+                </form>
+                {% if o.status == 'Pending' %}
+                <form method="POST" action="{{ url_for('finance.cancel_upi_order_admin', order_id=o.id) }}" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 border border-gray-200 font-semibold hover:bg-gray-200">Cancel</button>
+                </form>
+                {% endif %}
+              </div>
+              {% else %}
+                <span class="text-[11px] font-semibold text-emerald-700">Settled</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="py-10 text-center text-gray-500">No UPI orders found for filter <strong>{{ status_filter }}</strong>.</div>
+    {% endif %}
+  </div>
+
+  <!-- Webhook Audit Log -->
+  <div class="vs-card p-4 sm:p-5 space-y-3">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
+      <h3 class="font-bold text-sm text-[#0D3B26]">Webhook Audit Log &amp; Retry ({{ webhook_logs|length }})</h3>
+      <span class="text-[11px] text-gray-500">Endpoint: <code>/webhooks/upi-gateway</code></span>
+    </div>
+    {% if webhook_logs %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse min-w-[720px]">
+        <thead>
+          <tr class="border-b text-[11px] uppercase text-gray-500 bg-[#F7F6F2]">
+            <th class="py-2 px-3">Time</th>
+            <th class="py-2 px-3">Event</th>
+            <th class="py-2 px-3">Order Ref</th>
+            <th class="py-2 px-3">Signature</th>
+            <th class="py-2 px-3">Result</th>
+            <th class="py-2 px-3 text-right">Action</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          {% for w in webhook_logs %}
+          <tr class="hover:bg-[#F7F6F2]/60">
+            <td class="py-2 px-3 whitespace-nowrap text-gray-600">{{ w.created_at.strftime('%d %b %H:%M:%S') if w.created_at else '' }}</td>
+            <td class="py-2 px-3 font-mono font-semibold text-[#0D3B26]">{{ w.event_type or '—' }}</td>
+            <td class="py-2 px-3 font-mono text-gray-700">{{ w.order_ref or w.gateway_order_id or '—' }}</td>
+            <td class="py-2 px-3">
+              {% if w.signature_valid %}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Valid HMAC</span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">Invalid</span>
+              {% endif %}
+            </td>
+            <td class="py-2 px-3">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if w.processed_ok %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">
+                HTTP {{ w.http_status }} {% if w.processed_ok %}· OK{% endif %}
+              </span>
+              {% if w.error_message %}
+                <div class="text-[10px] text-red-600 mt-0.5">{{ w.error_message }}</div>
+              {% endif %}
+              {% if w.retried_count %}
+                <div class="text-[10px] text-gray-500">Retried {{ w.retried_count }}x</div>
+              {% endif %}
+            </td>
+            <td class="py-2 px-3 text-right">
+              {% if w.signature_valid and not w.processed_ok %}
+              <form method="POST" action="{{ url_for('finance.retry_webhook_log', log_id=w.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-semibold hover:bg-emerald-950">Retry</button>
+              </form>
+              {% else %}
+                <span class="text-gray-400">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="py-8 text-center text-gray-500">No incoming webhooks recorded yet.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

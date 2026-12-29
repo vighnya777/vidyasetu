@@ -153,3 +153,20 @@ class UPIPaymentOrder(TimestampMixin, db.Model):
 
     invoice = db.relationship("Invoice")
     student = db.relationship("Student")
+
+
+class UPIWebhookLog(TimestampMixin, db.Model):
+    __tablename__ = "upi_webhook_logs"
+    id = db.Column(db.Integer, primary_key=True)
+    school_id = db.Column(db.Integer, db.ForeignKey("schools.id"), nullable=True, index=True)
+    order_ref = db.Column(db.String(60), default="", index=True)
+    gateway_order_id = db.Column(db.String(120), default="", index=True)
+    event_type = db.Column(db.String(60), default="", index=True)
+    event_id = db.Column(db.String(120), default="")
+    source_endpoint = db.Column(db.String(80), default="/webhooks/upi-gateway")
+    signature_valid = db.Column(db.Boolean, default=False)
+    http_status = db.Column(db.Integer, default=200)
+    processed_ok = db.Column(db.Boolean, default=False)
+    payload_json = db.Column(db.Text, default="")
+    error_message = db.Column(db.String(255), default="")
+    retried_count = db.Column(db.Integer, default=0)

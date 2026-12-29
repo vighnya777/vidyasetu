@@ -16,9 +16,17 @@ from app.models import (
 )
 from app.services.system.audit_service import log_audit
 from app.services.documents.export_service import generate_excel_bytes
-from app.models import UPIPaymentOrder
+from app.models import UPIPaymentOrder, UPIWebhookLog
 from app.services.billing.payments import record_payment_and_receipt
-from app.services.billing.upi_gateway import settle_upi_order, verify_upi_webhook_signature
+from app.services.billing.upi_gateway import (
+    cancel_upi_order,
+    check_upi_order_status,
+    get_upi_gateway_health,
+    log_upi_webhook_event,
+    poll_upi_gateway_now,
+    settle_upi_order,
+    verify_upi_webhook_signature,
+)
 from app.services.documents.pdf_service import generate_fee_receipt_pdf, generate_generic_table_pdf, generate_payslip_pdf
 from app.services.system.scheduler_jobs import send_fee_due_reminders
 from app.core.security.decorators import current_school_id, roles_required
@@ -176,6 +184,15 @@ def upi_gateway_webhook():
     )
     ts_header = request.headers.get("X-UPIVerify-Timestamp") or ""
     if not verify_upi_webhook_signature(raw, sig, timestamp_header=ts_header):
+        log_upi_webhook_event(
+            event_type=request.headers.get("X-UPIVerify-Event") or "unknown",
+            source_endpoint="/admin/finance/webhook/upi-gateway",
+            signature_valid=False,
+            http_status=401,
+            processed_ok=False,
+            payload_text=raw.decode("utf-8", errors="replace"),
+            error_message="Invalid webhook signature",
+        )
         return jsonify({"error": "Invalid webhook signature"}), 401
 
     payload = request.get_json(silent=True) or {}
@@ -350,3 +367,265 @@ def export_fees(fmt):
         return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", as_attachment=True, download_name="VidyaSetu_Fee_Ledger.xlsx")
     buf = generate_generic_table_pdf(g.school, "Fee Collection & Dues Ledger", headers, rows)
     return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name="VidyaSetu_Fee_Ledger.pdf")
+
+
+# ── Live UPI Orders Dashboard & Webhook Audit Log ──
+
+def _build_collection_report(sid: int, period: str = "monthly", selected_date: str = "", selected_month: str = ""):
+    today = date.today()
+    sel_date = selected_date or today.isoformat()
+    sel_month = selected_month or today.strftime("%Y-%m")
+
+    payments_q = Payment.query.filter_by(school_id=sid)
+    all_payments = payments_q.order_by(Payment.created_at.desc()).all()
+
+    filtered_payments = []
+    for p in all_payments:
+        p_dt = p.created_at.date() if p.created_at else today
+        if period == "daily":
+            if p_dt.isoformat() == sel_date:
+                filtered_payments.append(p)
+        elif period == "monthly":
+            if p_dt.strftime("%Y-%m") == sel_month:
+                filtered_payments.append(p)
+        else:
+            filtered_payments.append(p)
+
+    # Mode-wise summary
+    mode_map = {}
+    for p in filtered_payments:
+        m = (p.mode or "Other").strip()
+        mode_map.setdefault(m, {"mode": m, "count": 0, "amount": 0.0})
+        mode_map[m]["count"] += 1
+        mode_map[m]["amount"] += float(p.amount or 0.0)
+    mode_rows = sorted(mode_map.values(), key=lambda x: x["amount"], reverse=True)
+
+    # Class-wise summary (collected + pending dues across active invoices)
+    invoices = Invoice.query.filter_by(school_id=sid).all()
+    class_map = {}
+    for inv in invoices:
+        cname = inv.student.school_class.name if (inv.student and inv.student.school_class) else "Unassigned"
+        class_map.setdefault(cname, {"class_name": cname, "invoices": 0, "billed": 0.0, "paid_total": 0.0, "pending_due": 0.0, "period_collected": 0.0})
+        class_map[cname]["invoices"] += 1
+        class_map[cname]["billed"] += float(inv.total_amount or 0.0)
+        class_map[cname]["paid_total"] += float(inv.paid_amount or 0.0)
+        class_map[cname]["pending_due"] += float(inv.balance_due or 0.0)
+
+    for p in filtered_payments:
+        inv = p.invoice
+        cname = inv.student.school_class.name if (inv and inv.student and inv.student.school_class) else "Unassigned"
+        class_map.setdefault(cname, {"class_name": cname, "invoices": 0, "billed": 0.0, "paid_total": 0.0, "pending_due": 0.0, "period_collected": 0.0})
+        class_map[cname]["period_collected"] += float(p.amount or 0.0)
+
+    class_rows = sorted(class_map.values(), key=lambda x: x["class_name"])
+    period_total = round(sum(p.amount or 0.0 for p in filtered_payments), 2)
+    total_pending = round(sum(r["pending_due"] for r in class_rows), 2)
+    pending_invoices = [i for i in invoices if float(i.balance_due or 0.0) > 0]
+
+    return {
+        "period": period,
+        "selected_date": sel_date,
+        "selected_month": sel_month,
+        "period_total": period_total,
+        "period_count": len(filtered_payments),
+        "total_pending": total_pending,
+        "mode_rows": mode_rows,
+        "class_rows": class_rows,
+        "pending_invoices": pending_invoices[:100],
+        "payments": filtered_payments[:100],
+    }
+
+
+@finance_bp.route("/upi-orders")
+@roles_required("school_admin", "accountant")
+def upi_orders():
+    sid = current_school_id()
+    status_filter = (request.args.get("status") or "All").strip()
+    q = UPIPaymentOrder.query.filter_by(school_id=sid)
+    if status_filter and status_filter != "All":
+        q = q.filter(UPIPaymentOrder.status == status_filter)
+    orders = q.order_by(UPIPaymentOrder.created_at.desc()).limit(200).all()
+
+    all_orders = UPIPaymentOrder.query.filter_by(school_id=sid).all()
+    counts = {
+        "All": len(all_orders),
+        "Pending": sum(1 for o in all_orders if o.status == "Pending"),
+        "UnderReview": sum(1 for o in all_orders if o.status == "UnderReview"),
+        "Paid": sum(1 for o in all_orders if o.status == "Paid"),
+        "Expired": sum(1 for o in all_orders if o.status == "Expired"),
+        "Failed": sum(1 for o in all_orders if o.status == "Failed"),
+    }
+    webhook_logs = (
+        UPIWebhookLog.query.filter((UPIWebhookLog.school_id == sid) | (UPIWebhookLog.school_id.is_(None)))
+        .order_by(UPIWebhookLog.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    gw_health = get_upi_gateway_health()
+    return render_template(
+        "admin/upi_orders.html",
+        orders=orders,
+        counts=counts,
+        status_filter=status_filter,
+        webhook_logs=webhook_logs,
+        gw_health=gw_health,
+    )
+
+
+@finance_bp.route("/upi-orders/poll-now", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def upi_orders_poll_now():
+    sid = current_school_id()
+    poll_res = poll_upi_gateway_now()
+    pending = UPIPaymentOrder.query.filter(
+        UPIPaymentOrder.school_id == sid,
+        UPIPaymentOrder.status.in_(["Pending", "UnderReview"]),
+    ).limit(30).all()
+    settled = 0
+    for o in pending:
+        before = o.status
+        check_upi_order_status(o)
+        if before != "Paid" and o.status == "Paid":
+            settled += 1
+    log_audit("POLL_UPI_GATEWAY", "UPIPaymentOrder", sid, f"ok={poll_res.get('ok')} checked={len(pending)} settled={settled}")
+    if poll_res.get("ok"):
+        flash(f"Poll complete! Checked {len(pending)} pending order(s), auto-settled {settled}.", "success")
+    else:
+        flash(f"Gateway poll note: {poll_res.get('error', 'not configured')}. Checked {len(pending)} local order(s), settled {settled}.", "warning")
+    return redirect(url_for("finance.upi_orders"))
+
+
+@finance_bp.route("/upi-orders/<int:order_id>/reject", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def reject_upi_order(order_id):
+    sid = current_school_id()
+    order = UPIPaymentOrder.query.filter_by(id=order_id, school_id=sid).first_or_404()
+    if order.status == "Paid":
+        flash("Cannot reject an already Paid order.", "warning")
+    else:
+        order.status = "Failed"
+        db.session.commit()
+        log_audit("REJECT_UPI_ORDER", "UPIPaymentOrder", order.id, f"Rejected {order.order_ref}")
+        flash(f"Order {order.order_ref} marked as Rejected/Failed.", "info")
+    return redirect(url_for("finance.upi_orders"))
+
+
+@finance_bp.route("/upi-orders/<int:order_id>/cancel", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def cancel_upi_order_admin(order_id):
+    sid = current_school_id()
+    order = UPIPaymentOrder.query.filter_by(id=order_id, school_id=sid).first_or_404()
+    if order.status == "Paid":
+        flash("Cannot cancel an already Paid order.", "warning")
+        return redirect(url_for("finance.upi_orders"))
+    res = cancel_upi_order(order)
+    if order.status == "Pending":
+        order.status = "Failed"
+        db.session.commit()
+    log_audit("CANCEL_UPI_ORDER", "UPIPaymentOrder", order.id, f"Cancelled {order.order_ref} remote={res.get('cancelled')}")
+    flash(f"Order {order.order_ref} cancelled.", "success" if res.get("cancelled") else "info")
+    return redirect(url_for("finance.upi_orders"))
+
+
+@finance_bp.route("/webhooks/<int:log_id>/retry", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def retry_webhook_log(log_id):
+    import json as _json
+    sid = current_school_id()
+    wlog = UPIWebhookLog.query.filter_by(id=log_id).first_or_404()
+    if wlog.school_id and wlog.school_id != sid:
+        flash("Webhook does not belong to this campus.", "danger")
+        return redirect(url_for("finance.upi_orders"))
+    if not wlog.signature_valid:
+        flash("Cannot retry a webhook with an invalid signature.", "danger")
+        return redirect(url_for("finance.upi_orders"))
+    try:
+        payload = _json.loads(wlog.payload_json or "{}")
+    except Exception:
+        flash("Stored webhook payload is not valid JSON.", "danger")
+        return redirect(url_for("finance.upi_orders"))
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    order = None
+    if wlog.order_ref:
+        order = UPIPaymentOrder.query.filter_by(school_id=sid, order_ref=wlog.order_ref).first()
+    if not order and wlog.gateway_order_id:
+        order = UPIPaymentOrder.query.filter_by(school_id=sid, gateway_order_id=wlog.gateway_order_id).first()
+    if not order:
+        flash("Matching UPI order not found for this webhook.", "warning")
+        return redirect(url_for("finance.upi_orders"))
+    ev = (wlog.event_type or "").lower()
+    if ev in ("payment.paid", "payment.late", "order.paid", "payment.captured", "paid", "success"):
+        utr = str(data.get("utr") or data.get("upi_txn_id") or data.get("txn_id") or "").strip()
+        settle_upi_order(order, utr=utr, gateway_payment_id=utr or order.gateway_order_id, event_id=wlog.event_id)
+        wlog.processed_ok = True
+        wlog.error_message = ""
+    elif ev in ("payment.rejected", "order.failed", "failed") and order.status in ("Pending", "UnderReview"):
+        order.status = "Failed"
+        wlog.processed_ok = True
+    wlog.retried_count = int(wlog.retried_count or 0) + 1
+    db.session.commit()
+    flash(f"Retried webhook {wlog.event_type} for {order.order_ref} (status: {order.status}).", "success")
+    return redirect(url_for("finance.upi_orders"))
+
+
+# ── Daily / Monthly Collection Reports ──
+
+@finance_bp.route("/reports")
+@roles_required("school_admin", "accountant")
+def collection_reports():
+    sid = current_school_id()
+    period = (request.args.get("period") or "monthly").strip().lower()
+    if period not in ("daily", "monthly", "all"):
+        period = "monthly"
+    rep = _build_collection_report(
+        sid,
+        period=period,
+        selected_date=request.args.get("date", ""),
+        selected_month=request.args.get("month", ""),
+    )
+    return render_template("admin/finance_reports.html", report=rep)
+
+
+@finance_bp.route("/reports/export/<fmt>")
+@roles_required("school_admin", "accountant")
+def export_collection_report(fmt):
+    sid = current_school_id()
+    period = (request.args.get("period") or "monthly").strip().lower()
+    if period not in ("daily", "monthly", "all"):
+        period = "monthly"
+    rep = _build_collection_report(
+        sid,
+        period=period,
+        selected_date=request.args.get("date", ""),
+        selected_month=request.args.get("month", ""),
+    )
+    label = rep["selected_date"] if period == "daily" else (rep["selected_month"] if period == "monthly" else "All_Time")
+    headers = ["Class / Program", "Invoices", "Total Billed (INR)", "Period Collected (INR)", "All-Time Paid (INR)", "Pending Due (INR)"]
+    rows = [
+        [r["class_name"], r["invoices"], round(r["billed"], 2), round(r["period_collected"], 2), round(r["paid_total"], 2), round(r["pending_due"], 2)]
+        for r in rep["class_rows"]
+    ]
+    rows.append([])
+    rows.append(["PAYMENT MODE BREAKDOWN", "Count", "Amount (INR)", "", "", ""])
+    for m in rep["mode_rows"]:
+        rows.append([m["mode"], m["count"], round(m["amount"], 2), "", "", ""])
+    if fmt == "xlsx":
+        buf = generate_excel_bytes(f"Collection {label}", headers, rows)
+        return send_file(
+            buf,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            as_attachment=True,
+            download_name=f"VidyaSetu_Collection_{period}_{label}.xlsx",
+        )
+    buf = generate_generic_table_pdf(
+        g.school,
+        f"Fee Collection Report ({period.title()} — {label})",
+        headers,
+        [r for r in rows if r],
+    )
+    return send_file(
+        buf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=f"VidyaSetu_Collection_{period}_{label}.pdf",
+    )

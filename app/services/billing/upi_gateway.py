@@ -31,7 +31,7 @@ import qrcode
 
 from app.core.config.settings import Config
 from app.core.runtime.extensions import db
-from app.models import Invoice, UPIPaymentOrder
+from app.models import Invoice, UPIPaymentOrder, UPIWebhookLog
 from app.services.billing.payments import record_payment_and_receipt
 
 
@@ -424,3 +424,54 @@ def check_upi_order_status(order: UPIPaymentOrder) -> dict:
         "expires_in_seconds": rem_secs,
         "provider_mode": order.provider_mode,
     }
+
+
+def poll_upi_gateway_now(timeout: int = 12) -> dict:
+    """Trigger immediate email reader poll on UPI Auto-Verify (POST /api/poll)."""
+    if not Config.upi_gateway_live():
+        return {"ok": False, "error": "UPI Auto-Verify gateway is not configured."}
+    endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/poll"
+    try:
+        req = urllib.request.Request(endpoint, data=b"{}", headers=_gateway_headers(), method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        return {"ok": resp.status in (200, 201, 202), "status": resp.status, "response": data}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:200]}
+
+
+def log_upi_webhook_event(
+    *,
+    school_id=None,
+    order_ref: str = "",
+    gateway_order_id: str = "",
+    event_type: str = "",
+    event_id: str = "",
+    source_endpoint: str = "/webhooks/upi-gateway",
+    signature_valid: bool = False,
+    http_status: int = 200,
+    processed_ok: bool = False,
+    payload_text: str = "",
+    error_message: str = "",
+):
+    """Persist webhook audit entry without ever breaking the webhook HTTP response."""
+    try:
+        entry = UPIWebhookLog(
+            school_id=school_id,
+            order_ref=str(order_ref or "")[:60],
+            gateway_order_id=str(gateway_order_id or "")[:120],
+            event_type=str(event_type or "")[:60],
+            event_id=str(event_id or "")[:120],
+            source_endpoint=str(source_endpoint or "/webhooks/upi-gateway")[:80],
+            signature_valid=bool(signature_valid),
+            http_status=int(http_status or 200),
+            processed_ok=bool(processed_ok),
+            payload_json=str(payload_text or "")[:8000],
+            error_message=str(error_message or "")[:255],
+        )
+        db.session.add(entry)
+        db.session.commit()
+        return entry
+    except Exception:
+        db.session.rollback()
+        return None

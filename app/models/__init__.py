@@ -47,6 +47,7 @@ from app.models.campus.finance import (
     Expense,
     Payroll,
     UPIPaymentOrder,
+    UPIWebhookLog,
 )
 from app.models.academic.exams import (
     Exam,
