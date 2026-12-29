@@ -321,14 +321,15 @@ def register():
         return _post_login_redirect(current_user)
 
     errors = {}
-    form_data = {"username": "", "email": ""}
+    form_data = {"username": "", "email": "", "accept_terms": False}
 
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         confirm_password = request.form.get("confirm_password", "")
-        form_data = {"username": username, "email": email}
+        accept_terms = request.form.get("accept_terms") in ("1", "on", "true", "yes")
+        form_data = {"username": username, "email": email, "accept_terms": accept_terms}
 
         u_valid = bool(_USERNAME_RE.match(username))
         e_valid = bool(_EMAIL_RE.match(email))
@@ -361,6 +362,9 @@ def register():
         if confirm_password != password:
             errors["confirm_password"] = "Passwords do not match."
 
+        if not accept_terms:
+            errors["accept_terms"] = "Please accept the Terms & Conditions and Privacy Policy to continue."
+
         if not errors:
             sid = g.school.id if getattr(g, "school", None) else 1
             student_role = Role.query.filter_by(school_id=sid, slug="student").first() or Role.query.filter_by(slug="student").first()
@@ -380,7 +384,7 @@ def register():
                 u.set_password(password)
                 db.session.add(u)
                 db.session.flush()
-                log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email})", school_id=sid, commit=False)
+                log_audit("REGISTER", "User", u.id, f"Registered account {u.username} ({u.email}) — accepted Terms & Privacy", school_id=sid, commit=False)
                 db.session.commit()
             except Exception:
                 db.session.rollback()
@@ -466,7 +470,7 @@ def verify_email():
 @auth_bp.route("/check-availability", methods=["POST"])
 def check_availability():
     client_ip = get_client_ip()
-    lim, rem = is_rate_limited("chkavail", f"ip:{client_ip}", limit=20, window_minutes=15)
+    lim, rem = is_rate_limited("chkavail", f"ip:{client_ip}", limit=120, window_minutes=15)
     if lim:
         return jsonify({"error": f"Too many requests. Please wait {format_wait_time(rem)}."}), 429
     record_rate_hit("chkavail", f"ip:{client_ip}", ip=client_ip, commit=True)
@@ -582,8 +586,14 @@ def _validate_new_password(new_password: str, confirm_password: str, user=None):
         return "Password must contain at least one letter and one number."
     if new_password != confirm_password:
         return "New password and confirmation do not match."
-    if user and user.check_password(new_password):
-        return "New password cannot be the same as your current password."
+    if user:
+        pwd_l = new_password.lower()
+        u_l = (user.username or "").strip().lower()
+        e_local = (user.email or "").split("@", 1)[0].strip().lower() if "@" in (user.email or "") else ""
+        if (len(u_l) >= 3 and u_l in pwd_l) or (len(e_local) >= 3 and e_local in pwd_l):
+            return "Password cannot be the same as or contain your username or email."
+        if user.check_password(new_password):
+            return "New password cannot be the same as your current password."
     return None
 
 
