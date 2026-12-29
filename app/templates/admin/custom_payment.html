@@ -1,0 +1,548 @@
+{% extends 'base_admin.html' %}
+{% block title %}Custom Payment Collection{% endblock %}
+{% block page_title %}Custom Payment Collection{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('finance.index') }}">Fees &amp; Finance</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">Custom Payment</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<style>
+  @keyframes vsCpPop {
+    0% { transform: scale(0.6); opacity: 0; }
+    65% { transform: scale(1.08); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes vsCpStroke {
+    from { stroke-dashoffset: 48; }
+    to { stroke-dashoffset: 0; }
+  }
+  .vs-cp-tick-pop { animation: vsCpPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .vs-cp-tick-path { stroke-dasharray: 48; stroke-dashoffset: 48; animation: vsCpStroke 0.45s 0.15s ease-out forwards; }
+  .vs-mode-card {
+    transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+  }
+  .vs-mode-card:hover { transform: translateY(-1px); }
+  .vs-mode-input:checked + .vs-mode-card {
+    border-color: #059669;
+    background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+  }
+  .vs-mode-input:checked + .vs-mode-card .vs-mode-dot {
+    border-color: #059669;
+    background-color: #059669;
+    box-shadow: inset 0 0 0 3px #ffffff;
+  }
+  .vs-student-row.is-selected {
+    background-color: #ecfdf5;
+    border-color: #059669;
+  }
+</style>
+
+<div class="space-y-6 text-xs">
+
+  {# Top KPI & Live Gateway Strip #}
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Custom Collected Today</div>
+      <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ "{:,.2f}".format(today_custom_total) }}</div>
+      <div class="text-[11px] text-gray-500 mt-0.5">Verified UPI + Cash + Cheque</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Total Custom Payments</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">{{ total_custom_count }}</div>
+      <div class="text-[11px] text-gray-500 mt-0.5">Ad-hoc &amp; extra fee invoices</div>
+    </div>
+    <div class="vs-card p-4">
+      <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Pending UPI QRs</div>
+      <div class="text-2xl font-extrabold text-amber-600 mt-1">{{ pending_custom_upi }}</div>
+      <div class="text-[11px] text-gray-500 mt-0.5">Awaiting live UPI verification</div>
+    </div>
+    <div class="vs-card p-4 flex flex-col justify-between">
+      <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">UPI Auto-Verify Status</div>
+      {% if gateway_online %}
+        <div class="mt-1 inline-flex items-center gap-2 text-sm font-extrabold text-emerald-700">
+          <span class="relative flex h-2.5 w-2.5">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+          </span>
+          Online &amp; Ready
+        </div>
+        <div class="text-[11px] text-gray-500 mt-0.5">Default mode: Live Counter UPI QR</div>
+      {% else %}
+        <div class="mt-1 inline-flex items-center gap-2 text-sm font-extrabold text-red-700">
+          <span class="inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
+          Currently Offline
+        </div>
+        <div class="text-[11px] text-red-600 mt-0.5">UPI QR unavailable — Cash/Cheque active</div>
+      {% endif %}
+    </div>
+  </div>
+
+  {# Verified Offline Receipt Banner (shown immediately after Cash/Cheque collection) #}
+  {% if paid_receipt %}
+  <div class="vs-card p-5 border-2 border-emerald-500 bg-gradient-to-r from-emerald-50 via-white to-emerald-50/70">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-4">
+        <div class="vs-cp-tick-pop w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 shrink-0">
+          <svg class="w-8 h-8" viewBox="0 0 36 36" fill="none">
+            <path class="vs-cp-tick-path" d="M8 18.5L15 25.5L28 11.5" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] uppercase tracking-wide">
+            Verified Custom Payment Recorded
+          </div>
+          <h2 class="text-base sm:text-lg font-extrabold text-[#0D3B26] mt-1">
+            ₹{{ "{:,.2f}".format(paid_receipt.amount) }} collected from {{ paid_receipt.student.full_name if paid_receipt.student else 'Student' }} via {{ paid_receipt.mode }}
+          </h2>
+          <p class="text-[11px] text-gray-600 mt-0.5">
+            Receipt No: <span class="font-mono font-bold text-[#0D3B26]">{{ paid_receipt.receipt_no }}</span>
+            {% if paid_receipt.payment and paid_receipt.payment.invoice %}
+              &bull; Purpose: <span class="font-semibold">{{ paid_receipt.payment.invoice.fee_label }}</span>
+            {% endif %}
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ url_for('finance.receipt_pdf', receipt_id=paid_receipt.id) }}" class="vs-btn-primary px-4 py-2.5 font-bold inline-flex items-center gap-1.5">
+          &darr; Download Receipt PDF
+        </a>
+        <a href="{{ url_for('finance.custom_payment') }}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 font-semibold hover:bg-gray-50">
+          Collect Another
+        </a>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {# Main 2-Column Workspace #}
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    {# Left Column: Custom Payment Form #}
+    <div class="lg:col-span-7 vs-card p-5 sm:p-6">
+      <div class="flex flex-wrap items-start justify-between gap-2 pb-4 border-b border-gray-100">
+        <div>
+          <h2 class="text-base font-extrabold text-[#0D3B26]">Collect Custom Payment from Any Student</h2>
+          <p class="text-[11px] text-gray-500 mt-0.5">
+            Works anytime — even if the student's regular tuition/fee invoices are already <strong>Paid</strong>.
+          </p>
+        </div>
+        <a href="{{ url_for('finance.index') }}" class="text-xs font-bold text-emerald-700 hover:underline">&larr; Back to Finance</a>
+      </div>
+
+      <form method="POST" action="{{ url_for('finance.custom_payment') }}" id="customPayForm" class="space-y-5 mt-5" onsubmit="return vsValidateCustomPay(this);">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="student_id" id="cpStudentId" value="{{ preselected_student_id or '' }}">
+
+        {# Step 1: Searchable Student Selector #}
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="cpStudentSearch" class="font-bold text-[#0D3B26] text-xs">1. Select Student <span class="text-red-600">*</span></label>
+            <span class="text-[11px] text-gray-500">{{ students_data|length }} active student(s)</span>
+          </div>
+
+          <div class="relative">
+            <input type="search" id="cpStudentSearch" placeholder="Search by student name, roll no, admission no, or class..." autocomplete="off"
+              class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-[#F7F6F2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium">
+          </div>
+
+          {# Selected Student Pill Card #}
+          <div id="cpSelectedCard" class="{% if not preselected_student %}hidden {% endif %}p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-extrabold text-[#0D3B26] text-sm" id="cpSelName">{{ preselected_student.name if preselected_student else '' }}</span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">Selected</span>
+              </div>
+              <div class="text-[11px] text-gray-600 mt-0.5" id="cpSelMeta">
+                {% if preselected_student %}
+                  {{ preselected_student.class_section }} &bull; Roll {{ preselected_student.roll_number }} &bull; Adm {{ preselected_student.admission_no }}
+                {% endif %}
+              </div>
+              <div class="text-[11px] text-emerald-800 font-semibold mt-1" id="cpSelFeeNote">
+                {% if preselected_student %}
+                  Already Paid: ₹{{ "{:,.0f}".format(preselected_student.total_paid) }} &bull; Current Due: ₹{{ "{:,.0f}".format(preselected_student.total_due) }} &bull; Custom payment enabled
+                {% endif %}
+              </div>
+            </div>
+            <button type="button" onclick="vsClearStudent()" class="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-[#0D3B26] font-bold hover:bg-emerald-100 text-[11px]">
+              Change
+            </button>
+          </div>
+
+          {# Scrollable Filterable Student List #}
+          <div id="cpStudentList" class="max-h-52 overflow-y-auto border border-gray-200 rounded-xl divide-y divide-gray-100 bg-white {% if preselected_student %}hidden{% endif %}">
+            {% for st in students_data %}
+              <button type="button"
+                class="vs-student-row w-full text-left px-3.5 py-2.5 hover:bg-emerald-50/60 flex items-center justify-between gap-3 transition {% if preselected_student_id == st.id %}is-selected{% endif %}"
+                data-id="{{ st.id }}"
+                data-name="{{ st.name }}"
+                data-meta="{{ st.class_section }} • Roll {{ st.roll_number }} • Adm {{ st.admission_no }}"
+                data-paid="{{ '{:,.0f}'.format(st.total_paid) }}"
+                data-due="{{ '{:,.0f}'.format(st.total_due) }}"
+                data-search="{{ (st.name ~ ' ' ~ st.roll_number ~ ' ' ~ st.admission_no ~ ' ' ~ st.class_section)|lower }}"
+                onclick="vsPickStudent(this)">
+                <div class="min-w-0">
+                  <div class="font-bold text-[#0D3B26] truncate">{{ st.name }}</div>
+                  <div class="text-[11px] text-gray-500 truncate">{{ st.class_section }} &bull; Roll {{ st.roll_number }} &bull; Adm {{ st.admission_no }}</div>
+                </div>
+                <div class="text-right shrink-0">
+                  {% if st.total_due <= 0 %}
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Fees Paid</span>
+                  {% else %}
+                    <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">Due ₹{{ "{:,.0f}".format(st.total_due) }}</span>
+                  {% endif %}
+                </div>
+              </button>
+            {% else %}
+              <div class="p-4 text-center text-gray-400">No active students found.</div>
+            {% endfor %}
+          </div>
+          <div id="cpNoMatch" class="hidden p-3 text-center text-gray-500 bg-gray-50 rounded-xl border border-gray-200">
+            No students match your search.
+          </div>
+        </div>
+
+        {# Step 2: Custom Purpose / Fee Label #}
+        <div class="space-y-2">
+          <label for="cpFeeLabel" class="font-bold text-[#0D3B26] text-xs block">2. Payment Purpose / Fee Label <span class="text-red-600">*</span></label>
+          <input type="text" name="fee_label" id="cpFeeLabel" required maxlength="120"
+            placeholder="e.g., Exam Re-evaluation Fee, Library Fine, Industrial Visit, Extra Installment..."
+            class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-semibold text-[#0D3B26]">
+          <div class="flex flex-wrap gap-1.5 pt-0.5">
+            {% for preset in ['Exam / Re-exam Fee', 'Library Fine', 'Event / Trip Fee', 'ID Card / Bonafide', 'Lab / Workshop Fee', 'Hostel / Bus Extra', 'Custom / Misc Fee'] %}
+              <button type="button" onclick="vsSetPurpose('{{ preset }}')"
+                class="px-2.5 py-1 rounded-full border border-emerald-200 bg-emerald-50/70 text-[#0D3B26] hover:bg-emerald-100 font-semibold text-[11px] transition">
+                + {{ preset }}
+              </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        {# Step 3: Amount & Remarks #}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="space-y-2">
+            <label for="cpAmount" class="font-bold text-[#0D3B26] text-xs block">3. Amount (INR ₹) <span class="text-red-600">*</span></label>
+            <div class="relative">
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-extrabold text-emerald-700">₹</span>
+              <input type="number" name="amount" id="cpAmount" required min="1" max="5000000" step="0.01" placeholder="0.00"
+                class="w-full pl-8 pr-3.5 py-2.5 border border-gray-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base font-extrabold text-[#0D3B26]">
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              {% for amt in [100, 250, 500, 1000, 2000, 5000] %}
+                <button type="button" onclick="vsSetAmount({{ amt }})"
+                  class="px-2 py-1 rounded-lg border border-gray-200 bg-[#F7F6F2] hover:bg-emerald-50 hover:border-emerald-300 text-[#0D3B26] font-bold text-[11px]">
+                  ₹{{ "{:,}".format(amt) }}
+                </button>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <label for="cpRemarks" class="font-bold text-[#0D3B26] text-xs block">Notes / Remarks <span class="text-gray-400 font-normal">(Optional)</span></label>
+            <textarea name="remarks" id="cpRemarks" rows="3" maxlength="250"
+              placeholder="Optional counter note, receipt reference, or reason..."
+              class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"></textarea>
+          </div>
+        </div>
+
+        {# Step 4: Payment Mode (UPI Default!) #}
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="font-bold text-[#0D3B26] text-xs">4. Payment Mode <span class="text-red-600">*</span></label>
+            <span class="text-[11px] font-semibold text-emerald-700">UPI is selected by default</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {# UPI — DEFAULT #}
+            <label class="cursor-pointer block">
+              <input type="radio" name="mode" value="UPI" class="sr-only vs-mode-input" checked onchange="vsUpdateModeUI()">
+              <div class="vs-mode-card h-full p-3.5 rounded-xl border-2 border-gray-200 bg-white flex flex-col justify-between gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-extrabold text-sm text-[#0D3B26]">UPI QR</span>
+                  <span class="vs-mode-dot w-4 h-4 rounded-full border-2 border-gray-300 transition"></span>
+                </div>
+                <div>
+                  <span class="inline-block px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold uppercase tracking-wider">Default &bull; Auto-Verify</span>
+                  <p class="text-[11px] text-gray-600 mt-1.5 leading-snug">Opens live Counter UPI QR. Marks Paid only after real verification.</p>
+                </div>
+              </div>
+            </label>
+
+            {# Cash #}
+            <label class="cursor-pointer block">
+              <input type="radio" name="mode" value="Cash" class="sr-only vs-mode-input" onchange="vsUpdateModeUI()">
+              <div class="vs-mode-card h-full p-3.5 rounded-xl border-2 border-gray-200 bg-white flex flex-col justify-between gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-extrabold text-sm text-[#0D3B26]">Cash</span>
+                  <span class="vs-mode-dot w-4 h-4 rounded-full border-2 border-gray-300 transition"></span>
+                </div>
+                <div>
+                  <span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-extrabold uppercase tracking-wider">Counter Cash</span>
+                  <p class="text-[11px] text-gray-600 mt-1.5 leading-snug">Instant offline receipt PDF after counter confirmation.</p>
+                </div>
+              </div>
+            </label>
+
+            {# Cheque #}
+            <label class="cursor-pointer block">
+              <input type="radio" name="mode" value="Cheque" class="sr-only vs-mode-input" onchange="vsUpdateModeUI()">
+              <div class="vs-mode-card h-full p-3.5 rounded-xl border-2 border-gray-200 bg-white flex flex-col justify-between gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-extrabold text-sm text-[#0D3B26]">Cheque</span>
+                  <span class="vs-mode-dot w-4 h-4 rounded-full border-2 border-gray-300 transition"></span>
+                </div>
+                <div>
+                  <span class="inline-block px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 text-[9px] font-extrabold uppercase tracking-wider">Bank Cheque</span>
+                  <p class="text-[11px] text-gray-600 mt-1.5 leading-snug">Requires cheque number before issuing receipt.</p>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          {# Cheque Number Box (shown only for Cheque) #}
+          <div id="cpChequeWrap" class="hidden pt-1">
+            <label for="cpChequeNo" class="font-bold text-[#0D3B26] text-xs block mb-1">Cheque Number <span class="text-red-600">*</span></label>
+            <input type="text" name="cheque_no" id="cpChequeNo" maxlength="60" placeholder="Enter 6-digit cheque / DD number"
+              class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-mono font-bold">
+          </div>
+
+          {# Offline Gateway Warning when UPI is selected & gateway is offline #}
+          {% if not gateway_online %}
+          <div id="cpOfflineAlert" class="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-[11px] font-semibold">
+            UPI Auto-Verify gateway is currently offline. Submitting UPI will not mark the fee paid — switch to <strong>Cash</strong> or <strong>Cheque</strong> if collecting at the counter right now.
+          </div>
+          {% endif %}
+        </div>
+
+        <button type="submit" id="cpSubmitBtn"
+          class="w-full vs-btn-primary py-3.5 px-5 text-sm font-extrabold rounded-xl shadow-md shadow-emerald-900/15 flex items-center justify-center gap-2">
+          <span id="cpSubmitText">Generate Live UPI QR &amp; Collect</span>
+        </button>
+      </form>
+    </div>
+
+    {# Right Column: Live Summary Preview + Recent Custom Payments #}
+    <div class="lg:col-span-5 space-y-6">
+
+      {# Live Collection Summary Card #}
+      <div class="vs-card p-5 bg-gradient-to-br from-[#0D3B26] to-[#145337] text-white">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/15">
+          <div>
+            <div class="text-[10px] uppercase tracking-widest text-emerald-300 font-bold">Live Counter Preview</div>
+            <div class="text-base font-extrabold mt-0.5">Custom Payment Slip</div>
+          </div>
+          <span id="pvModeBadge" class="px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-100 text-[10px] font-extrabold uppercase">UPI QR</span>
+        </div>
+
+        <div class="space-y-2.5 mt-4 text-xs">
+          <div class="flex justify-between gap-3">
+            <span class="text-emerald-200/80">Student</span>
+            <span class="font-bold text-right" id="pvStudent">{{ preselected_student.name if preselected_student else 'Not selected yet' }}</span>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span class="text-emerald-200/80">Purpose</span>
+            <span class="font-bold text-right" id="pvPurpose">—</span>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span class="text-emerald-200/80">Verification</span>
+            <span class="font-semibold text-right text-emerald-200" id="pvVerify">Live UPI QR Auto-Verify</span>
+          </div>
+          <div class="pt-3 mt-2 border-t border-white/15 flex items-baseline justify-between">
+            <span class="text-emerald-200 font-semibold">Amount to Collect</span>
+            <span class="text-2xl font-extrabold text-amber-300" id="pvAmount">₹0.00</span>
+          </div>
+        </div>
+      </div>
+
+      {# Recent Custom Payments History #}
+      <div class="vs-card p-5">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="font-extrabold text-sm text-[#0D3B26]">Recent Custom Payments</h3>
+            <p class="text-[11px] text-gray-500">Latest ad-hoc fees &amp; counter collections</p>
+          </div>
+          <a href="{{ url_for('finance.upi_orders') }}" class="text-[11px] font-bold text-emerald-700 hover:underline">All UPI Orders &rarr;</a>
+        </div>
+
+        <div class="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
+          {% for item in recent_custom %}
+            <div class="p-3 rounded-xl border border-gray-100 bg-[#F7F6F2]/70 hover:bg-emerald-50/40 transition flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-bold text-[#0D3B26] truncate">{{ item.student_name }}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {% if item.status == 'Paid' %}bg-emerald-100 text-emerald-800{% elif item.status in ('Pending', 'Due', 'Partial') %}bg-amber-100 text-amber-800{% else %}bg-red-100 text-red-700{% endif %}">
+                    {{ item.status }}
+                  </span>
+                </div>
+                <div class="text-[11px] text-gray-600 truncate mt-0.5">{{ item.fee_label }}</div>
+                <div class="text-[10px] text-gray-400 font-mono mt-0.5">{{ item.invoice_no }} &bull; {{ item.mode }} &bull; {{ item.created_label }}</div>
+              </div>
+              <div class="text-right shrink-0 space-y-1">
+                <div class="font-extrabold text-sm text-[#0D3B26]">₹{{ "{:,.0f}".format(item.amount) }}</div>
+                {% if item.receipt_id %}
+                  <a href="{{ url_for('finance.receipt_pdf', receipt_id=item.receipt_id) }}" class="inline-block px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px] hover:bg-emerald-700">
+                    Receipt PDF
+                  </a>
+                {% elif item.upi_order_ref %}
+                  <a href="{{ url_for('finance.admin_upi_qr_view', order_ref=item.upi_order_ref) }}" class="inline-block px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-bold text-[10px] hover:bg-emerald-900">
+                    Open QR
+                  </a>
+                {% endif %}
+              </div>
+            </div>
+          {% else %}
+            <div class="p-6 text-center text-gray-400 border border-dashed border-gray-200 rounded-xl">
+              No custom payments collected yet. Use the form on the left to collect your first custom payment.
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const searchEl = document.getElementById('cpStudentSearch');
+  const listEl = document.getElementById('cpStudentList');
+  const noMatchEl = document.getElementById('cpNoMatch');
+  const studentIdEl = document.getElementById('cpStudentId');
+  const selCard = document.getElementById('cpSelectedCard');
+  const selName = document.getElementById('cpSelName');
+  const selMeta = document.getElementById('cpSelMeta');
+  const selFeeNote = document.getElementById('cpSelFeeNote');
+  const feeLabelEl = document.getElementById('cpFeeLabel');
+  const amountEl = document.getElementById('cpAmount');
+  const chequeWrap = document.getElementById('cpChequeWrap');
+  const chequeNoEl = document.getElementById('cpChequeNo');
+  const offlineAlert = document.getElementById('cpOfflineAlert');
+  const submitText = document.getElementById('cpSubmitText');
+
+  const pvStudent = document.getElementById('pvStudent');
+  const pvPurpose = document.getElementById('pvPurpose');
+  const pvAmount = document.getElementById('pvAmount');
+  const pvModeBadge = document.getElementById('pvModeBadge');
+  const pvVerify = document.getElementById('pvVerify');
+
+  function getSelectedMode() {
+    const checked = document.querySelector('input[name="mode"]:checked');
+    return checked ? checked.value : 'UPI';
+  }
+
+  function updatePreview() {
+    const mode = getSelectedMode();
+    const amt = parseFloat(amountEl.value || '0');
+    const amtStr = isNaN(amt) || amt <= 0 ? '₹0.00' : '₹' + amt.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    pvPurpose.textContent = (feeLabelEl.value || '').trim() || '—';
+    pvAmount.textContent = amtStr;
+    pvModeBadge.textContent = mode === 'UPI' ? 'UPI QR' : mode;
+
+    if (mode === 'UPI') {
+      pvVerify.textContent = 'Live UPI QR Auto-Verify';
+      submitText.textContent = amt > 0 ? ('Generate Live UPI QR & Collect ' + amtStr) : 'Generate Live UPI QR & Collect';
+      chequeWrap.classList.add('hidden');
+      if (chequeNoEl) chequeNoEl.required = false;
+      if (offlineAlert) offlineAlert.classList.remove('hidden');
+    } else if (mode === 'Cash') {
+      pvVerify.textContent = 'Admin Counter Cash Confirmation';
+      submitText.textContent = amt > 0 ? ('Confirm & Collect Cash ' + amtStr) : 'Confirm & Collect Cash';
+      chequeWrap.classList.add('hidden');
+      if (chequeNoEl) chequeNoEl.required = false;
+      if (offlineAlert) offlineAlert.classList.add('hidden');
+    } else {
+      pvVerify.textContent = 'Cheque No + Admin Confirmation';
+      submitText.textContent = amt > 0 ? ('Confirm & Record Cheque ' + amtStr) : 'Confirm & Record Cheque';
+      chequeWrap.classList.remove('hidden');
+      if (chequeNoEl) chequeNoEl.required = true;
+      if (offlineAlert) offlineAlert.classList.add('hidden');
+    }
+  }
+
+  window.vsUpdateModeUI = updatePreview;
+
+  window.vsPickStudent = function(btn) {
+    document.querySelectorAll('.vs-student-row').forEach(r => r.classList.remove('is-selected'));
+    btn.classList.add('is-selected');
+    studentIdEl.value = btn.dataset.id;
+    selName.textContent = btn.dataset.name;
+    selMeta.textContent = btn.dataset.meta;
+    selFeeNote.textContent = 'Already Paid: ₹' + btn.dataset.paid + ' • Current Due: ₹' + btn.dataset.due + ' • Custom payment enabled';
+    pvStudent.textContent = btn.dataset.name;
+    selCard.classList.remove('hidden');
+    listEl.classList.add('hidden');
+    noMatchEl.classList.add('hidden');
+    searchEl.value = '';
+  };
+
+  window.vsClearStudent = function() {
+    studentIdEl.value = '';
+    selCard.classList.add('hidden');
+    listEl.classList.remove('hidden');
+    pvStudent.textContent = 'Not selected yet';
+    document.querySelectorAll('.vs-student-row').forEach(r => { r.classList.remove('is-selected', 'hidden'); });
+    searchEl.focus();
+  };
+
+  window.vsSetPurpose = function(label) {
+    feeLabelEl.value = label;
+    updatePreview();
+    amountEl.focus();
+  };
+
+  window.vsSetAmount = function(val) {
+    amountEl.value = Number(val).toFixed(2);
+    updatePreview();
+  };
+
+  window.vsValidateCustomPay = function(form) {
+    if (!studentIdEl.value) {
+      alert('Please select a student first.');
+      listEl.classList.remove('hidden');
+      searchEl.focus();
+      return false;
+    }
+    const amt = parseFloat(amountEl.value || '0');
+    if (isNaN(amt) || amt <= 0) {
+      alert('Please enter a valid payment amount greater than ₹0.');
+      amountEl.focus();
+      return false;
+    }
+    const mode = getSelectedMode();
+    if (mode === 'Cheque' && !(chequeNoEl.value || '').trim()) {
+      alert('Please enter the Cheque Number.');
+      chequeNoEl.focus();
+      return false;
+    }
+    if (mode === 'Cash' || mode === 'Cheque') {
+      const stName = pvStudent.textContent || 'this student';
+      const purpose = (feeLabelEl.value || '').trim();
+      return confirm('Confirm ' + mode + ' collection of ₹' + amt.toLocaleString('en-IN', {minimumFractionDigits: 2}) + ' from ' + stName + ' for "' + purpose + '"?\n\nA verified receipt will be generated immediately.');
+    }
+    return true;
+  };
+
+  searchEl.addEventListener('input', function() {
+    const q = (this.value || '').trim().toLowerCase();
+    listEl.classList.remove('hidden');
+    let visible = 0;
+    document.querySelectorAll('.vs-student-row').forEach(row => {
+      const match = !q || (row.dataset.search || '').includes(q);
+      row.classList.toggle('hidden', !match);
+      if (match) visible++;
+    });
+    noMatchEl.classList.toggle('hidden', visible > 0);
+  });
+
+  feeLabelEl.addEventListener('input', updatePreview);
+  amountEl.addEventListener('input', updatePreview);
+  updatePreview();
+})();
+</script>
+{% endblock %}

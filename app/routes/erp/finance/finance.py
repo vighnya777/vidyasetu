@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, datetime
 from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import current_user
@@ -862,3 +863,217 @@ def admin_upi_submit_utr(order_ref):
         else:
             flash("UTR saved. Check the confirmation box to settle immediately if verified in your bank app.", "info")
     return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
+
+
+@finance_bp.route("/custom-payment", methods=["GET", "POST"])
+@roles_required("school_admin", "accountant")
+def custom_payment():
+    """Dedicated admin counter to collect custom / ad-hoc payments from any student
+    (even when all regular fee invoices are already Paid), defaulting to live UPI QR."""
+    sid = current_school_id()
+
+    if request.method == "POST":
+        student_id = request.form.get("student_id", type=int)
+        fee_label = (request.form.get("fee_label") or "").strip()
+        amount = request.form.get("amount", type=float)
+        mode = (request.form.get("mode") or "UPI").strip()
+        cheque_no = (request.form.get("cheque_no") or "").strip()
+        remarks = (request.form.get("remarks") or "").strip()
+
+        student = Student.query.filter_by(id=student_id, school_id=sid).first() if student_id else None
+        if not student:
+            flash("Please select a valid student.", "danger")
+            return redirect(url_for("finance.custom_payment"))
+        if not fee_label:
+            flash("Please enter a payment purpose / fee label.", "danger")
+            return redirect(url_for("finance.custom_payment", student_id=student.id))
+        if amount is None or amount <= 0 or amount > 5000000:
+            flash("Please enter a valid amount between ₹1 and ₹50,00,000.", "danger")
+            return redirect(url_for("finance.custom_payment", student_id=student.id))
+
+        mode_norm = mode.upper()
+        if mode_norm not in ("UPI", "CASH", "CHEQUE"):
+            mode_norm = "UPI"
+            mode = "UPI"
+        elif mode_norm == "CASH":
+            mode = "Cash"
+        elif mode_norm == "CHEQUE":
+            mode = "Cheque"
+        else:
+            mode = "UPI"
+
+        if mode == "Cheque" and not cheque_no:
+            flash("Please enter a Cheque Number to record a Cheque payment.", "danger")
+            return redirect(url_for("finance.custom_payment", student_id=student.id))
+
+        # Generate collision-safe custom invoice number
+        year = datetime.utcnow().year
+        inv_no = f"CINV-{year}-{secrets.token_hex(3).upper()}"
+        while Invoice.query.filter_by(invoice_no=inv_no).first():
+            inv_no = f"CINV-{year}-{secrets.token_hex(3).upper()}"
+
+        inv = Invoice(
+            school_id=sid,
+            invoice_no=inv_no,
+            student_id=student.id,
+            fee_label=fee_label[:120],
+            total_amount=round(amount, 2),
+            discount_amount=0.0,
+            late_fee=0.0,
+            paid_amount=0.0,
+            due_date=date.today(),
+            status="Due",
+        )
+        db.session.add(inv)
+        db.session.flush()
+
+        # UPI (Default): Never mark Paid without live UPI QR / Auto-Verify settlement
+        if mode == "UPI":
+            try:
+                order = create_upi_order(
+                    g.school,
+                    inv,
+                    redirect_url=url_for("finance.custom_payment", _external=True),
+                    custom_amount=round(amount, 2),
+                )
+            except UPIGatewayOfflineError as exc:
+                db.session.rollback()
+                flash(f"UPI Payment Currently Offline: {exc}", "danger")
+                return redirect(url_for("finance.custom_payment", student_id=student.id))
+            log_audit(
+                "CREATE_CUSTOM_UPI_PAYMENT",
+                "UPIPaymentOrder",
+                order.id,
+                f"Custom UPI QR {order.order_ref} for {student.full_name} ({inv.invoice_no}) — {fee_label} INR {order.amount:.2f}",
+            )
+            flash(
+                f"Live UPI QR generated for {student.full_name} ({fee_label}). Ask the student to scan & pay below.",
+                "info",
+            )
+            return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
+
+        # Verified offline Cash / Cheque counter collection
+        _, receipt, _ = record_payment_and_receipt(
+            inv,
+            amount=round(amount, 2),
+            mode=mode,
+            gateway="Offline",
+            collected_by=current_user.id,
+            cheque_no=cheque_no,
+            remarks=remarks or f"Custom payment: {fee_label}",
+        )
+        log_audit(
+            "COLLECT_CUSTOM_FEE",
+            "Receipt",
+            receipt.id,
+            f"Custom {mode} payment {receipt.receipt_no} for {student.full_name} ({inv.invoice_no}) — {fee_label} INR {amount:.2f}",
+        )
+        flash(
+            f"Custom {mode} payment of ₹{amount:,.2f} recorded for {student.full_name}! Receipt {receipt.receipt_no} ready.",
+            "success",
+        )
+        return redirect(url_for("finance.custom_payment", paid_receipt=receipt.receipt_no))
+
+    # GET: Render Custom Payment Terminal
+    students = Student.query.filter_by(school_id=sid, status="Active").order_by(Student.first_name.asc(), Student.roll_number.asc()).all()
+    all_invoices = Invoice.query.filter_by(school_id=sid).all()
+
+    paid_by_student = {}
+    due_by_student = {}
+    for inv in all_invoices:
+        paid_by_student[inv.student_id] = paid_by_student.get(inv.student_id, 0.0) + float(inv.paid_amount or 0.0)
+        if inv.status in ("Due", "Partial", "Pending"):
+            due_by_student[inv.student_id] = due_by_student.get(inv.student_id, 0.0) + float(inv.balance_due or 0.0)
+
+    students_data = []
+    preselected_student_id = request.args.get("student_id", type=int)
+    preselected_student = None
+    for st in students:
+        entry = {
+            "id": st.id,
+            "name": st.full_name,
+            "roll_number": st.roll_number or "-",
+            "admission_no": st.admission_no or "-",
+            "class_section": st.class_section or "-",
+            "total_paid": round(paid_by_student.get(st.id, 0.0), 2),
+            "total_due": round(due_by_student.get(st.id, 0.0), 2),
+        }
+        students_data.append(entry)
+        if preselected_student_id and st.id == preselected_student_id:
+            preselected_student = entry
+
+    # Recent custom invoices (CINV-*)
+    custom_invoices = (
+        Invoice.query.filter(Invoice.school_id == sid, Invoice.invoice_no.like("CINV-%"))
+        .order_by(Invoice.created_at.desc())
+        .limit(25)
+        .all()
+    )
+    custom_inv_ids = [ci.id for ci in custom_invoices]
+    upi_by_inv = {}
+    if custom_inv_ids:
+        for uo in (
+            UPIPaymentOrder.query.filter(
+                UPIPaymentOrder.school_id == sid,
+                UPIPaymentOrder.invoice_id.in_(custom_inv_ids),
+            )
+            .order_by(UPIPaymentOrder.created_at.desc())
+            .all()
+        ):
+            if uo.invoice_id not in upi_by_inv:
+                upi_by_inv[uo.invoice_id] = uo
+
+    today_dt = date.today()
+    today_custom_total = 0.0
+    pending_custom_upi = 0
+    recent_custom = []
+    for ci in custom_invoices:
+        uo = upi_by_inv.get(ci.id)
+        verified_rec = None
+        pay_mode = "UPI"
+        for p in (ci.payments or []):
+            if p.receipt and is_receipt_verified(p.receipt):
+                verified_rec = p.receipt
+                pay_mode = p.mode or "Offline"
+                break
+        if verified_rec and ci.created_at and ci.created_at.date() == today_dt:
+            today_custom_total += float(verified_rec.amount or 0.0)
+        if uo and uo.status in ("Pending", "UnderReview"):
+            pending_custom_upi += 1
+            pay_mode = "UPI"
+        recent_custom.append({
+            "invoice_no": ci.invoice_no,
+            "student_name": ci.student.full_name if ci.student else "Student",
+            "fee_label": ci.fee_label,
+            "amount": float(ci.total_amount or 0.0),
+            "status": "Paid" if verified_rec else (uo.status if uo else ci.status),
+            "mode": pay_mode,
+            "receipt_id": verified_rec.id if verified_rec else None,
+            "upi_order_ref": uo.order_ref if (uo and uo.status in ("Pending", "UnderReview")) else None,
+            "created_label": ci.created_at.strftime("%d %b, %I:%M %p") if ci.created_at else "",
+        })
+
+    total_custom_count = Invoice.query.filter(Invoice.school_id == sid, Invoice.invoice_no.like("CINV-%")).count()
+
+    paid_receipt_no = (request.args.get("paid_receipt") or "").strip()
+    paid_receipt = None
+    if paid_receipt_no:
+        rec = Receipt.query.filter_by(school_id=sid, receipt_no=paid_receipt_no).first()
+        if rec and is_receipt_verified(rec):
+            paid_receipt = rec
+
+    gw_health = get_upi_gateway_health(g.school)
+    gateway_online = bool(gw_health.get("live_ready") or gw_health.get("online") or gw_health.get("ok"))
+
+    return render_template(
+        "admin/custom_payment.html",
+        students_data=students_data,
+        preselected_student_id=preselected_student_id,
+        preselected_student=preselected_student,
+        recent_custom=recent_custom,
+        today_custom_total=round(today_custom_total, 2),
+        total_custom_count=total_custom_count,
+        pending_custom_upi=pending_custom_upi,
+        paid_receipt=paid_receipt,
+        gateway_online=gateway_online,
+    )
