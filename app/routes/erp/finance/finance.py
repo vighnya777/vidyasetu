@@ -17,10 +17,11 @@ from app.models import (
 from app.services.system.audit_service import log_audit
 from app.services.documents.export_service import generate_excel_bytes
 from app.models import UPIPaymentOrder, UPIWebhookLog
-from app.services.billing.payments import record_payment_and_receipt
+from app.services.billing.payments import is_receipt_verified, record_payment_and_receipt
 from app.services.billing.upi_gateway import (
     cancel_upi_order,
     check_upi_order_status,
+    UPIGatewayOfflineError,
     create_upi_order,
     find_duplicate_utr,
     generate_upi_qr_data_uri,
@@ -240,12 +241,16 @@ def collect_offline(inv_id):
 
     # Never mark UPI payments Paid without real UPI QR / Auto-Verify verification
     if mode.upper() == "UPI":
-        order = create_upi_order(
-            g.school,
-            inv,
-            redirect_url=url_for("finance.upi_orders", _external=True),
-            custom_amount=amount,
-        )
+        try:
+            order = create_upi_order(
+                g.school,
+                inv,
+                redirect_url=url_for("finance.upi_orders", _external=True),
+                custom_amount=amount,
+            )
+        except UPIGatewayOfflineError as exc:
+            flash(f"UPI Payment Currently Offline: {exc}", "danger")
+            return redirect(url_for("finance.index"))
         log_audit(
             "GENERATE_ADMIN_UPI_QR",
             "UPIPaymentOrder",
@@ -760,12 +765,16 @@ def generate_admin_upi_qr():
         flash(f"Invoice {inv.invoice_no} is already fully paid.", "info")
         return redirect(url_for("finance.index"))
     custom_amt = request.form.get("amount", type=float)
-    order = create_upi_order(
-        g.school,
-        inv,
-        redirect_url=url_for("finance.upi_orders", _external=True),
-        custom_amount=custom_amt,
-    )
+    try:
+        order = create_upi_order(
+            g.school,
+            inv,
+            redirect_url=url_for("finance.upi_orders", _external=True),
+            custom_amount=custom_amt,
+        )
+    except UPIGatewayOfflineError as exc:
+        flash(f"UPI Payment Currently Offline: {exc}", "danger")
+        return redirect(url_for("finance.index"))
     log_audit(
         "GENERATE_ADMIN_UPI_QR",
         "UPIPaymentOrder",
@@ -799,20 +808,24 @@ def admin_upi_qr_view(order_ref):
 def admin_upi_qr_status(order_ref):
     sid = current_school_id()
     order = UPIPaymentOrder.query.filter_by(school_id=sid, order_ref=order_ref).first_or_404()
+    st = {}
     if order.status in ("Pending", "UnderReview"):
-        check_upi_order_status(order)
+        st = check_upi_order_status(order) or {}
     receipt_id = None
-    if order.receipt_no:
+    verified_receipt_no = ""
+    if order.status == "Paid" and order.receipt_no:
         rec = Receipt.query.filter_by(school_id=sid, receipt_no=order.receipt_no).first()
-        if rec:
+        if rec and is_receipt_verified(rec):
             receipt_id = rec.id
+            verified_receipt_no = rec.receipt_no
     return jsonify({
         "order_ref": order.order_ref,
         "status": order.status,
         "amount": order.amount,
         "utr_number": order.utr_number,
-        "receipt_no": order.receipt_no,
+        "receipt_no": verified_receipt_no,
         "receipt_id": receipt_id,
+        "gateway_online": st.get("gateway_online", True),
     })
 
 

@@ -1594,7 +1594,7 @@ def student_download_homework(hw_id):
 @portals_bp.route("/student/fees/<int:invoice_id>/pay", methods=["POST"])
 @login_required
 def student_pay_fee_upi(invoice_id):
-    from app.services.billing.upi_gateway import create_upi_order
+    from app.services.billing.upi_gateway import UPIGatewayOfflineError, create_upi_order
     sid = current_school_id()
     st = _resolve_portal_student(sid)
     if not st:
@@ -1603,11 +1603,19 @@ def student_pay_fee_upi(invoice_id):
     if inv.balance_due <= 0:
         flash("This invoice is already paid.", "info")
         return redirect(url_for("portals.student_dashboard") + "#fees")
-    order = create_upi_order(
-        g.school,
-        inv,
-        redirect_url=url_for("portals.student_dashboard", _external=True) + "#fees",
-    )
+    try:
+        order = create_upi_order(
+            g.school,
+            inv,
+            redirect_url=url_for("portals.student_dashboard", _external=True) + "#fees",
+        )
+    except UPIGatewayOfflineError as exc:
+        return render_template(
+            "public/upi_offline.html",
+            reason=str(exc),
+            retry_url=url_for("portals.student_dashboard") + "#fees",
+            back_url=url_for("portals.student_dashboard") + "#fees",
+        ), 503
     session["active_upi_order_ref"] = order.order_ref
     session["verified_fee_student_id"] = st.id
     return redirect(url_for("public.upi_checkout", order_ref=order.order_ref))
@@ -1622,7 +1630,11 @@ def student_fee_receipt_pdf(receipt_id):
     if not st:
         abort(403)
     # Strictly IDOR-proof
+    from app.services.billing.payments import is_receipt_verified
     rec = Receipt.query.filter_by(id=receipt_id, school_id=sid, student_id=st.id).first_or_404()
+    if not is_receipt_verified(rec):
+        flash("Receipt PDF is only available after verified payment confirmation.", "danger")
+        return redirect(url_for("portals.student_dashboard") + "#fees")
     buf = generate_fee_receipt_pdf(g.school, rec)
     return send_file(buf, mimetype="application/pdf", as_attachment=True, download_name=f"{rec.receipt_no}.pdf")
 

@@ -19,6 +19,7 @@ import base64
 import hashlib
 import hmac
 import io
+import os
 import json
 import secrets
 import time
@@ -33,6 +34,10 @@ from app.core.config.settings import Config
 from app.core.runtime.extensions import db
 from flask import current_app
 from app.models import Invoice, Payment, UPIPaymentOrder, UPIWebhookLog
+
+
+class UPIGatewayOfflineError(RuntimeError):
+    """Raised when the live UPI Auto-Verify gateway is unconfigured, offline, or unreachable."""
 
 
 def find_duplicate_utr(utr: str, exclude_order_id=None, exclude_invoice_id=None):
@@ -110,7 +115,7 @@ def get_upi_gateway_health(timeout: int = 5) -> dict:
         return {"configured": True, "online": False, "mode": "Offline", "error": str(exc)[:180]}
 
 
-def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_amount: float = None) -> UPIPaymentOrder:
+def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_amount: float = None, require_live: bool = True) -> UPIPaymentOrder:
     """Create a fresh UPI payment order via UPI Auto-Verify (POST /api/orders) with legacy & Direct UPI fallbacks."""
     balance = round(float(invoice.balance_due), 2)
     if custom_amount is not None and float(custom_amount) > 0:
@@ -142,6 +147,13 @@ def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_am
     upi_uri = ""
     provider_mode = "DirectUPI"
 
+    allow_direct = os.environ.get("ALLOW_DIRECT_UPI_FALLBACK", "").strip() == "1"
+    if require_live and not Config.upi_gateway_live() and not allow_direct:
+        raise UPIGatewayOfflineError(
+            "Online UPI payment verification is currently offline / not available. Please try again later or pay at the campus counter."
+        )
+
+    gateway_error_msg = ""
     if Config.upi_gateway_live():
         # 1. Primary: UPI Auto-Verify REST API (POST /api/orders)
         auto_verify_payload = {
@@ -212,20 +224,28 @@ def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_am
                     payment_url = str(data2.get("payment_url") or data2.get("checkout_url") or "")
                     upi_uri = str(data2.get("upi_intent") or data2.get("upi_uri") or data2.get("qr_string") or "")
                     provider_mode = "UPIGateway"
-                except Exception:
+                except Exception as exc2:
+                    gateway_error_msg = str(exc2)[:160]
                     provider_mode = "DirectUPI"
             else:
+                gateway_error_msg = f"HTTP {http_exc.code}"
                 try:
                     current_app.logger.warning("UPI Auto-Verify HTTP %s on /api/orders for %s", http_exc.code, order_ref)
                 except Exception:
                     pass
                 provider_mode = "DirectUPI"
         except Exception as exc:
+            gateway_error_msg = str(exc)[:160]
             try:
-                current_app.logger.warning("UPI Auto-Verify /api/orders failed for %s: %s", order_ref, str(exc)[:180])
+                current_app.logger.warning("UPI Auto-Verify /api/orders failed for %s: %s", order_ref, gateway_error_msg)
             except Exception:
                 pass
             provider_mode = "DirectUPI"
+
+        if require_live and provider_mode == "DirectUPI" and not allow_direct:
+            raise UPIGatewayOfflineError(
+                "UPI payment verification server is currently offline or unreachable. Please try again in a moment."
+            )
 
     if not upi_uri:
         vpa = Config.UPI_MERCHANT_VPA or "vidyasetu@upi"
@@ -427,6 +447,7 @@ def check_upi_order_status(order: UPIPaymentOrder) -> dict:
     and automatically settles the invoice as soon as payment is confirmed.
     """
     now = datetime.utcnow()
+    gateway_online = True
 
     if order.status in ("Pending", "UnderReview") and order.provider_mode in ("UPIAutoVerify", "UPIGateway") and Config.upi_gateway_live():
         lookup_id = order.gateway_order_id or order.order_ref
@@ -453,7 +474,7 @@ def check_upi_order_status(order: UPIPaymentOrder) -> dict:
                 order.status = "Failed"
                 db.session.commit()
         except Exception:
-            pass
+            gateway_online = False
 
     if order.status == "Pending" and order.expires_at and now > order.expires_at:
         order.status = "Expired"
@@ -468,6 +489,7 @@ def check_upi_order_status(order: UPIPaymentOrder) -> dict:
         "payment_url": order.payment_url or "",
         "expires_in_seconds": rem_secs,
         "provider_mode": order.provider_mode,
+        "gateway_online": gateway_online,
     }
 
 

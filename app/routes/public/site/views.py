@@ -39,9 +39,10 @@ from app.models import (
 from app.services.messaging.channels import normalize_indian_mobile, send_whatsapp
 from app.services.messaging.otp_service import request_email_otp, verify_email_otp
 from app.models import UPIPaymentOrder
-from app.services.billing.payments import record_payment_and_receipt
+from app.services.billing.payments import is_receipt_verified, record_payment_and_receipt
 from app.services.billing.upi_gateway import (
     check_upi_order_status,
+    UPIGatewayOfflineError,
     create_upi_order,
     find_duplicate_utr,
     generate_upi_qr_data_uri,
@@ -534,11 +535,19 @@ def pay_fees():
             if not inv or inv.balance_due <= 0:
                 flash("Invoice not found or already paid.", "warning")
             else:
-                order = create_upi_order(
-                    school,
-                    inv,
-                    redirect_url=url_for("public.pay_fees", _external=True),
-                )
+                try:
+                    order = create_upi_order(
+                        school,
+                        inv,
+                        redirect_url=url_for("public.pay_fees", _external=True),
+                    )
+                except UPIGatewayOfflineError as exc:
+                    return render_template(
+                        "public/upi_offline.html",
+                        reason=str(exc),
+                        retry_url=url_for("public.pay_fees"),
+                        back_url=url_for("public.home"),
+                    ), 503
                 session["active_upi_order_ref"] = order.order_ref
                 return redirect(url_for("public.upi_checkout", order_ref=order.order_ref))
 
@@ -763,6 +772,9 @@ def payment_success(receipt_no):
     if not allowed:
         flash("Please verify your Email OTP on the Pay Fees page to view this receipt.", "warning")
         return redirect(url_for("public.pay_fees"))
+    if not is_receipt_verified(receipt):
+        flash("Payment is not verified yet. Confirmation is only shown after verified payment settlement.", "danger")
+        return redirect(url_for("public.pay_fees"))
     return render_template("public/payment_success.html", receipt=receipt)
 
 
@@ -776,6 +788,9 @@ def download_receipt_pdf(receipt_no):
     )
     if not allowed:
         flash("Please verify your Email OTP on the Pay Fees page to download this receipt.", "warning")
+        return redirect(url_for("public.pay_fees"))
+    if not is_receipt_verified(receipt):
+        flash("Receipt PDF cannot be downloaded until payment is verified.", "danger")
         return redirect(url_for("public.pay_fees"))
     pdf_buf = generate_fee_receipt_pdf(g.school, receipt)
     return send_file(

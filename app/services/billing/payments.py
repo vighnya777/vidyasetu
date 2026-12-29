@@ -106,3 +106,25 @@ def record_payment_and_receipt(
         db.session.commit()
 
     return payment, receipt, True
+
+
+def is_receipt_verified(receipt: Receipt) -> bool:
+    """Strictly verify that a receipt is backed by a verified, successful payment before showing success or PDF."""
+    if not receipt:
+        return False
+    pay = getattr(receipt, "payment", None)
+    if not pay:
+        pay = db.session.get(Payment, receipt.payment_id) if receipt.payment_id else None
+    if not pay or (pay.status or "").strip() != "Success":
+        return False
+    if (pay.gateway or "").strip().lower() == "mock":
+        return False
+    mode_low = (pay.mode or receipt.mode or "").strip().lower()
+    if "upi" in mode_low:
+        from app.models import UPIPaymentOrder
+        ord_row = UPIPaymentOrder.query.filter_by(receipt_no=receipt.receipt_no).first()
+        if ord_row:
+            return ord_row.status == "Paid"
+        # Legacy UPI receipts without an order row must still have a non-empty verified reference
+        return bool((pay.gateway_payment_id or "").strip())
+    return True
