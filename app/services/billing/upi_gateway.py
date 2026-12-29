@@ -1,13 +1,18 @@
 """
-VidyaSetu UPI Payment Gateway Integration (compatible with mynkdev-21/upi-gateway).
+VidyaSetu UPI Payment Gateway Integration.
 
-Supports:
-1. Live UPI Gateway API (POST /api/v1/orders, GET /api/v1/orders/<id>) with
-   dynamic QR, UPI intent links, hosted checkout, and automatic payment detection.
-2. Timestamped HMAC-SHA256 signed webhooks (`t=<unix_ts>,v1=<hex_sig>`) with
-   5-minute replay tolerance and event_id / event_sequence idempotency.
-3. Direct UPI VPA fallback (dynamic NPCI `upi://pay` QR + mobile intent + 12-digit UTR
-   submission and admin review) when an external gateway URL is not configured.
+Primary: Self-hosted UPI Auto-Verify REST API (https://vidyasetu-upi-auto-verify.onrender.com/docs)
+  - Auth: `X-API-Key` header (+ optional `Idempotency-Key`)
+  - Health: `GET /api/health`
+  - Create order: `POST /api/orders` (`reference_id`, `payer_name`, `payer_contact`, `amount`, `return_url`)
+  - Check status: `GET /api/orders/<order_id>`
+  - Submit UTR:   `POST /api/orders/<order_id>/utr`
+  - Cancel order: `POST /api/orders/<order_id>/cancel`
+  - Webhooks:     `X-UPIVerify-Event`, `X-UPIVerify-Timestamp`, `X-UPIVerify-Signature: sha256=<hex>`
+
+Fallbacks:
+  - Legacy `POST /api/v1/orders` & `GET /api/v1/orders/<id>` (if upstream returns 404 on `/api/orders`)
+  - Direct UPI VPA QR (`upi://pay?...`) + manual UTR review when no external gateway URL/key is configured
 """
 
 import base64
@@ -17,6 +22,7 @@ import io
 import json
 import secrets
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -29,7 +35,7 @@ from app.models import Invoice, UPIPaymentOrder
 from app.services.billing.payments import record_payment_and_receipt
 
 
-def build_npci_upi_uri(vpa: str, payee_name: str, amount: float, order_ref: str, note: str = "School Fee") -> str:
+def build_npci_upi_uri(vpa: str, payee_name: str, amount: float, order_ref: str, note: str = "College Fee") -> str:
     params = {
         "pa": vpa.strip(),
         "pn": (payee_name or "VidyaSetu")[:40],
@@ -52,37 +58,62 @@ def generate_upi_qr_data_uri(upi_uri: str) -> str:
     return f"data:image/png;base64,{b64}"
 
 
-def _gateway_headers() -> dict:
-    return {
+def _gateway_headers(idempotency_key: str = "") -> dict:
+    headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
         "X-API-Key": Config.UPI_GATEWAY_API_KEY,
-        "X-API-Secret": Config.UPI_GATEWAY_API_SECRET,
-        "Authorization": f"Bearer {Config.UPI_GATEWAY_API_KEY}",
         "User-Agent": "VidyaSetu-ERP/1.0",
     }
+    if idempotency_key:
+        headers["Idempotency-Key"] = str(idempotency_key)[:120]
+    if Config.UPI_GATEWAY_API_SECRET:
+        headers["X-API-Secret"] = Config.UPI_GATEWAY_API_SECRET
+        headers["Authorization"] = f"Bearer {Config.UPI_GATEWAY_API_KEY}"
+    return headers
+
+
+def get_upi_gateway_health(timeout: int = 5) -> dict:
+    """Check public GET /api/health on the configured UPI Auto-Verify gateway."""
+    if not Config.upi_gateway_live():
+        return {"configured": False, "online": False, "mode": "Direct UPI"}
+    endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/health"
+    try:
+        req = urllib.request.Request(endpoint, headers={"Accept": "application/json", "User-Agent": "VidyaSetu-ERP/1.0"}, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        return {
+            "configured": True,
+            "online": resp.status == 200,
+            "mode": "UPI Auto-Verify",
+            "details": data,
+        }
+    except Exception as exc:
+        return {"configured": True, "online": False, "mode": "Offline", "error": str(exc)[:180]}
 
 
 def create_upi_order(school, invoice: Invoice, redirect_url: str = "") -> UPIPaymentOrder:
-    """Create a fresh UPI payment order via mynkdev-21/upi-gateway or Direct UPI fallback."""
+    """Create a fresh UPI payment order via UPI Auto-Verify (POST /api/orders) with legacy & Direct UPI fallbacks."""
     amount = round(float(invoice.balance_due), 2)
     order_ref = f"VS-UPI-{datetime.utcnow().strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}"
     expiry_mins = max(5, int(Config.UPI_ORDER_EXPIRY_MINUTES or 15))
     expires_at = datetime.utcnow() + timedelta(minutes=expiry_mins)
 
     student = invoice.student
-    parent = student.primary_parent if student else None
-    cust_name = student.full_name if student else "Student"
+    parent = getattr(student, "primary_parent", None) if student else None
+    cust_name = (student.full_name if student else "Student")[:100]
     cust_email = (
-        (getattr(parent, "email", "") if parent else "")
-        or getattr(student, "email", "")
-        or "parent@vidyasetu.in"
+        (getattr(student, "email", "") if student else "")
+        or (getattr(parent, "email", "") if parent else "")
+        or "student@vidyasetu.in"
     )
     cust_mobile = (
-        (getattr(parent, "whatsapp_number", "") if parent else "")
+        (getattr(student, "phone", "") if student else "")
+        or (getattr(parent, "whatsapp_number", "") if parent else "")
         or (getattr(parent, "primary_mobile", "") if parent else "")
-        or "9999999999"
+        or ""
     )
+    payer_contact = cust_email or cust_mobile
 
     gateway_order_id = ""
     payment_url = ""
@@ -90,49 +121,80 @@ def create_upi_order(school, invoice: Invoice, redirect_url: str = "") -> UPIPay
     provider_mode = "DirectUPI"
 
     if Config.upi_gateway_live():
-        endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/v1/orders"
-        payload = {
-            "amount": amount,
-            "client_txn_id": order_ref,
-            "order_id": order_ref,
-            "p_info": f"{invoice.fee_label} ({invoice.invoice_no})",
-            "customer_name": cust_name,
-            "customer_email": cust_email,
-            "customer_mobile": cust_mobile,
-            "redirect_url": redirect_url,
-            "metadata": {
-                "invoice_id": invoice.id,
-                "invoice_no": invoice.invoice_no,
-                "school_id": invoice.school_id,
-                "student_id": invoice.student_id,
-            },
+        # 1. Primary: UPI Auto-Verify REST API (POST /api/orders)
+        auto_verify_payload = {
+            "reference_id": order_ref,
+            "payer_name": cust_name,
+            "payer_contact": payer_contact,
+            "amount": f"{amount:.2f}",
+            "return_url": redirect_url,
         }
         try:
             req = urllib.request.Request(
-                endpoint,
-                data=json.dumps(payload).encode("utf-8"),
-                headers=_gateway_headers(),
+                f"{Config.UPI_GATEWAY_BASE_URL}/api/orders",
+                data=json.dumps(auto_verify_payload).encode("utf-8"),
+                headers=_gateway_headers(idempotency_key=order_ref),
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with urllib.request.urlopen(req, timeout=15) as resp:
                 body = json.loads(resp.read().decode("utf-8") or "{}")
             data = body.get("data") if isinstance(body.get("data"), dict) else body
             gateway_order_id = str(
-                data.get("order_id")
-                or data.get("id")
-                or data.get("reference")
-                or order_ref
+                data.get("order_id") or data.get("id") or order_ref
             )
-            payment_url = str(data.get("payment_url") or data.get("checkout_url") or "")
+            payment_url = str(
+                data.get("pay_url") or data.get("payment_url") or data.get("checkout_url") or ""
+            )
             upi_uri = str(
-                data.get("upi_intent")
-                or data.get("upi_uri")
-                or data.get("qr_string")
-                or ""
+                data.get("upi_uri") or data.get("upi_intent") or data.get("qr_string") or ""
             )
-            provider_mode = "UPIGateway"
+            unique_amt = data.get("unique_amount")
+            if unique_amt is not None:
+                try:
+                    amount = round(float(unique_amt), 2)
+                except (TypeError, ValueError):
+                    pass
+            provider_mode = "UPIAutoVerify"
+        except urllib.error.HTTPError as http_exc:
+            if http_exc.code == 404:
+                # 2. Fallback: legacy POST /api/v1/orders
+                legacy_payload = {
+                    "amount": amount,
+                    "client_txn_id": order_ref,
+                    "order_id": order_ref,
+                    "p_info": f"{invoice.fee_label} ({invoice.invoice_no})",
+                    "customer_name": cust_name,
+                    "customer_email": cust_email,
+                    "customer_mobile": cust_mobile or "9999999999",
+                    "redirect_url": redirect_url,
+                    "metadata": {
+                        "invoice_id": invoice.id,
+                        "invoice_no": invoice.invoice_no,
+                        "school_id": invoice.school_id,
+                        "student_id": invoice.student_id,
+                    },
+                }
+                try:
+                    req2 = urllib.request.Request(
+                        f"{Config.UPI_GATEWAY_BASE_URL}/api/v1/orders",
+                        data=json.dumps(legacy_payload).encode("utf-8"),
+                        headers=_gateway_headers(idempotency_key=order_ref),
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req2, timeout=12) as resp2:
+                        body2 = json.loads(resp2.read().decode("utf-8") or "{}")
+                    data2 = body2.get("data") if isinstance(body2.get("data"), dict) else body2
+                    gateway_order_id = str(
+                        data2.get("order_id") or data2.get("id") or data2.get("reference") or order_ref
+                    )
+                    payment_url = str(data2.get("payment_url") or data2.get("checkout_url") or "")
+                    upi_uri = str(data2.get("upi_intent") or data2.get("upi_uri") or data2.get("qr_string") or "")
+                    provider_mode = "UPIGateway"
+                except Exception:
+                    provider_mode = "DirectUPI"
+            else:
+                provider_mode = "DirectUPI"
         except Exception:
-            # Fall back cleanly to Direct UPI QR so fee collection is never blocked
             provider_mode = "DirectUPI"
 
     if not upi_uri:
@@ -164,14 +226,59 @@ def create_upi_order(school, invoice: Invoice, redirect_url: str = "") -> UPIPay
     return order
 
 
+def submit_utr_to_gateway(order: UPIPaymentOrder, utr: str) -> dict:
+    """Forward a student's manual 12-digit UTR / FamPay Ref to UPI Auto-Verify."""
+    if not (order.provider_mode == "UPIAutoVerify" and Config.upi_gateway_live()):
+        return {"forwarded": False, "status": order.status}
+    lookup_id = order.gateway_order_id or order.order_ref
+    endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/orders/{urllib.parse.quote(lookup_id)}/utr"
+    try:
+        req = urllib.request.Request(
+            endpoint,
+            data=json.dumps({"utr": utr.strip().upper()}).encode("utf-8"),
+            headers=_gateway_headers(),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = json.loads(resp.read().decode("utf-8") or "{}")
+        data = body.get("data") if isinstance(body.get("data"), dict) else body
+        gw_status = str(data.get("status") or "").strip().lower()
+        if gw_status in ("paid", "verified", "success", "completed"):
+            settle_upi_order(order, utr=utr.strip().upper(), gateway_payment_id=utr.strip().upper())
+        return {"forwarded": True, "status": order.status, "response": data}
+    except Exception as exc:
+        return {"forwarded": False, "status": order.status, "error": str(exc)[:180]}
+
+
+def cancel_upi_order(order: UPIPaymentOrder) -> dict:
+    """Cancel a pending order on UPI Auto-Verify."""
+    if not (order.provider_mode == "UPIAutoVerify" and Config.upi_gateway_live()):
+        return {"cancelled": False}
+    lookup_id = order.gateway_order_id or order.order_ref
+    endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/orders/{urllib.parse.quote(lookup_id)}/cancel"
+    try:
+        req = urllib.request.Request(endpoint, data=b"{}", headers=_gateway_headers(), method="POST")
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        if order.status == "Pending":
+            order.status = "Failed"
+            db.session.commit()
+        return {"cancelled": True, "response": data}
+    except Exception as exc:
+        return {"cancelled": False, "error": str(exc)[:180]}
+
+
 def verify_upi_webhook_signature(
     raw_body: bytes,
     sig_header: str,
+    timestamp_header: str = "",
     tolerance_seconds: int = 300,
 ) -> bool:
     """
-    Verify timestamped HMAC-SHA256 webhook signature (`t=...,v1=...`)
-    matching mynkdev-21/upi-gateway's 5-minute validation window.
+    Verify HMAC-SHA256 webhook signature supporting:
+    1. UPI Auto-Verify: `X-UPIVerify-Timestamp` + `X-UPIVerify-Signature: sha256=<hex>`
+       computed over `f"{timestamp}.".encode("utf-8") + raw_body`
+    2. Legacy format: `t=<unix_ts>,v1=<hex>` or bare hex digest
     """
     secret = Config.UPI_GATEWAY_WEBHOOK_SECRET
     if not secret:
@@ -179,8 +286,25 @@ def verify_upi_webhook_signature(
     if not sig_header:
         return False
 
+    sig_clean = sig_header.strip()
+
+    # 1. UPI Auto-Verify (`X-UPIVerify-Signature: sha256=<hex>` + `X-UPIVerify-Timestamp`)
+    if timestamp_header:
+        try:
+            ts_int = int(str(timestamp_header).strip())
+        except ValueError:
+            return False
+        if abs(int(time.time()) - ts_int) > tolerance_seconds:
+            return False
+        signed_payload = f"{timestamp_header.strip()}.".encode("utf-8") + raw_body
+        expected_hex = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+        expected_prefixed = f"sha256={expected_hex}"
+        if hmac.compare_digest(expected_prefixed, sig_clean) or hmac.compare_digest(expected_hex, sig_clean):
+            return True
+
+    # 2. Legacy `t=...,v1=...` format
     parts = {}
-    for seg in sig_header.split(","):
+    for seg in sig_clean.split(","):
         if "=" in seg:
             k, v = seg.split("=", 1)
             parts[k.strip()] = v.strip()
@@ -201,9 +325,9 @@ def verify_upi_webhook_signature(
         expected_raw = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected_raw, v1)
 
-    # Fallback raw HMAC check if header contains bare hex digest
+    # 3. Bare `sha256=<hex>` or raw hex digest fallback
     expected_plain = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected_plain, sig_header.strip())
+    return hmac.compare_digest(expected_plain, sig_clean) or hmac.compare_digest(f"sha256={expected_plain}", sig_clean)
 
 
 def settle_upi_order(
@@ -232,10 +356,10 @@ def settle_upi_order(
         invoice,
         amount=min(order.amount, invoice.balance_due) if invoice.balance_due > 0 else order.amount,
         mode="UPI",
-        gateway=order.provider_mode or "UPIGateway",
+        gateway=order.provider_mode or "UPIAutoVerify",
         gateway_order_id=order.gateway_order_id or order.order_ref,
         gateway_payment_id=pay_ref,
-        remarks=f"Auto-verified UPI payment (UTR: {utr})" if utr else "Auto-verified UPI Gateway payment",
+        remarks=f"Auto-verified UPI payment (UTR: {utr})" if utr else "Auto-verified UPI payment",
     )
 
     order.status = "Paid"
@@ -254,30 +378,33 @@ def settle_upi_order(
 def check_upi_order_status(order: UPIPaymentOrder) -> dict:
     """
     Live automatic payment detector polled by the checkout UI.
-    Queries mynkdev-21/upi-gateway GET /api/v1/orders/<id> when live,
+    Queries UPI Auto-Verify GET /api/orders/<id> (or legacy /api/v1/orders/<id>)
     and automatically settles the invoice as soon as payment is confirmed.
     """
     now = datetime.utcnow()
 
-    if order.status in ("Pending", "UnderReview") and order.provider_mode == "UPIGateway" and Config.upi_gateway_live():
+    if order.status in ("Pending", "UnderReview") and order.provider_mode in ("UPIAutoVerify", "UPIGateway") and Config.upi_gateway_live():
         lookup_id = order.gateway_order_id or order.order_ref
-        endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/v1/orders/{urllib.parse.quote(lookup_id)}"
+        if order.provider_mode == "UPIAutoVerify":
+            endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/orders/{urllib.parse.quote(lookup_id)}"
+        else:
+            endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/v1/orders/{urllib.parse.quote(lookup_id)}"
         try:
             req = urllib.request.Request(endpoint, headers=_gateway_headers(), method="GET")
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=8) as resp:
                 body = json.loads(resp.read().decode("utf-8") or "{}")
             data = body.get("data") if isinstance(body.get("data"), dict) else body
             gw_status = str(data.get("status", "")).strip().lower()
-            if gw_status in ("paid", "success", "completed"):
+            if gw_status in ("paid", "verified", "success", "completed"):
                 utr = str(data.get("utr") or data.get("upi_txn_id") or data.get("txn_id") or "")
                 settle_upi_order(order, utr=utr, gateway_payment_id=utr or lookup_id)
             elif gw_status == "expired" and order.status == "Pending":
                 order.status = "Expired"
                 db.session.commit()
-            elif gw_status == "under_review" and order.status == "Pending":
+            elif gw_status in ("under_review", "review", "submitted") and order.status == "Pending":
                 order.status = "UnderReview"
                 db.session.commit()
-            elif gw_status == "failed" and order.status == "Pending":
+            elif gw_status in ("failed", "rejected", "cancelled") and order.status == "Pending":
                 order.status = "Failed"
                 db.session.commit()
         except Exception:
@@ -293,6 +420,7 @@ def check_upi_order_status(order: UPIPaymentOrder) -> dict:
         "status": order.status,
         "receipt_no": order.receipt_no or "",
         "utr_number": order.utr_number or "",
+        "payment_url": order.payment_url or "",
         "expires_in_seconds": rem_secs,
         "provider_mode": order.provider_mode,
     }

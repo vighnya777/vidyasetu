@@ -168,22 +168,30 @@ def upi_gateway_webhook():
     """
     raw = request.get_data()
     sig = (
-        request.headers.get("X-Webhook-Signature")
+        request.headers.get("X-UPIVerify-Signature")
+        or request.headers.get("X-Webhook-Signature")
         or request.headers.get("X-UPI-Signature")
         or request.headers.get("X-Signature")
         or ""
     )
-    if not verify_upi_webhook_signature(raw, sig):
+    ts_header = request.headers.get("X-UPIVerify-Timestamp") or ""
+    if not verify_upi_webhook_signature(raw, sig, timestamp_header=ts_header):
         return jsonify({"error": "Invalid webhook signature"}), 401
 
     payload = request.get_json(silent=True) or {}
-    event_type = str(payload.get("event") or payload.get("type") or "").strip().lower()
+    event_type = str(
+        request.headers.get("X-UPIVerify-Event")
+        or payload.get("event")
+        or payload.get("type")
+        or ""
+    ).strip().lower()
     event_id = str(payload.get("event_id") or payload.get("id") or "").strip()
     event_seq = payload.get("event_sequence")
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
 
     order_ref = str(
-        data.get("client_txn_id")
+        data.get("reference_id")
+        or data.get("client_txn_id")
         or data.get("order_ref")
         or data.get("merchant_order_id")
         or ""
@@ -198,7 +206,7 @@ def upi_gateway_webhook():
     if not order:
         return jsonify({"error": "UPI order not found"}), 404
 
-    if event_type in ("order.paid", "payment.captured", "paid", "success"):
+    if event_type in ("payment.paid", "payment.late", "order.paid", "payment.captured", "paid", "success"):
         utr = str(data.get("utr") or data.get("upi_txn_id") or data.get("txn_id") or "").strip()
         order, receipt, created = settle_upi_order(
             order,
@@ -228,7 +236,7 @@ def upi_gateway_webhook():
         if utr:
             order.utr_number = utr
         db.session.commit()
-    elif event_type in ("order.failed", "failed") and order.status == "Pending":
+    elif event_type in ("payment.rejected", "order.failed", "failed") and order.status in ("Pending", "UnderReview"):
         order.status = "Failed"
         db.session.commit()
 
