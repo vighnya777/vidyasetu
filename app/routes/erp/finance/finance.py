@@ -146,6 +146,80 @@ def create_invoice():
     return redirect(url_for("finance.index"))
 
 
+@finance_bp.route("/invoice/<int:inv_id>/edit", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def edit_invoice(inv_id):
+    sid = current_school_id()
+    inv = Invoice.query.filter_by(id=inv_id, school_id=sid).first_or_404()
+    old_total = float(inv.total_amount or 0)
+    old_disc = float(inv.discount_amount or 0)
+    old_late = float(inv.late_fee or 0)
+    old_due = round(inv.balance_due, 2)
+
+    fee_label = (request.form.get("fee_label") or inv.fee_label or "").strip()
+    total_amount = request.form.get("total_amount", type=float)
+    discount_amount = request.form.get("discount_amount", default=old_disc, type=float)
+    late_fee = request.form.get("late_fee", default=old_late, type=float)
+    due_date_str = (request.form.get("due_date") or "").strip()
+
+    if not fee_label:
+        flash("Fee label cannot be empty.", "danger")
+        return redirect(url_for("finance.index"))
+    if total_amount is None or total_amount <= 0:
+        flash("Invoice amount must be greater than zero.", "danger")
+        return redirect(url_for("finance.index"))
+    if discount_amount is None or discount_amount < 0:
+        flash("Discount amount cannot be negative.", "danger")
+        return redirect(url_for("finance.index"))
+    if late_fee is None or late_fee < 0:
+        flash("Late fee cannot be negative.", "danger")
+        return redirect(url_for("finance.index"))
+
+    net_payable = round(total_amount - discount_amount + late_fee, 2)
+    paid = round(float(inv.paid_amount or 0), 2)
+    if net_payable < 0:
+        flash("Net payable amount cannot be negative (check discount).", "danger")
+        return redirect(url_for("finance.index"))
+    if net_payable < paid:
+        flash(
+            f"Net payable (₹{net_payable:,.2f}) cannot be less than the amount already paid (₹{paid:,.2f}).",
+            "danger",
+        )
+        return redirect(url_for("finance.index"))
+
+    if due_date_str:
+        try:
+            inv.due_date = date.fromisoformat(due_date_str)
+        except ValueError:
+            flash("Invalid due date format.", "danger")
+            return redirect(url_for("finance.index"))
+
+    inv.fee_label = fee_label
+    inv.total_amount = round(total_amount, 2)
+    inv.discount_amount = round(discount_amount, 2)
+    inv.late_fee = round(late_fee, 2)
+
+    if inv.balance_due <= 0:
+        inv.status = "Paid"
+    elif paid > 0:
+        inv.status = "Partial"
+    else:
+        inv.status = "Pending"
+
+    db.session.commit()
+    log_audit(
+        "EDIT_INVOICE",
+        "Invoice",
+        inv.id,
+        f"{inv.invoice_no}: total ₹{old_total:.2f} -> ₹{inv.total_amount:.2f}, disc ₹{inv.discount_amount:.2f}, late ₹{inv.late_fee:.2f}, due ₹{old_due:.2f} -> ₹{inv.balance_due:.2f}",
+    )
+    flash(
+        f"Invoice {inv.invoice_no} updated! Net Payable: ₹{net_payable:,.2f} • Balance Due: ₹{inv.balance_due:,.2f}.",
+        "success",
+    )
+    return redirect(url_for("finance.index"))
+
+
 @finance_bp.route("/invoice/<int:inv_id>/collect", methods=["POST"])
 @roles_required("school_admin", "accountant")
 def collect_offline(inv_id):

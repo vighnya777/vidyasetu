@@ -104,6 +104,7 @@
                       <form method="POST" action="{{ url_for('finance.collect_offline', inv_id=inv.id) }}" class="inline-flex items-center gap-1.5 flex-wrap" onsubmit="return vsConfirmOfflineCollect(this, '{{ inv.invoice_no }}', {{ '%.2f'|format(inv.balance_due) }});">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="cheque_no" value="">
+                        <input type="number" name="amount" step="0.01" min="1" max="{{ '%.2f'|format(inv.balance_due) }}" value="{{ '%.2f'|format(inv.balance_due) }}" aria-label="Collection amount" title="Edit collection amount (INR)" class="w-24 border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs font-semibold text-[#0D3B26]">
                         <select name="mode" aria-label="Payment mode" class="border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs">
                           <option value="Cash">Cash</option>
                           <option value="Cheque">Cheque</option>
@@ -119,6 +120,19 @@
                     {% else %}
                       <span class="text-emerald-700 font-bold">Paid</span>
                     {% endif %}
+                    <button type="button"
+                      onclick="vsOpenEditInvoice(this)"
+                      data-action="{{ url_for('finance.edit_invoice', inv_id=inv.id) }}"
+                      data-invoice-no="{{ inv.invoice_no }}"
+                      data-student="{{ inv.student.full_name if inv.student else '' }}"
+                      data-fee-label="{{ inv.fee_label }}"
+                      data-total="{{ '%.2f'|format(inv.total_amount or 0) }}"
+                      data-discount="{{ '%.2f'|format(inv.discount_amount or 0) }}"
+                      data-late="{{ '%.2f'|format(inv.late_fee or 0) }}"
+                      data-paid="{{ '%.2f'|format(inv.paid_amount or 0) }}"
+                      data-due-date="{{ inv.due_date.isoformat() if inv.due_date else '' }}"
+                      class="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 font-bold hover:border-[#0D3B26] hover:text-[#0D3B26] whitespace-nowrap"
+                      title="Edit Invoice Amount">Edit</button>
                   </div>
                 </td>
               </tr>
@@ -256,4 +270,134 @@
     </div>
   </div>
 </div>
+<!-- Edit Invoice Amount Modal -->
+<div id="vsEditInvoiceModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+  <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden">
+    <div class="px-5 py-4 bg-[#0D3B26] text-white flex items-center justify-between">
+      <div>
+        <div class="text-[11px] uppercase tracking-wider text-emerald-200 font-bold">Edit Invoice Amount</div>
+        <h3 id="vsEditInvTitle" class="text-base font-extrabold">Invoice</h3>
+      </div>
+      <button type="button" onclick="vsCloseEditInvoice()" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold">✕</button>
+    </div>
+    <form id="vsEditInvForm" method="POST" class="p-5 space-y-3.5 text-xs">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div id="vsEditInvStudent" class="px-3 py-2 rounded-xl bg-[#F7F6F2] text-gray-700 font-semibold"></div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Fee Label *</label>
+        <input type="text" name="fee_label" id="vsEditFeeLabel" required class="w-full px-3 py-2 border border-gray-300 rounded-xl">
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Base Amount (₹) *</label>
+          <input type="number" step="0.01" min="1" name="total_amount" id="vsEditTotal" required class="w-full px-3 py-2 border border-gray-300 rounded-xl font-bold">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Discount (₹)</label>
+          <input type="number" step="0.01" min="0" name="discount_amount" id="vsEditDiscount" value="0" class="w-full px-3 py-2 border border-gray-300 rounded-xl">
+        </div>
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">Late Fee (₹)</label>
+          <input type="number" step="0.01" min="0" name="late_fee" id="vsEditLate" value="0" class="w-full px-3 py-2 border border-gray-300 rounded-xl">
+        </div>
+      </div>
+      <div>
+        <label class="block font-semibold text-[#0D3B26] mb-1">Due Date</label>
+        <input type="date" name="due_date" id="vsEditDueDate" class="w-full px-3 py-2 border border-gray-300 rounded-xl">
+      </div>
+      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs">
+        <div>
+          <div class="text-gray-600">Already Paid: <strong id="vsEditPaidText" class="text-[#0D3B26]">₹0.00</strong></div>
+          <div class="text-gray-600">Net Payable: <strong id="vsEditNetText" class="text-[#0D3B26]">₹0.00</strong></div>
+        </div>
+        <div class="text-right">
+          <div class="text-[10px] uppercase font-bold text-emerald-700">New Balance Due</div>
+          <div id="vsEditBalanceText" class="text-base font-extrabold text-[#0D3B26]">₹0.00</div>
+        </div>
+      </div>
+      <div id="vsEditInvError" class="hidden text-red-700 font-semibold"></div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="vsCloseEditInvoice()" class="px-4 py-2 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">Cancel</button>
+        <button type="submit" id="vsEditSaveBtn" class="vs-btn-primary px-5 py-2 font-bold">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function vsConfirmOfflineCollect(form, invNo, maxDue) {
+  var mode = (form.querySelector('select[name="mode"]')?.value || 'Cash').trim();
+  var amtInput = form.querySelector('input[name="amount"]');
+  var amt = amtInput ? parseFloat(amtInput.value) : maxDue;
+  if (!amt || amt <= 0) {
+    window.alert('Please enter a valid payment amount greater than zero.');
+    return false;
+  }
+  if (amt > maxDue + 0.001) {
+    window.alert('Amount (₹' + amt.toFixed(2) + ') cannot exceed balance due (₹' + maxDue.toFixed(2) + ').');
+    return false;
+  }
+  if (mode === 'UPI') {
+    return true;
+  }
+  if (mode === 'Cheque') {
+    var chq = window.prompt('Enter Cheque Number for ' + invNo + ' (₹' + amt.toFixed(2) + '):');
+    if (!chq || !chq.trim()) return false;
+    form.querySelector('input[name="cheque_no"]').value = chq.trim();
+  }
+  return window.confirm('Confirm offline ' + mode + ' payment of ₹' + amt.toFixed(2) + ' received in hand for ' + invNo + '?');
+}
+
+var _vsEditPaid = 0;
+function vsRecalcEditInvoice() {
+  var total = parseFloat(document.getElementById('vsEditTotal').value) || 0;
+  var disc = parseFloat(document.getElementById('vsEditDiscount').value) || 0;
+  var late = parseFloat(document.getElementById('vsEditLate').value) || 0;
+  var net = Math.round((total - disc + late) * 100) / 100;
+  var bal = Math.round((net - _vsEditPaid) * 100) / 100;
+  document.getElementById('vsEditNetText').textContent = '₹' + net.toFixed(2);
+  document.getElementById('vsEditBalanceText').textContent = '₹' + Math.max(0, bal).toFixed(2);
+  var err = document.getElementById('vsEditInvError');
+  var saveBtn = document.getElementById('vsEditSaveBtn');
+  if (net < _vsEditPaid) {
+    err.textContent = 'Net payable (₹' + net.toFixed(2) + ') cannot be less than already paid (₹' + _vsEditPaid.toFixed(2) + ').';
+    err.classList.remove('hidden');
+    saveBtn.disabled = true;
+    saveBtn.style.opacity = '0.6';
+  } else {
+    err.textContent = '';
+    err.classList.add('hidden');
+    saveBtn.disabled = false;
+    saveBtn.style.opacity = '1';
+  }
+}
+
+function vsOpenEditInvoice(btn) {
+  var modal = document.getElementById('vsEditInvoiceModal');
+  document.getElementById('vsEditInvForm').action = btn.dataset.action;
+  document.getElementById('vsEditInvTitle').textContent = btn.dataset.invoiceNo;
+  document.getElementById('vsEditInvStudent').textContent = 'Student: ' + (btn.dataset.student || '—');
+  document.getElementById('vsEditFeeLabel').value = btn.dataset.feeLabel || '';
+  document.getElementById('vsEditTotal').value = btn.dataset.total || '0';
+  document.getElementById('vsEditDiscount').value = btn.dataset.discount || '0';
+  document.getElementById('vsEditLate').value = btn.dataset.late || '0';
+  document.getElementById('vsEditDueDate').value = btn.dataset.dueDate || '';
+  _vsEditPaid = parseFloat(btn.dataset.paid) || 0;
+  document.getElementById('vsEditPaidText').textContent = '₹' + _vsEditPaid.toFixed(2);
+  vsRecalcEditInvoice();
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function vsCloseEditInvoice() {
+  var modal = document.getElementById('vsEditInvoiceModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+['vsEditTotal', 'vsEditDiscount', 'vsEditLate'].forEach(function (id) {
+  var el = document.getElementById(id);
+  if (el) el.addEventListener('input', vsRecalcEditInvoice);
+});
+</script>
 {% endblock %}
