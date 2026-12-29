@@ -215,26 +215,36 @@ def login():
             target_user = None
             send_target = ""
             via_email = False
+            unverified_phone_blocked = False
             if norm:
-                target_user = User.query.filter_by(phone=norm, is_active=True).first()
-                send_target = norm
+                digits10 = norm[-10:]
+                target_user = (
+                    User.query.filter_by(phone=norm, is_active=True).first()
+                    or User.query.filter_by(phone=digits10, is_active=True).first()
+                )
+                if target_user and not getattr(target_user, "phone_verified", False):
+                    unverified_phone_blocked = True
+                elif target_user:
+                    send_target = norm
             elif "@" in phone:
                 target_user = User.query.filter(func.lower(User.email) == phone.lower(), User.is_active.is_(True)).first()
                 if target_user:
-                    if normalize_indian_mobile(target_user.phone):
-                        send_target = normalize_indian_mobile(target_user.phone)
+                    if normalize_indian_mobile(target_user.verified_phone):
+                        send_target = normalize_indian_mobile(target_user.verified_phone)
                     else:
                         send_target = target_user.email
                         via_email = True
             else:
                 target_user = _resolve_user_by_identifier(phone)
                 if target_user:
-                    if normalize_indian_mobile(target_user.phone):
-                        send_target = normalize_indian_mobile(target_user.phone)
+                    if normalize_indian_mobile(target_user.verified_phone):
+                        send_target = normalize_indian_mobile(target_user.verified_phone)
                     elif target_user.email:
                         send_target = target_user.email
                         via_email = True
-            if not target_user or not send_target:
+            if unverified_phone_blocked:
+                flash("This mobile number is not yet verified on WhatsApp. Please sign in with your email and verify your number in My Profile first.", "warning")
+            elif not target_user or not send_target:
                 flash("No active account found for that mobile number or email.", "danger")
             elif _check_user_ban_message(target_user):
                 flash(_check_user_ban_message(target_user), "danger")
@@ -341,6 +351,12 @@ def register():
 
         if len(password) < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
             errors["password"] = "Password must be at least 8 characters and include both letters and numbers."
+        else:
+            pwd_l = password.lower()
+            u_l = username.lower()
+            e_local = email.split("@", 1)[0].lower() if "@" in email else ""
+            if (len(u_l) >= 3 and u_l in pwd_l) or (len(e_local) >= 3 and e_local in pwd_l):
+                errors["password"] = "Password cannot be the same as or contain your username or email."
 
         if confirm_password != password:
             errors["confirm_password"] = "Passwords do not match."
@@ -515,7 +531,7 @@ def elevate():
             lim_ac, rem_ac = is_rate_limited("otp_verify_acct", f"elevate:{current_user.id}", limit=5, window_minutes=15)
             if lim_ac:
                 flash(f"Too many OTP verification attempts. Please wait {format_wait_time(rem_ac)}.", "danger")
-                return render_template("auth/elevate.html", masked_contact=f"{current_user.phone or ''} / {current_user.email}", otp_preview=otp_preview), 429
+                return render_template("auth/elevate.html", masked_contact=f"{current_user.verified_phone + ' / ' if current_user.verified_phone else ''}{current_user.email}", otp_preview=otp_preview), 429
             code = request.form.get("otp_code", "").strip()
             ok, msg = verify_privilege_otp(current_user, code)
             if not ok:
@@ -527,7 +543,7 @@ def elevate():
                 flash(f"OTP verified. Welcome to the {current_user.role.name} Dashboard.", "success")
                 return redirect(url_for("dashboard.index"))
             flash(msg, "danger")
-            masked_contact = f"{current_user.phone or ''} / {current_user.email}"
+            masked_contact = f"{current_user.verified_phone + ' / ' if current_user.verified_phone else ''}{current_user.email}"
     else:
         otp, masked_contact, err = request_privilege_otp(sid, current_user)
         if err:
@@ -639,7 +655,7 @@ def forgot_password():
                 flash("If an active account matches the details provided, a 6-digit password reset OTP has been sent.", "info")
                 return redirect(url_for("auth.forgot_password"))
 
-            norm_phone = normalize_indian_mobile(user.phone)
+            norm_phone = normalize_indian_mobile(user.verified_phone)
             send_target = norm_phone if norm_phone else (user.email or "").strip().lower()
             if not send_target:
                 _record_failure(rk)
