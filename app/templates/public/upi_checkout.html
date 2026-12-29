@@ -15,41 +15,76 @@
     70% { box-shadow: 0 0 0 10px rgba(5, 150, 105, 0); }
     100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0); }
   }
-  .vs-live-tick-svg { width: 84px; height: 84px; margin: 0 auto 12px; display: block; }
+  .vs-live-tick-wrap {
+    width: 108px;
+    height: 108px;
+    margin: 4px auto 14px;
+    position: relative;
+  }
+  .vs-live-tick-ring {
+    position: absolute;
+    inset: -8px;
+    border-radius: 9999px;
+    border: 2.5px solid rgba(5, 150, 105, 0.35);
+    animation: vsLiveRing 1.8s ease-out .4s infinite;
+  }
+  .vs-live-tick-svg { width: 108px; height: 108px; display: block; position: relative; z-index: 1; }
   .vs-live-tick-c {
-    fill: #ECFDF5; stroke: #059669; stroke-width: 3;
-    stroke-dasharray: 260; stroke-dashoffset: 260;
-    animation: vsLiveDraw .6s cubic-bezier(.22,1,.36,1) forwards;
+    fill: #ECFDF5; stroke: #059669; stroke-width: 3.5;
+    stroke-dasharray: 315; stroke-dashoffset: 315;
+    animation: vsLiveDraw .62s cubic-bezier(.22,1,.36,1) forwards;
   }
   .vs-live-tick-k {
-    fill: none; stroke: #059669; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round;
-    stroke-dasharray: 70; stroke-dashoffset: 70;
-    animation: vsLiveDraw .42s cubic-bezier(.22,1,.36,1) .35s forwards;
+    fill: none; stroke: #059669; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round;
+    stroke-dasharray: 85; stroke-dashoffset: 85;
+    animation: vsLiveDraw .45s cubic-bezier(.22,1,.36,1) .36s forwards;
   }
   @keyframes vsLiveDraw { to { stroke-dashoffset: 0; } }
+  @keyframes vsLiveRing {
+    0% { transform: scale(.92); opacity: .75; }
+    100% { transform: scale(1.24); opacity: 0; }
+  }
+  .vs-redir-bar {
+    height: 4px;
+    border-radius: 9999px;
+    background: #D1FAE5;
+    overflow: hidden;
+  }
+  .vs-redir-fill {
+    height: 100%;
+    width: 0%;
+    background: #059669;
+    transition: width 2.2s linear;
+  }
 </style>
 
 <div class="max-w-lg mx-auto px-4 py-8 sm:py-12">
   <div class="vs-card p-5 sm:p-8 space-y-5">
-    <!-- Verified Green Tick Card (shown dynamically once gateway confirms Paid) -->
-    <div id="upiVerifiedCard" class="hidden text-center py-4 space-y-3">
-      <svg class="vs-live-tick-svg" viewBox="0 0 88 88" aria-label="Payment Verified">
-        <circle class="vs-live-tick-c" cx="44" cy="44" r="40"></circle>
-        <polyline class="vs-live-tick-k" points="27 45 39 57 62 32"></polyline>
-      </svg>
-      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-        ✓ Payment Verified
-      </span>
-      <h2 class="text-xl font-extrabold text-[#0D3B26]">Payment Confirmed!</h2>
-      <p id="upiVerifiedDetail" class="text-xs text-gray-600">Opening your verified fee receipt...</p>
-      <a id="upiVerifiedBtn" href="#" class="inline-block w-full vs-btn-primary py-3 text-xs font-bold rounded-xl">
+    <!-- Verified Green Tick Center Stage (replaces QR completely once Paid) -->
+    <div id="upiVerifiedCard" class="{% if order.status != 'Paid' %}hidden{% endif %} text-center py-6 space-y-4">
+      <div class="vs-live-tick-wrap" aria-label="Payment Verified">
+        <span class="vs-live-tick-ring"></span>
+        <svg class="vs-live-tick-svg" viewBox="0 0 112 112">
+          <circle class="vs-live-tick-c" cx="56" cy="56" r="50"></circle>
+          <polyline class="vs-live-tick-k" points="35 58 49 72 78 41"></polyline>
+        </svg>
+      </div>
+      <div>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 mb-2">
+          ✓ Payment Verified
+        </span>
+        <h2 class="text-2xl font-extrabold text-[#0D3B26]">₹{{ "%.2f"|format(order.amount) }} Paid!</h2>
+        <p id="upiVerifiedDetail" class="text-xs text-gray-600 mt-1">Opening your verified fee receipt...</p>
+      </div>
+      <div class="vs-redir-bar max-w-xs mx-auto"><div id="upiRedirFill" class="vs-redir-fill"></div></div>
+      <a id="upiVerifiedBtn" href="{% if order.receipt_no %}{{ url_for('public.payment_success', receipt_no=order.receipt_no) }}{% else %}#{% endif %}" class="inline-block w-full vs-btn-primary py-3 text-xs font-bold rounded-xl">
         View Verified Receipt &amp; Download PDF →
       </a>
     </div>
 
-    <!-- Failed / Expired Card -->
-    <div id="upiFailedCard" class="{% if order.status not in ('Failed', 'Expired') %}hidden{% endif %} text-center py-4 space-y-3">
-      <div class="w-16 h-16 mx-auto rounded-full bg-red-50 border-2 border-red-200 text-red-600 flex items-center justify-center text-2xl font-extrabold">✕</div>
+    <!-- Failed / Expired Center Stage (replaces QR completely) -->
+    <div id="upiFailedCard" class="{% if order.status not in ('Failed', 'Expired') %}hidden{% endif %} text-center py-6 space-y-3">
+      <div class="w-18 h-18 mx-auto rounded-full bg-red-50 border-2 border-red-200 text-red-600 flex items-center justify-center text-3xl font-extrabold" style="width:72px;height:72px;">✕</div>
       <span id="upiFailedBadge" class="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-800">
         {{ 'Order Expired' if order.status == 'Expired' else 'Payment Failed' }}
       </span>
@@ -64,8 +99,8 @@
       </a>
     </div>
 
-    <!-- Active Checkout Container -->
-    <div id="upiActiveCheckout" class="{% if order.status in ('Failed', 'Expired') %}hidden{% endif %} space-y-5">
+    <!-- Active QR Checkout Stage -->
+    <div id="upiActiveCheckout" class="{% if order.status in ('Paid', 'Failed', 'Expired') %}hidden{% endif %} space-y-5">
       <div class="text-center">
         <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 mb-2">
           <span class="upi-pulse-dot"></span>
@@ -101,16 +136,21 @@
         <div class="mt-2 text-[11px] text-gray-500 font-mono">Order Ref: {{ order.order_ref }}</div>
       </div>
 
-      <!-- One-Tap Mobile UPI Intent Button -->
+      <!-- One-Tap Mobile UPI Intent + Instant Status Check -->
       <div class="space-y-2.5">
         <a href="{{ order.upi_uri }}" class="w-full vs-btn-primary py-3.5 text-sm font-bold rounded-xl flex items-center justify-center gap-2 text-center">
           Open UPI App &amp; Pay ₹{{ "%.2f"|format(order.amount) }} →
         </a>
-        {% if order.payment_url %}
-          <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="w-full py-2.5 text-xs font-semibold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 rounded-xl flex items-center justify-center gap-1.5 transition">
-            Open Hosted UPI Gateway Checkout ↗
+        <div class="flex gap-2">
+          <button type="button" id="upiCheckNowBtn" class="flex-1 py-2.5 text-xs font-bold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 rounded-xl transition">
+            ↻ I've Paid — Check Now
+          </button>
+          {% if order.payment_url %}
+          <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="flex-1 py-2.5 text-xs font-semibold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 rounded-xl flex items-center justify-center gap-1 transition">
+            Gateway Page ↗
           </a>
-        {% endif %}
+          {% endif %}
+        </div>
       </div>
 
       <!-- Live Status Banner -->
@@ -158,12 +198,36 @@
   const verifiedCard = document.getElementById("upiVerifiedCard");
   const verifiedDetail = document.getElementById("upiVerifiedDetail");
   const verifiedBtn = document.getElementById("upiVerifiedBtn");
+  const redirFill = document.getElementById("upiRedirFill");
   const failedCard = document.getElementById("upiFailedCard");
   const failedBadge = document.getElementById("upiFailedBadge");
   const failedTitle = document.getElementById("upiFailedTitle");
   const failedText = document.getElementById("upiFailedText");
+  const checkNowBtn = document.getElementById("upiCheckNowBtn");
   let remaining = {{ expires_in_seconds }};
-  let stopped = {{ 'true' if order.status in ('Failed', 'Expired') else 'false' }};
+  let stopped = {{ 'true' if order.status in ('Paid', 'Failed', 'Expired') else 'false' }};
+
+  function playChime() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      [587.33, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.12);
+        gain.gain.setValueAtTime(0.0001, now + i * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.12 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.34);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.12);
+        osc.stop(now + i * 0.12 + 0.36);
+      });
+    } catch (_) {}
+  }
 
   function renderTimer() {
     if (!timerEl) return;
@@ -199,10 +263,12 @@
         if (activeBox) activeBox.classList.add("hidden");
         if (verifiedCard) verifiedCard.classList.remove("hidden");
         if (verifiedDetail) {
-          verifiedDetail.textContent = "Receipt " + data.receipt_no + (data.utr_number ? " · UTR " + data.utr_number : "") + " verified. Redirecting...";
+          verifiedDetail.textContent = "Receipt " + data.receipt_no + (data.utr_number ? " · UTR " + data.utr_number : "") + " verified.";
         }
         if (verifiedBtn) verifiedBtn.href = dest;
-        setTimeout(() => { window.location.href = dest; }, 1600);
+        if (redirFill) requestAnimationFrame(() => { redirFill.style.width = "100%"; });
+        playChime();
+        setTimeout(() => { window.location.href = dest; }, 2200);
       } else if (data.status === "Failed" || data.status === "Expired") {
         stopped = true;
         clearInterval(countdown);
@@ -222,6 +288,13 @@
       if (bannerEl) bannerEl.className = "p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-center justify-between gap-3";
       if (statusTextEl) statusTextEl.textContent = "Connection interrupted — retrying payment status...";
     }
+  }
+
+  if (checkNowBtn) {
+    checkNowBtn.addEventListener("click", () => {
+      if (statusTextEl) statusTextEl.textContent = "Checking payment status with gateway...";
+      pollStatus();
+    });
   }
 
   pollStatus();

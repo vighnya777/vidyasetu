@@ -14,18 +14,56 @@
 {% endblock %}
 {% block content %}
 <style>
-  .vs-adm-tick { width: 52px; height: 52px; flex-shrink: 0; }
-  .vs-adm-tick-c {
-    fill: #ECFDF5; stroke: #059669; stroke-width: 3.5;
-    stroke-dasharray: 220; stroke-dashoffset: 220;
-    animation: vsAdmTick .55s cubic-bezier(.22,1,.36,1) forwards;
+  .vs-hero-tick-wrap {
+    width: 112px;
+    height: 112px;
+    margin: 6px auto 14px;
+    position: relative;
   }
-  .vs-adm-tick-k {
-    fill: none; stroke: #059669; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round;
-    stroke-dasharray: 60; stroke-dashoffset: 60;
-    animation: vsAdmTick .38s cubic-bezier(.22,1,.36,1) .3s forwards;
+  .vs-hero-tick-ring {
+    position: absolute;
+    inset: -8px;
+    border-radius: 9999px;
+    border: 2.5px solid rgba(5, 150, 105, 0.35);
+    animation: vsHeroPulse 1.9s ease-out .45s infinite;
   }
-  @keyframes vsAdmTick { to { stroke-dashoffset: 0; } }
+  .vs-hero-tick-svg {
+    width: 112px;
+    height: 112px;
+    display: block;
+    position: relative;
+    z-index: 1;
+  }
+  .vs-hero-tick-c {
+    fill: #ECFDF5;
+    stroke: #059669;
+    stroke-width: 3.5;
+    stroke-dasharray: 315;
+    stroke-dashoffset: 315;
+    animation: vsHeroDraw .62s cubic-bezier(.22,1,.36,1) forwards;
+  }
+  .vs-hero-tick-k {
+    fill: none;
+    stroke: #059669;
+    stroke-width: 5.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 85;
+    stroke-dashoffset: 85;
+    animation: vsHeroDraw .45s cubic-bezier(.22,1,.36,1) .36s forwards;
+  }
+  @keyframes vsHeroDraw { to { stroke-dashoffset: 0; } }
+  @keyframes vsHeroPulse {
+    0% { transform: scale(.92); opacity: .75; }
+    100% { transform: scale(1.24); opacity: 0; }
+  }
+  .vs-center-pop {
+    animation: vsCenterPop .42s cubic-bezier(.22,1,.36,1);
+  }
+  @keyframes vsCenterPop {
+    from { opacity: 0; transform: scale(.94) translateY(6px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
 </style>
 
 <div class="max-w-5xl mx-auto space-y-6 text-xs">
@@ -47,44 +85,6 @@
     </div>
   </div>
 
-  <!-- Paid Confirmation Banner with Animated Green Tick -->
-  <div id="paid-banner" class="{% if order.status != 'Paid' %}hidden{% endif %} vs-card p-5 bg-emerald-50 border-2 border-emerald-500 flex flex-wrap items-center justify-between gap-4">
-    <div class="flex items-center gap-3.5">
-      <svg class="vs-adm-tick" viewBox="0 0 64 64" aria-label="Payment Verified">
-        <circle class="vs-adm-tick-c" cx="32" cy="32" r="28"></circle>
-        <polyline class="vs-adm-tick-k" points="20 33 28 41 45 23"></polyline>
-      </svg>
-      <div class="space-y-0.5">
-        <div class="text-base font-extrabold text-emerald-900">✓ Payment Verified &amp; Settled!</div>
-        <div class="text-xs text-emerald-800">
-          Receipt <strong id="paid-receipt-no" class="font-mono">{{ order.receipt_no or 'Issued' }}</strong> ·
-          UTR <strong id="paid-utr" class="font-mono">{{ order.utr_number or 'Verified' }}</strong> ·
-          Amount <strong>₹{{ "%.2f"|format(order.amount) }}</strong>
-        </div>
-      </div>
-    </div>
-    <div class="flex flex-wrap gap-2">
-      <a id="paid-receipt-link" href="{% if receipt %}{{ url_for('finance.receipt_pdf', receipt_id=receipt.id) }}{% else %}#{% endif %}" class="{% if not receipt %}hidden{% endif %} px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-950">
-        Download Verified Receipt PDF &darr;
-      </a>
-      <a href="{{ url_for('finance.index') }}" class="px-4 py-2 rounded-xl bg-white border border-emerald-300 text-[#0D3B26] font-bold hover:bg-emerald-100">Next Student</a>
-    </div>
-  </div>
-
-  <!-- Failed / Expired Banner -->
-  <div id="failed-banner" class="{% if order.status not in ('Failed', 'Expired') %}hidden{% endif %} vs-card p-5 bg-red-50 border-2 border-red-300 flex flex-wrap items-center justify-between gap-4">
-    <div class="flex items-center gap-3">
-      <div class="w-10 h-10 rounded-full bg-red-100 text-red-700 flex items-center justify-center text-lg font-extrabold shrink-0">✕</div>
-      <div>
-        <div id="failed-title" class="text-sm font-extrabold text-red-900">
-          {{ 'UPI Order Expired' if order.status == 'Expired' else 'Payment Failed / Cancelled' }}
-        </div>
-        <div class="text-xs text-red-700">No receipt has been generated. Generate a fresh UPI QR or collect offline Cash/Cheque.</div>
-      </div>
-    </div>
-    <a href="{{ url_for('finance.index') }}" class="px-4 py-2 rounded-xl bg-red-700 text-white font-bold hover:bg-red-800">Back to Finance</a>
-  </div>
-
   <!-- Gateway Offline Notice Banner -->
   <div id="offline-banner" class="hidden vs-card p-4 bg-amber-50 border border-amber-300 text-amber-900 flex items-center gap-3">
     <span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
@@ -93,37 +93,91 @@
 
   <!-- Main Two-Column Counter Layout -->
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-    <!-- Left: Large Scannable QR Display -->
-    <div class="lg:col-span-6 vs-card p-6 flex flex-col items-center text-center space-y-4 bg-white">
-      <div class="w-full pb-3 border-b border-gray-100">
-        <div class="text-[11px] uppercase tracking-wider font-bold text-emerald-700">{{ g.school.name if g.school else 'VidyaSetu' }}</div>
-        <div class="text-3xl font-black text-[#0D3B26] mt-1">₹{{ "%.2f"|format(order.amount) }}</div>
-        <div class="text-[11px] text-amber-700 font-semibold mt-0.5">Pay the exact amount shown above (including paise) for instant auto-verification</div>
-      </div>
+    <!-- Left: Center Stage (QR while pending -> Animated Green Tick in the middle on Paid -> Red Cross on Failed/Expired) -->
+    <div class="lg:col-span-6 vs-card p-6 sm:p-7 flex flex-col items-center justify-center text-center bg-white min-h-[430px]">
+      <!-- STATE A: Active Scannable QR (removed automatically once Paid / Failed / Expired) -->
+      <div id="qr-stage" class="{% if order.status in ('Paid', 'Failed', 'Expired') %}hidden{% endif %} w-full flex flex-col items-center space-y-4">
+        <div class="w-full pb-3 border-b border-gray-100">
+          <div class="text-[11px] uppercase tracking-wider font-bold text-emerald-700">{{ g.school.name if g.school else 'VidyaSetu' }}</div>
+          <div class="text-3xl font-black text-[#0D3B26] mt-1">₹{{ "%.2f"|format(order.amount) }}</div>
+          <div class="text-[11px] text-amber-700 font-semibold mt-0.5">Pay the exact amount shown above (including paise) for instant auto-verification</div>
+        </div>
 
-      <div class="p-4 rounded-2xl bg-[#F7F6F2] border-2 border-[#0D3B26]/15 shadow-inner">
-        <img src="{{ qr_data_uri }}" alt="UPI QR Code for {{ order.order_ref }}" class="w-64 h-64 sm:w-72 sm:h-72 object-contain mx-auto rounded-lg bg-white p-2">
-      </div>
+        <div class="p-4 rounded-2xl bg-[#F7F6F2] border-2 border-[#0D3B26]/15 shadow-inner">
+          <img src="{{ qr_data_uri }}" alt="UPI QR Code for {{ order.order_ref }}" class="w-60 h-60 sm:w-68 sm:h-68 object-contain mx-auto rounded-lg bg-white p-2">
+        </div>
 
-      <div class="text-[11px] text-gray-600">
-        Scan with <strong>GPay</strong>, <strong>PhonePe</strong>, <strong>Paytm</strong>, <strong>BHIM</strong>, or any UPI app
-      </div>
+        <div class="text-[11px] text-gray-600">
+          Scan with <strong>GPay</strong>, <strong>PhonePe</strong>, <strong>Paytm</strong>, <strong>BHIM</strong>, or any UPI app
+        </div>
 
-      <div id="poll-status-text" class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full">
-        {% if order.status == 'Paid' %}
-          ✓ Payment received and verified.
-        {% elif order.status in ('Pending', 'UnderReview') %}
-          Waiting for payment confirmation... checking automatically.
-        {% else %}
-          Order status: {{ order.status }}
+        <div id="poll-status-text" class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-3.5 py-1.5 rounded-full inline-flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="poll-status-label">Waiting for payment confirmation... checking automatically.</span>
+        </div>
+
+        {% if order.payment_url %}
+        <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="text-[11px] font-bold text-emerald-700 hover:underline">
+          Open Gateway Checkout Page ↗
+        </a>
         {% endif %}
       </div>
 
-      {% if order.payment_url %}
-      <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="text-[11px] font-bold text-emerald-700 hover:underline">
-        Open Gateway Checkout Page ↗
-      </a>
-      {% endif %}
+      <!-- STATE B: Centered Animated Green Tick (replaces QR in the middle after verification) -->
+      <div id="verified-center-stage" class="{% if order.status != 'Paid' %}hidden{% endif %} vs-center-pop w-full py-4 space-y-4">
+        <div class="vs-hero-tick-wrap" aria-label="Payment Verified">
+          <span class="vs-hero-tick-ring"></span>
+          <svg class="vs-hero-tick-svg" viewBox="0 0 112 112">
+            <circle class="vs-hero-tick-c" cx="56" cy="56" r="50"></circle>
+            <polyline class="vs-hero-tick-k" points="35 58 49 72 78 41"></polyline>
+          </svg>
+        </div>
+
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 mb-2">
+            ✓ Payment Verified &amp; Settled
+          </span>
+          <div class="text-3xl font-black text-[#0D3B26]">₹{{ "%.2f"|format(order.amount) }}</div>
+          <p class="text-xs text-gray-500 mt-1">Fee credited to {{ order.student.full_name if order.student else 'student' }}'s account</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 text-left bg-[#F7F6F2] border border-emerald-200/80 rounded-2xl p-3.5 max-w-sm mx-auto">
+          <div>
+            <div class="text-[10px] uppercase text-gray-500 font-semibold">Receipt No</div>
+            <div id="paid-receipt-no" class="font-mono font-bold text-[#0D3B26] text-xs">{{ order.receipt_no or 'Issued' }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase text-gray-500 font-semibold">UTR / Ref ID</div>
+            <div id="paid-utr" class="font-mono font-bold text-[#0D3B26] text-xs break-all">{{ order.utr_number or 'Verified' }}</div>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2 max-w-sm mx-auto">
+          <a id="paid-receipt-link" href="{% if receipt %}{{ url_for('finance.receipt_pdf', receipt_id=receipt.id) }}{% else %}#{% endif %}" class="{% if not receipt %}hidden{% endif %} w-full sm:w-auto flex-1 px-4 py-2.5 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-950 transition text-center">
+            ↓ Download Receipt PDF
+          </a>
+          <a href="{{ url_for('finance.index') }}" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-[#0D3B26] font-bold hover:bg-emerald-100 transition text-center">
+            Next Student →
+          </a>
+        </div>
+      </div>
+
+      <!-- STATE C: Centered Failed / Expired Card (replaces QR so expired QR cannot be scanned) -->
+      <div id="failed-center-stage" class="{% if order.status not in ('Failed', 'Expired') %}hidden{% endif %} vs-center-pop w-full py-6 space-y-4">
+        <div class="w-20 h-20 mx-auto rounded-full bg-red-50 border-2 border-red-200 text-red-600 flex items-center justify-center text-3xl font-extrabold">✕</div>
+        <div>
+          <span id="failed-badge" class="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-800 mb-2">
+            {{ 'Order Expired' if order.status == 'Expired' else 'Payment Failed' }}
+          </span>
+          <h3 id="failed-title" class="text-lg font-extrabold text-[#0D3B26]">
+            {{ 'UPI QR Code Expired' if order.status == 'Expired' else 'Payment Failed or Cancelled' }}
+          </h3>
+          <p class="text-xs text-gray-600 mt-1 max-w-xs mx-auto">No receipt has been generated. Generate a fresh UPI QR or collect offline Cash/Cheque.</p>
+        </div>
+        <a href="{{ url_for('finance.index') }}" class="inline-block px-5 py-2.5 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-950">
+          ← Back to Finance Hub
+        </a>
+      </div>
     </div>
 
     <!-- Right: Student Details & Counter Controls -->
@@ -158,25 +212,22 @@
         </div>
       </div>
 
-      <!-- Quick Counter Actions -->
-      <div class="vs-card p-5 space-y-3">
+      <!-- Quick Counter Actions (hidden once Paid/Failed/Expired) -->
+      <div id="counter-controls-card" class="{% if order.status in ('Paid', 'Failed', 'Expired') %}hidden{% endif %} vs-card p-5 space-y-3">
         <h3 class="font-bold text-sm text-[#0D3B26] border-b pb-2">Counter Controls</h3>
         <div class="flex flex-wrap gap-2">
-          <button type="button" id="btn-check-now" class="vs-btn-primary px-4 py-2 font-bold">Check Payment Now</button>
+          <button type="button" id="btn-check-now" class="vs-btn-primary px-4 py-2 font-bold">↻ Check Payment Now</button>
           <button type="button" id="btn-copy-link" data-url="{{ public_pay_url }}" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100">Copy Student Pay Link</button>
-          {% if order.status not in ('Paid', 'Failed', 'Expired') %}
           <form method="POST" action="{{ url_for('finance.cancel_upi_order_admin', order_id=order.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold hover:bg-red-100">Cancel Order</button>
           </form>
-          {% endif %}
         </div>
         <div id="copy-feedback" class="hidden text-[11px] font-semibold text-emerald-700">Payment link copied! Share it on WhatsApp with the student/parent.</div>
       </div>
 
-      <!-- Manual UTR / Instant Counter Verification -->
-      {% if order.status not in ('Paid', 'Failed', 'Expired') %}
-      <div class="vs-card p-5 space-y-3">
+      <!-- Manual UTR / Instant Counter Verification (hidden once Paid/Failed/Expired) -->
+      <div id="manual-utr-card" class="{% if order.status in ('Paid', 'Failed', 'Expired') %}hidden{% endif %} vs-card p-5 space-y-3">
         <h3 class="font-bold text-sm text-[#0D3B26] border-b pb-2">Verify UTR at Counter</h3>
         <p class="text-[11px] text-gray-500">If the student shows a completed UPI receipt on their phone, enter the 12-digit UTR/Ref number to verify via gateway or settle after bank credit check.</p>
         <form method="POST" action="{{ url_for('finance.admin_upi_submit_utr', order_ref=order.order_ref) }}" class="space-y-3">
@@ -192,7 +243,6 @@
           <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Submit UTR &amp; Verify</button>
         </form>
       </div>
-      {% endif %}
     </div>
   </div>
 </div>
@@ -202,19 +252,48 @@
   const statusUrl = "{{ url_for('finance.admin_upi_qr_status', order_ref=order.order_ref) }}";
   const receiptPdfBase = "{{ url_for('finance.receipt_pdf', receipt_id=0) }}";
   let currentStatus = "{{ order.status }}";
+  let chimePlayed = (currentStatus === "Paid");
 
   const badge = document.getElementById("status-badge");
-  const pollText = document.getElementById("poll-status-text");
-  const paidBanner = document.getElementById("paid-banner");
-  const failedBanner = document.getElementById("failed-banner");
+  const pollLabel = document.getElementById("poll-status-label");
+  const qrStage = document.getElementById("qr-stage");
+  const verifiedStage = document.getElementById("verified-center-stage");
+  const failedStage = document.getElementById("failed-center-stage");
+  const failedBadge = document.getElementById("failed-badge");
   const failedTitle = document.getElementById("failed-title");
   const offlineBanner = document.getElementById("offline-banner");
+  const controlsCard = document.getElementById("counter-controls-card");
+  const utrCard = document.getElementById("manual-utr-card");
   const paidRecNo = document.getElementById("paid-receipt-no");
   const paidUtr = document.getElementById("paid-utr");
   const paidRecLink = document.getElementById("paid-receipt-link");
   const checkBtn = document.getElementById("btn-check-now");
   const copyBtn = document.getElementById("btn-copy-link");
   const copyFb = document.getElementById("copy-feedback");
+
+  function playVerifiedChime() {
+    if (chimePlayed) return;
+    chimePlayed = true;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      [587.33, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.12);
+        gain.gain.setValueAtTime(0.0001, now + i * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.12 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.34);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.12);
+        osc.stop(now + i * 0.12 + 0.36);
+      });
+    } catch (_) {}
+  }
 
   if (copyBtn) {
     copyBtn.addEventListener("click", function() {
@@ -237,24 +316,30 @@
     }
     if (data.status === "Paid") {
       badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 text-emerald-800";
-      pollText.textContent = "✓ Payment received and verified!";
-      if (paidBanner) paidBanner.classList.remove("hidden");
-      if (failedBanner) failedBanner.classList.add("hidden");
+      if (qrStage) qrStage.classList.add("hidden");
+      if (failedStage) failedStage.classList.add("hidden");
       if (offlineBanner) offlineBanner.classList.add("hidden");
-      if (data.receipt_no) paidRecNo.textContent = data.receipt_no;
-      if (data.utr_number) paidUtr.textContent = data.utr_number;
-      if (data.receipt_id) {
+      if (controlsCard) controlsCard.classList.add("hidden");
+      if (utrCard) utrCard.classList.add("hidden");
+      if (verifiedStage) verifiedStage.classList.remove("hidden");
+      if (data.receipt_no && paidRecNo) paidRecNo.textContent = data.receipt_no;
+      if (data.utr_number && paidUtr) paidUtr.textContent = data.utr_number;
+      if (data.receipt_id && paidRecLink) {
         paidRecLink.href = receiptPdfBase.replace("/0/pdf", "/" + data.receipt_id + "/pdf");
         paidRecLink.classList.remove("hidden");
       }
+      playVerifiedChime();
     } else if (data.status === "UnderReview") {
       badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-blue-100 text-blue-800";
-      pollText.textContent = "UTR submitted — verifying with gateway...";
+      if (pollLabel) pollLabel.textContent = "UTR submitted — verifying with gateway...";
     } else if (data.status === "Expired" || data.status === "Failed") {
       badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-red-100 text-red-700";
-      pollText.textContent = "Order " + data.status + ".";
-      if (failedBanner) failedBanner.classList.remove("hidden");
-      if (failedTitle) failedTitle.textContent = data.status === "Expired" ? "UPI Order Expired" : "Payment Failed / Cancelled";
+      if (qrStage) qrStage.classList.add("hidden");
+      if (controlsCard) controlsCard.classList.add("hidden");
+      if (utrCard) utrCard.classList.add("hidden");
+      if (failedStage) failedStage.classList.remove("hidden");
+      if (failedBadge) failedBadge.textContent = data.status === "Expired" ? "Order Expired" : "Payment Failed";
+      if (failedTitle) failedTitle.textContent = data.status === "Expired" ? "UPI QR Code Expired" : "Payment Failed or Cancelled";
     }
   }
 
@@ -273,7 +358,7 @@
 
   if (checkBtn) {
     checkBtn.addEventListener("click", function() {
-      pollText.textContent = "Checking gateway status...";
+      if (pollLabel) pollLabel.textContent = "Checking gateway status now...";
       pollOnce();
     });
   }
