@@ -38,6 +38,7 @@
     <a href="{{ url_for('finance.index', export='csv') }}" class="px-3.5 py-2 border border-emerald-300 bg-emerald-50 text-[#0D3B26] rounded-xl font-bold hover:bg-emerald-100 inline-flex items-center vs-tap-target">Export CSV</a>
     <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export Excel</a>
     <a href="{{ url_for('finance.export_fees', fmt='pdf') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export PDF</a>
+    <a href="{{ url_for('finance.custom_payment') }}" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold hover:bg-emerald-700 inline-flex items-center gap-1.5 shadow-sm vs-tap-target">+ Custom Payment (UPI / Cash)</a>
     <a href="{{ url_for('finance.upi_orders') }}" class="px-3.5 py-2 border border-emerald-600 bg-[#0D3B26] text-white rounded-xl font-bold hover:bg-emerald-950 inline-flex items-center vs-tap-target">Live UPI Orders &amp; Webhooks</a>
     <a href="{{ url_for('finance.collection_reports') }}" class="px-3.5 py-2 border border-emerald-400 bg-white text-[#0D3B26] rounded-xl font-bold hover:bg-emerald-50 inline-flex items-center vs-tap-target">Daily / Monthly Reports</a>
   </div>
@@ -66,8 +67,19 @@
         <a href="{{ url_for('finance.index', export='csv') }}" class="text-xs font-bold text-emerald-700 hover:underline">Download Invoices CSV &darr;</a>
       </div>
 
+      <div class="flex flex-wrap items-center gap-2 bg-[#F7F6F2] p-2.5 rounded-xl border border-gray-200/80">
+        <input type="search" id="vsInvSearch" placeholder="Filter by student, invoice no, or fee label..."
+          class="flex-1 min-w-[200px] px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        <div class="flex flex-wrap gap-1" id="vsInvStatusPills">
+          <button type="button" data-status="all" class="vs-inv-pill px-3 py-1.5 rounded-lg font-bold bg-[#0D3B26] text-white text-[11px]">All</button>
+          <button type="button" data-status="due" class="vs-inv-pill px-3 py-1.5 rounded-lg font-bold bg-white text-gray-700 border border-gray-200 text-[11px]">Due</button>
+          <button type="button" data-status="partial" class="vs-inv-pill px-3 py-1.5 rounded-lg font-bold bg-white text-gray-700 border border-gray-200 text-[11px]">Partial</button>
+          <button type="button" data-status="paid" class="vs-inv-pill px-3 py-1.5 rounded-lg font-bold bg-white text-gray-700 border border-gray-200 text-[11px]">Paid</button>
+        </div>
+      </div>
+
       <div class="table-wrap">
-        <table class="w-full text-xs text-left vs-card-table vs-sticky-first">
+        <table id="vsInvoicesTable" class="w-full text-xs text-left vs-card-table vs-sticky-first">
           <thead>
             <tr>
               <th class="pr-3">Invoice</th>
@@ -105,10 +117,10 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="cheque_no" value="">
                         <input type="number" name="amount" step="0.01" min="1" max="{{ '%.2f'|format(inv.balance_due) }}" value="{{ '%.2f'|format(inv.balance_due) }}" aria-label="Collection amount" title="Edit collection amount (INR)" class="w-24 border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs font-semibold text-[#0D3B26]">
-                        <select name="mode" aria-label="Payment mode" class="border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs">
+                        <select name="mode" aria-label="Payment mode" class="border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs font-semibold text-[#0D3B26]">
+                          <option value="UPI" selected>UPI (QR Verify)</option>
                           <option value="Cash">Cash</option>
                           <option value="Cheque">Cheque</option>
-                          <option value="UPI">UPI (QR Verify)</option>
                         </select>
                         <button type="submit" class="vs-btn-primary px-3 py-1.5 font-bold">Collect</button>
                       </form>
@@ -399,5 +411,39 @@ function vsCloseEditInvoice() {
   var el = document.getElementById(id);
   if (el) el.addEventListener('input', vsRecalcEditInvoice);
 });
+</script>
+
+<script>
+(function(){
+  const searchEl = document.getElementById('vsInvSearch');
+  const table = document.getElementById('vsInvoicesTable');
+  const pills = document.querySelectorAll('.vs-inv-pill');
+  if (!searchEl || !table) return;
+  let activeStatus = 'all';
+  function applyFilter() {
+    const q = (searchEl.value || '').trim().toLowerCase();
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      const txt = (tr.textContent || '').toLowerCase();
+      const statusCell = tr.querySelector('td[data-label="Status"]');
+      const st = statusCell ? statusCell.textContent.trim().toLowerCase() : '';
+      const okQ = !q || txt.includes(q);
+      const okS = activeStatus === 'all' || st === activeStatus || (activeStatus === 'due' && (st === 'due' || st === 'pending' || st === 'unpaid'));
+      tr.classList.toggle('hidden', !(okQ && okS));
+    });
+  }
+  searchEl.addEventListener('input', applyFilter);
+  pills.forEach(btn => {
+    btn.addEventListener('click', function() {
+      activeStatus = btn.dataset.status || 'all';
+      pills.forEach(p => {
+        p.classList.remove('bg-[#0D3B26]', 'text-white');
+        p.classList.add('bg-white', 'text-gray-700', 'border', 'border-gray-200');
+      });
+      btn.classList.add('bg-[#0D3B26]', 'text-white');
+      btn.classList.remove('bg-white', 'text-gray-700', 'border', 'border-gray-200');
+      applyFilter();
+    });
+  });
+})();
 </script>
 {% endblock %}
