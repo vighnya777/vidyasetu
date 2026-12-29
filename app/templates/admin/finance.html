@@ -110,6 +110,11 @@
                         </select>
                         <button type="submit" class="vs-btn-primary px-3 py-1.5 font-bold">Collect</button>
                       </form>
+                      <form method="POST" action="{{ url_for('finance.generate_admin_upi_qr') }}" class="inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="invoice_id" value="{{ inv.id }}">
+                        <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-emerald-600 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100 whitespace-nowrap" title="Generate Counter UPI QR">UPI QR</button>
+                      </form>
                     {% else %}
                       <span class="text-emerald-700 font-bold">Paid</span>
                     {% endif %}

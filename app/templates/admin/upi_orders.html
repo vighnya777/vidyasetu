@@ -37,6 +37,39 @@
     </div>
   </div>
 
+  <!-- Admin Counter UPI QR Generator -->
+  <div class="vs-card p-4 sm:p-5 bg-[#F7F6F2]/70 border border-emerald-200 space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-bold text-sm text-[#0D3B26]">Generate Counter UPI QR Code</h3>
+        <p class="text-[11px] text-gray-600">Receive UPI fee payments directly at the admin desk — generates a live scannable QR with unique-paise auto-verification.</p>
+      </div>
+    </div>
+    {% if unpaid_invoices %}
+    <form method="POST" action="{{ url_for('finance.generate_admin_upi_qr') }}" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="sm:col-span-7">
+        <label class="block text-[11px] font-semibold text-[#0D3B26] mb-1">Select Student Invoice *</label>
+        <select name="invoice_id" required class="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white text-xs">
+          <option value="">Choose unpaid / partial invoice...</option>
+          {% for inv in unpaid_invoices %}
+            <option value="{{ inv.id }}">{{ inv.invoice_no }} · {{ inv.student.full_name if inv.student else 'Student' }} ({{ inv.fee_label }}) — Due ₹{{ "%.0f"|format(inv.balance_due) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="sm:col-span-3">
+        <label class="block text-[11px] font-semibold text-[#0D3B26] mb-1">Amount (Optional Partial)</label>
+        <input type="number" name="amount" min="1" step="0.01" placeholder="Full due amount" class="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white text-xs">
+      </div>
+      <div class="sm:col-span-2">
+        <button type="submit" class="vs-btn-primary w-full px-4 py-2 font-bold">Generate QR</button>
+      </div>
+    </form>
+    {% else %}
+    <p class="text-[11px] text-gray-500">All student invoices are currently paid. Create a new invoice in <a href="{{ url_for('finance.index') }}" class="text-emerald-700 font-bold underline">Fees &amp; Finance</a> to collect via UPI QR.</p>
+    {% endif %}
+  </div>
+
   <!-- Status KPIs / Filters -->
   <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
     {% for key, label, tone in [
@@ -102,6 +135,7 @@
             <td class="py-2.5 px-3 text-right">
               {% if o.status != 'Paid' %}
               <div class="inline-flex flex-wrap justify-end gap-1.5">
+                <a href="{{ url_for('finance.admin_upi_qr_view', order_ref=o.order_ref) }}" class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-semibold hover:bg-emerald-950">Show QR</a>
                 <form method="POST" action="{{ url_for('finance.approve_upi_order', order_id=o.id) }}" class="inline">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <input type="hidden" name="utr_number" value="{{ o.utr_number or '' }}">

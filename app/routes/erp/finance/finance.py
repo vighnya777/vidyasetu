@@ -21,10 +21,13 @@ from app.services.billing.payments import record_payment_and_receipt
 from app.services.billing.upi_gateway import (
     cancel_upi_order,
     check_upi_order_status,
+    create_upi_order,
+    generate_upi_qr_data_uri,
     get_upi_gateway_health,
     log_upi_webhook_event,
     poll_upi_gateway_now,
     settle_upi_order,
+    submit_utr_to_gateway,
     verify_upi_webhook_signature,
 )
 from app.services.documents.pdf_service import generate_fee_receipt_pdf, generate_generic_table_pdf, generate_payslip_pdf
@@ -462,6 +465,10 @@ def upi_orders():
         .all()
     )
     gw_health = get_upi_gateway_health()
+    unpaid_invoices = [
+        inv for inv in Invoice.query.filter_by(school_id=sid).order_by(Invoice.due_date.asc()).limit(150).all()
+        if float(inv.balance_due or 0.0) > 0
+    ]
     return render_template(
         "admin/upi_orders.html",
         orders=orders,
@@ -469,6 +476,7 @@ def upi_orders():
         status_filter=status_filter,
         webhook_logs=webhook_logs,
         gw_health=gw_health,
+        unpaid_invoices=unpaid_invoices,
     )
 
 
@@ -629,3 +637,103 @@ def export_collection_report(fmt):
         as_attachment=True,
         download_name=f"VidyaSetu_Collection_{period}_{label}.pdf",
     )
+
+
+# ── Admin Counter UPI QR Collection ──
+
+@finance_bp.route("/upi-orders/generate-qr", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def generate_admin_upi_qr():
+    sid = current_school_id()
+    inv_id = request.form.get("invoice_id", type=int)
+    if not inv_id:
+        flash("Please select an unpaid student invoice to generate a UPI QR.", "warning")
+        return redirect(url_for("finance.upi_orders"))
+    inv = Invoice.query.filter_by(id=inv_id, school_id=sid).first_or_404()
+    if float(inv.balance_due or 0.0) <= 0:
+        flash(f"Invoice {inv.invoice_no} is already fully paid.", "info")
+        return redirect(url_for("finance.index"))
+    custom_amt = request.form.get("amount", type=float)
+    order = create_upi_order(
+        g.school,
+        inv,
+        redirect_url=url_for("finance.upi_orders", _external=True),
+        custom_amount=custom_amt,
+    )
+    log_audit(
+        "GENERATE_ADMIN_UPI_QR",
+        "UPIPaymentOrder",
+        order.id,
+        f"Counter QR {order.order_ref} for {inv.invoice_no} INR {order.amount:.2f} ({order.provider_mode})",
+    )
+    return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
+
+
+@finance_bp.route("/upi-orders/<order_ref>/qr")
+@roles_required("school_admin", "accountant")
+def admin_upi_qr_view(order_ref):
+    sid = current_school_id()
+    order = UPIPaymentOrder.query.filter_by(school_id=sid, order_ref=order_ref).first_or_404()
+    qr_data_uri = generate_upi_qr_data_uri(order.upi_uri)
+    receipt = None
+    if order.receipt_no:
+        receipt = Receipt.query.filter_by(school_id=sid, receipt_no=order.receipt_no).first()
+    public_pay_url = url_for("public.upi_checkout", order_ref=order.order_ref, _external=True)
+    return render_template(
+        "admin/upi_qr_collect.html",
+        order=order,
+        qr_data_uri=qr_data_uri,
+        receipt=receipt,
+        public_pay_url=public_pay_url,
+    )
+
+
+@finance_bp.route("/upi-orders/<order_ref>/status")
+@roles_required("school_admin", "accountant")
+def admin_upi_qr_status(order_ref):
+    sid = current_school_id()
+    order = UPIPaymentOrder.query.filter_by(school_id=sid, order_ref=order_ref).first_or_404()
+    if order.status in ("Pending", "UnderReview"):
+        check_upi_order_status(order)
+    receipt_id = None
+    if order.receipt_no:
+        rec = Receipt.query.filter_by(school_id=sid, receipt_no=order.receipt_no).first()
+        if rec:
+            receipt_id = rec.id
+    return jsonify({
+        "order_ref": order.order_ref,
+        "status": order.status,
+        "amount": order.amount,
+        "utr_number": order.utr_number,
+        "receipt_no": order.receipt_no,
+        "receipt_id": receipt_id,
+    })
+
+
+@finance_bp.route("/upi-orders/<order_ref>/utr", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def admin_upi_submit_utr(order_ref):
+    sid = current_school_id()
+    order = UPIPaymentOrder.query.filter_by(school_id=sid, order_ref=order_ref).first_or_404()
+    utr = (request.form.get("utr_number") or "").strip().upper()
+    mark_paid = request.form.get("mark_paid") == "1"
+    if not utr:
+        flash("Please enter a valid UTR / Reference number.", "warning")
+        return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))
+    order.utr_number = utr
+    if order.status == "Pending":
+        order.status = "UnderReview"
+    db.session.commit()
+    if mark_paid:
+        settle_upi_order(order, utr=utr, gateway_payment_id=utr)
+        log_audit("COUNTER_UPI_SETTLE", "UPIPaymentOrder", order.id, f"{order.order_ref} UTR={utr} Receipt={order.receipt_no}")
+        flash(f"Payment confirmed! Receipt {order.receipt_no} issued.", "success")
+    else:
+        res = submit_utr_to_gateway(order, utr)
+        if order.status == "Paid":
+            flash(f"UTR auto-verified by gateway! Receipt {order.receipt_no} issued.", "success")
+        elif res.get("forwarded"):
+            flash("UTR submitted to UPI Auto-Verify gateway. Auto-checking status...", "info")
+        else:
+            flash("UTR saved. Check the confirmation box to settle immediately if verified in your bank app.", "info")
+    return redirect(url_for("finance.admin_upi_qr_view", order_ref=order.order_ref))

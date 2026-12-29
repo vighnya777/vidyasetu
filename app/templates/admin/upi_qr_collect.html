@@ -1,0 +1,233 @@
+{% extends 'base_admin.html' %}
+{% block title %}Counter UPI QR · {{ order.order_ref }}{% endblock %}
+{% block page_title %}Admin Counter UPI QR Collection{% endblock %}
+{% block breadcrumbs %}
+<nav class="vs-breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('dashboard.index') }}">Admin</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('finance.index') }}">Fees &amp; Finance</a>
+  <span class="vs-bc-sep">/</span>
+  <a href="{{ url_for('finance.upi_orders') }}">Live UPI Orders</a>
+  <span class="vs-bc-sep">/</span>
+  <span class="vs-bc-cur">{{ order.order_ref }}</span>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="max-w-5xl mx-auto space-y-6 text-xs">
+  <!-- Top Bar -->
+  <div class="vs-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <h2 class="text-sm sm:text-base font-extrabold text-[#0D3B26]">Scan &amp; Pay at Fee Counter</h2>
+        <span id="status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap {% if order.status == 'Paid' %}bg-emerald-100 text-emerald-800{% elif order.status == 'Pending' %}bg-amber-100 text-amber-800{% elif order.status == 'UnderReview' %}bg-blue-100 text-blue-800{% else %}bg-red-100 text-red-700{% endif %}">
+          {{ order.status }}
+        </span>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F7F6F2] text-[#0D3B26] border border-emerald-200">{{ order.provider_mode }}</span>
+      </div>
+      <p class="text-[11px] text-gray-500 mt-1">Order <span class="font-mono font-semibold text-[#0D3B26]">{{ order.order_ref }}</span> · Auto-verifies every 4 seconds via UPI Auto-Verify</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="{{ url_for('finance.upi_orders') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50">← Live UPI Orders</a>
+      <a href="{{ url_for('finance.index') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50">Finance Hub</a>
+    </div>
+  </div>
+
+  <!-- Paid Confirmation Banner (shown immediately or dynamically on payment) -->
+  <div id="paid-banner" class="{% if order.status != 'Paid' %}hidden{% endif %} vs-card p-5 bg-emerald-50 border-2 border-emerald-500 flex flex-wrap items-center justify-between gap-4">
+    <div class="space-y-1">
+      <div class="text-base font-extrabold text-emerald-900">Payment Verified &amp; Settled!</div>
+      <div class="text-xs text-emerald-800">
+        Receipt <strong id="paid-receipt-no" class="font-mono">{{ order.receipt_no or 'Issued' }}</strong> ·
+        UTR <strong id="paid-utr" class="font-mono">{{ order.utr_number or 'Verified' }}</strong> ·
+        Amount <strong>₹{{ "%.2f"|format(order.amount) }}</strong>
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a id="paid-receipt-link" href="{% if receipt %}{{ url_for('finance.receipt_pdf', receipt_id=receipt.id) }}{% else %}#{% endif %}" class="{% if not receipt %}hidden{% endif %} px-4 py-2 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-950">
+        Download Receipt PDF &darr;
+      </a>
+      <a href="{{ url_for('finance.index') }}" class="px-4 py-2 rounded-xl bg-white border border-emerald-300 text-[#0D3B26] font-bold hover:bg-emerald-100">Next Student</a>
+    </div>
+  </div>
+
+  <!-- Main Two-Column Counter Layout -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Left: Large Scannable QR Display -->
+    <div class="lg:col-span-6 vs-card p-6 flex flex-col items-center text-center space-y-4 bg-white">
+      <div class="w-full pb-3 border-b border-gray-100">
+        <div class="text-[11px] uppercase tracking-wider font-bold text-emerald-700">{{ g.school.name if g.school else 'VidyaSetu' }}</div>
+        <div class="text-3xl font-black text-[#0D3B26] mt-1">₹{{ "%.2f"|format(order.amount) }}</div>
+        <div class="text-[11px] text-amber-700 font-semibold mt-0.5">Pay the exact amount shown above (including paise) for instant auto-verification</div>
+      </div>
+
+      <div class="p-4 rounded-2xl bg-[#F7F6F2] border-2 border-[#0D3B26]/15 shadow-inner">
+        <img src="{{ qr_data_uri }}" alt="UPI QR Code for {{ order.order_ref }}" class="w-64 h-64 sm:w-72 sm:h-72 object-contain mx-auto rounded-lg bg-white p-2">
+      </div>
+
+      <div class="text-[11px] text-gray-600">
+        Scan with <strong>GPay</strong>, <strong>PhonePe</strong>, <strong>Paytm</strong>, <strong>BHIM</strong>, or any UPI app
+      </div>
+
+      <div id="poll-status-text" class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full">
+        {% if order.status == 'Paid' %}
+          Payment received and verified.
+        {% elif order.status in ('Pending', 'UnderReview') %}
+          Waiting for payment confirmation... checking automatically.
+        {% else %}
+          Order status: {{ order.status }}
+        {% endif %}
+      </div>
+
+      {% if order.payment_url %}
+      <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="text-[11px] font-bold text-emerald-700 hover:underline">
+        Open Gateway Checkout Page ↗
+      </a>
+      {% endif %}
+    </div>
+
+    <!-- Right: Student Details & Counter Controls -->
+    <div class="lg:col-span-6 space-y-4">
+      <div class="vs-card p-5 space-y-3">
+        <h3 class="font-bold text-sm text-[#0D3B26] border-b pb-2">Student &amp; Invoice Details</h3>
+        <div class="grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs">
+          <div>
+            <div class="text-[10px] uppercase text-gray-500">Student</div>
+            <div class="font-bold text-[#0D3B26]">{{ order.student.full_name if order.student else '—' }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase text-gray-500">Class / Section</div>
+            <div class="font-semibold text-gray-800">{{ order.student.class_section if order.student else '—' }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase text-gray-500">Invoice No</div>
+            <div class="font-mono font-bold text-gray-800">{{ order.invoice.invoice_no if order.invoice else '—' }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase text-gray-500">Fee Label</div>
+            <div class="font-semibold text-gray-800">{{ order.invoice.fee_label if order.invoice else '—' }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase text-gray-500">Gateway Order ID</div>
+            <div class="font-mono text-[11px] text-gray-700 break-all">{{ order.gateway_order_id or '—' }}</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase text-gray-500">Expires At (UTC)</div>
+            <div class="font-mono text-[11px] text-gray-700">{{ order.expires_at.strftime('%d %b %Y %H:%M') if order.expires_at else '—' }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Counter Actions -->
+      <div class="vs-card p-5 space-y-3">
+        <h3 class="font-bold text-sm text-[#0D3B26] border-b pb-2">Counter Controls</h3>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="btn-check-now" class="vs-btn-primary px-4 py-2 font-bold">Check Payment Now</button>
+          <button type="button" id="btn-copy-link" data-url="{{ public_pay_url }}" class="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100">Copy Student Pay Link</button>
+          {% if order.status != 'Paid' %}
+          <form method="POST" action="{{ url_for('finance.cancel_upi_order_admin', order_id=order.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold hover:bg-red-100">Cancel Order</button>
+          </form>
+          {% endif %}
+        </div>
+        <div id="copy-feedback" class="hidden text-[11px] font-semibold text-emerald-700">Payment link copied! Share it on WhatsApp with the student/parent.</div>
+      </div>
+
+      <!-- Manual UTR / Instant Counter Verification -->
+      {% if order.status != 'Paid' %}
+      <div class="vs-card p-5 space-y-3">
+        <h3 class="font-bold text-sm text-[#0D3B26] border-b pb-2">Verify UTR at Counter</h3>
+        <p class="text-[11px] text-gray-500">If the student shows a completed UPI receipt on their phone, enter the 12-digit UTR/Ref number to verify via gateway or settle immediately.</p>
+        <form method="POST" action="{{ url_for('finance.admin_upi_submit_utr', order_ref=order.order_ref) }}" class="space-y-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div>
+            <label class="block text-[11px] font-semibold text-[#0D3B26] mb-1">12-Digit UTR / Reference Number *</label>
+            <input type="text" name="utr_number" value="{{ order.utr_number or '' }}" required placeholder="e.g. 436312345678" class="w-full px-3 py-2 border rounded-xl font-mono">
+          </div>
+          <label class="flex items-center gap-2 text-[11px] text-gray-700">
+            <input type="checkbox" name="mark_paid" value="1" class="rounded border-gray-300">
+            <span>I verified the credit in college bank/UPI app — mark Paid &amp; issue receipt immediately</span>
+          </label>
+          <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Submit UTR &amp; Verify</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const statusUrl = "{{ url_for('finance.admin_upi_qr_status', order_ref=order.order_ref) }}";
+  const receiptPdfBase = "{{ url_for('finance.receipt_pdf', receipt_id=0) }}";
+  let currentStatus = "{{ order.status }}";
+
+  const badge = document.getElementById("status-badge");
+  const pollText = document.getElementById("poll-status-text");
+  const paidBanner = document.getElementById("paid-banner");
+  const paidRecNo = document.getElementById("paid-receipt-no");
+  const paidUtr = document.getElementById("paid-utr");
+  const paidRecLink = document.getElementById("paid-receipt-link");
+  const checkBtn = document.getElementById("btn-check-now");
+  const copyBtn = document.getElementById("btn-copy-link");
+  const copyFb = document.getElementById("copy-feedback");
+
+  if (copyBtn) {
+    copyBtn.addEventListener("click", function() {
+      const url = copyBtn.getAttribute("data-url") || "";
+      if (navigator.clipboard && url) {
+        navigator.clipboard.writeText(url).then(function() {
+          copyFb.classList.remove("hidden");
+          setTimeout(function() { copyFb.classList.add("hidden"); }, 3500);
+        });
+      }
+    });
+  }
+
+  function applyStatus(data) {
+    if (!data || !data.status) return;
+    currentStatus = data.status;
+    badge.textContent = data.status;
+    if (data.status === "Paid") {
+      badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-emerald-100 text-emerald-800";
+      pollText.textContent = "Payment received and verified!";
+      paidBanner.classList.remove("hidden");
+      if (data.receipt_no) paidRecNo.textContent = data.receipt_no;
+      if (data.utr_number) paidUtr.textContent = data.utr_number;
+      if (data.receipt_id) {
+        paidRecLink.href = receiptPdfBase.replace("/0/pdf", "/" + data.receipt_id + "/pdf");
+        paidRecLink.classList.remove("hidden");
+      }
+    } else if (data.status === "UnderReview") {
+      badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-blue-100 text-blue-800";
+      pollText.textContent = "UTR submitted — verifying with gateway...";
+    } else if (data.status === "Expired" || data.status === "Failed") {
+      badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-red-100 text-red-700";
+      pollText.textContent = "Order " + data.status + ".";
+    }
+  }
+
+  async function pollOnce() {
+    if (currentStatus === "Paid" || currentStatus === "Expired" || currentStatus === "Failed") return;
+    try {
+      const resp = await fetch(statusUrl, { credentials: "same-origin" });
+      if (resp.ok) {
+        const data = await resp.json();
+        applyStatus(data);
+      }
+    } catch (e) {}
+  }
+
+  if (checkBtn) {
+    checkBtn.addEventListener("click", function() {
+      pollText.textContent = "Checking gateway status...";
+      pollOnce();
+    });
+  }
+
+  if (currentStatus === "Pending" || currentStatus === "UnderReview") {
+    setInterval(pollOnce, 4000);
+  }
+})();
+</script>
+{% endblock %}

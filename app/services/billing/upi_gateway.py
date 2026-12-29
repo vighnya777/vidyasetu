@@ -92,9 +92,13 @@ def get_upi_gateway_health(timeout: int = 5) -> dict:
         return {"configured": True, "online": False, "mode": "Offline", "error": str(exc)[:180]}
 
 
-def create_upi_order(school, invoice: Invoice, redirect_url: str = "") -> UPIPaymentOrder:
+def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_amount: float = None) -> UPIPaymentOrder:
     """Create a fresh UPI payment order via UPI Auto-Verify (POST /api/orders) with legacy & Direct UPI fallbacks."""
-    amount = round(float(invoice.balance_due), 2)
+    balance = round(float(invoice.balance_due), 2)
+    if custom_amount is not None and float(custom_amount) > 0:
+        amount = round(min(float(custom_amount), balance), 2) if balance > 0 else round(float(custom_amount), 2)
+    else:
+        amount = balance
     order_ref = f"VS-UPI-{datetime.utcnow().strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}"
     expiry_mins = max(5, int(Config.UPI_ORDER_EXPIRY_MINUTES or 15))
     expires_at = datetime.utcnow() + timedelta(minutes=expiry_mins)
