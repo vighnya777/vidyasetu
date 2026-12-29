@@ -1594,55 +1594,23 @@ def student_download_homework(hw_id):
 @portals_bp.route("/student/fees/<int:invoice_id>/pay", methods=["POST"])
 @login_required
 def student_pay_fee_upi(invoice_id):
-    from app.models import Payment
-    from app.services.messaging.notification_service import notify_user
+    from app.services.billing.upi_gateway import create_upi_order
     sid = current_school_id()
     st = _resolve_portal_student(sid)
     if not st:
         abort(403)
     inv = Invoice.query.filter_by(id=invoice_id, school_id=sid, student_id=st.id).first_or_404()
-    due = round(max(0.0, float(inv.total_amount or 0) - float(inv.discount_amount or 0) + float(inv.late_fee or 0) - float(inv.paid_amount or 0)), 2)
-    if due <= 0:
+    if inv.balance_due <= 0:
         flash("This invoice is already paid.", "info")
         return redirect(url_for("portals.student_dashboard") + "#fees")
-    utr = (request.form.get("utr_number") or f"UPI{secrets.token_hex(5).upper()}").strip()
-    pay = Payment(
-        school_id=sid,
-        invoice_id=inv.id,
-        student_id=st.id,
-        amount=due,
-        mode="UPI Online",
-        status="Success",
-        gateway="VidyaSetu UPI Portal",
-        gateway_payment_id=utr,
-        remarks=f"Paid inside Student Portal (UTR: {utr})",
+    order = create_upi_order(
+        g.school,
+        inv,
+        redirect_url=url_for("portals.student_dashboard", _external=True) + "#fees",
     )
-    db.session.add(pay)
-    db.session.flush()
-    inv.paid_amount = round(float(inv.paid_amount or 0) + due, 2)
-    inv.status = "Paid"
-    rec_no = f"RCPT-{date.today().year}-{Receipt.query.filter_by(school_id=sid).count() + 1001}"
-    rec = Receipt(
-        school_id=sid,
-        receipt_no=rec_no,
-        payment_id=pay.id,
-        student_id=st.id,
-        amount=due,
-        mode="UPI Online",
-    )
-    db.session.add(rec)
-    db.session.commit()
-    notify_user(
-        sid,
-        current_user.id,
-        category="fee_paid",
-        title=f"Fee Payment Confirmed — ₹{due:,.0f}",
-        body=f"Receipt {rec_no} generated for {inv.fee_label}. Download your PDF receipt in the Fees tab.",
-        link_url="/student/#fees",
-        send_email_copy=True,
-    )
-    flash(f"Payment of ₹{due:,.0f} confirmed! Receipt {rec_no} is ready to download.", "success")
-    return redirect(url_for("portals.student_dashboard") + "#fees")
+    session["active_upi_order_ref"] = order.order_ref
+    session["verified_fee_student_id"] = st.id
+    return redirect(url_for("public.upi_checkout", order_ref=order.order_ref))
 
 
 @portals_bp.route("/student/fees/receipt/<int:receipt_id>/pdf")

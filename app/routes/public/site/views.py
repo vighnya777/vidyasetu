@@ -43,6 +43,7 @@ from app.services.billing.payments import record_payment_and_receipt
 from app.services.billing.upi_gateway import (
     check_upi_order_status,
     create_upi_order,
+    find_duplicate_utr,
     generate_upi_qr_data_uri,
     settle_upi_order,
     log_upi_webhook_event,
@@ -565,8 +566,12 @@ def upi_checkout(order_ref):
 
     if request.method == "POST" and request.form.get("action") == "submit_utr":
         utr = request.form.get("utr_number", "").strip().upper()
-        if len(utr) < 10:
-            flash("Please enter a valid 10–22 character UPI UTR / reference number.", "danger")
+        if order.status in ("Paid", "Expired", "Failed"):
+            flash(f"Cannot submit UTR for an order with status {order.status}.", "warning")
+        elif len(utr) < 10 or len(utr) > 22 or not utr.isalnum():
+            flash("Please enter a valid 10–22 character alphanumeric UPI UTR / reference number.", "danger")
+        elif find_duplicate_utr(utr, exclude_order_id=order.id, exclude_invoice_id=order.invoice_id):
+            flash("This UTR / reference number has already been used for another payment.", "danger")
         else:
             order.utr_number = utr
             if order.status == "Pending":
