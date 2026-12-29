@@ -1,26 +1,95 @@
 {% extends 'base_public.html' %}
-{% block title %}Payment Successful — {{ school.name }}{% endblock %}
+{% block title %}Payment Verified — {{ school.name }}{% endblock %}
 {% block content %}
-<div class="max-w-md mx-auto px-4 py-12">
-  <div class="vs-card p-6 sm:p-8 text-center">
-    <div class="w-16 h-16 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-3xl font-bold mb-4">✓</div>
-    <h1 class="text-2xl font-extrabold text-[#0D3B26]">Payment Successful</h1>
-    <p class="text-xs text-gray-500 mt-1 mb-6">Your transaction has been processed successfully.</p>
+<style>
+  .vs-tick-wrap {
+    width: 88px;
+    height: 88px;
+    margin: 0 auto 18px;
+    position: relative;
+  }
+  .vs-tick-svg {
+    width: 88px;
+    height: 88px;
+    display: block;
+  }
+  .vs-tick-circle {
+    fill: #ECFDF5;
+    stroke: #059669;
+    stroke-width: 3;
+    stroke-dasharray: 260;
+    stroke-dashoffset: 260;
+    animation: vsTickDraw .65s cubic-bezier(.22,1,.36,1) forwards;
+  }
+  .vs-tick-check {
+    fill: none;
+    stroke: #059669;
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 70;
+    stroke-dashoffset: 70;
+    animation: vsTickDraw .45s cubic-bezier(.22,1,.36,1) .42s forwards;
+  }
+  .vs-tick-pulse {
+    position: absolute;
+    inset: -6px;
+    border-radius: 9999px;
+    border: 2px solid rgba(5, 150, 105, 0.35);
+    animation: vsTickPulse 1.8s ease-out .5s infinite;
+  }
+  @keyframes vsTickDraw { to { stroke-dashoffset: 0; } }
+  @keyframes vsTickPulse {
+    0% { transform: scale(.92); opacity: .75; }
+    100% { transform: scale(1.22); opacity: 0; }
+  }
+</style>
 
-    <div class="bg-[#F7F6F2] rounded-2xl p-4 text-sm space-y-3 text-left mb-6">
-      <div class="flex justify-between"><span class="text-gray-500">Receipt No</span><span class="font-bold">{{ receipt.receipt_no }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Student</span><span class="font-bold">{{ receipt.student.full_name }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Class</span><span class="font-bold">{{ receipt.student.class_section }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Amount Paid</span><span class="font-bold">₹{{ "{:,.0f}".format(receipt.amount) }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Mode</span><span class="font-bold">{{ receipt.mode }}</span></div>
-      <div class="flex justify-between items-center"><span class="text-gray-500">Status</span><span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">✓ Paid</span></div>
+<div class="max-w-md mx-auto px-4 py-10 sm:py-14">
+  <div class="vs-card p-6 sm:p-8 text-center">
+    <div class="vs-tick-wrap" aria-label="Payment Verified">
+      <span class="vs-tick-pulse"></span>
+      <svg class="vs-tick-svg" viewBox="0 0 88 88">
+        <circle class="vs-tick-circle" cx="44" cy="44" r="40"></circle>
+        <polyline class="vs-tick-check" points="27 45 39 57 62 32"></polyline>
+      </svg>
     </div>
 
-    <a href="{{ url_for('public.download_receipt_pdf', receipt_no=receipt.receipt_no) }}" class="block w-full bg-[#0D3B26] hover:bg-emerald-950 text-white font-semibold py-3 rounded-xl text-sm mb-3">
-      ↓ Download Fee Receipt (PDF)
+    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 mb-2">
+      ✓ Verified Transaction
+    </span>
+    <h1 class="text-2xl font-extrabold text-[#0D3B26]">Payment Verified!</h1>
+    <p class="text-xs text-gray-500 mt-1 mb-6">Your fee payment has been verified and your official receipt is ready.</p>
+
+    <div class="bg-[#F7F6F2] border border-gray-200 rounded-2xl p-4 text-xs sm:text-sm space-y-2.5 text-left mb-6">
+      <div class="flex justify-between gap-2"><span class="text-gray-500">Receipt No</span><span class="font-mono font-bold text-[#0D3B26]">{{ receipt.receipt_no }}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-gray-500">Student</span><span class="font-bold text-[#0D3B26] text-right">{{ receipt.student.full_name }}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-gray-500">Class</span><span class="font-bold text-gray-800">{{ receipt.student.class_section }}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-gray-500">Amount Paid</span><span class="font-extrabold text-emerald-700">₹{{ "{:,.2f}".format(receipt.amount) }}</span></div>
+      <div class="flex justify-between gap-2"><span class="text-gray-500">Payment Mode</span><span class="font-bold text-gray-800">{{ receipt.mode }}</span></div>
+      {% if receipt.payment and receipt.payment.gateway_payment_id %}
+      <div class="flex justify-between gap-2"><span class="text-gray-500">UTR / Ref ID</span><span class="font-mono font-bold text-gray-800">{{ receipt.payment.gateway_payment_id }}</span></div>
+      {% endif %}
+      <div class="flex justify-between gap-2"><span class="text-gray-500">Verified On</span><span class="font-semibold text-gray-700">{{ receipt.issued_at.strftime('%d %b %Y, %I:%M %p') if receipt.issued_at else 'Just now' }}</span></div>
+      <div class="flex justify-between items-center pt-1 border-t border-gray-200">
+        <span class="text-gray-500">Status</span>
+        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">✓ Paid &amp; Verified</span>
+      </div>
+    </div>
+
+    <a href="{{ url_for('public.download_receipt_pdf', receipt_no=receipt.receipt_no) }}" class="block w-full bg-[#0D3B26] hover:bg-emerald-950 text-white font-bold py-3 rounded-xl text-sm mb-2.5 transition">
+      ↓ Download Verified Fee Receipt (PDF)
     </a>
-    <p class="text-xs text-emerald-700 mb-4">✓ Receipt confirmation logged for your WhatsApp number</p>
-    <a href="{{ url_for('public.home') }}" class="text-xs font-semibold text-gray-600 hover:text-[#0D3B26]">Back to Home</a>
+    <button type="button" onclick="window.print()" class="block w-full py-2.5 rounded-xl text-xs font-bold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 mb-4 transition">
+      🖨 Print Confirmation
+    </button>
+
+    <div class="flex items-center justify-center gap-4 text-xs">
+      {% if current_user.is_authenticated and current_user.role_slug == 'student' %}
+        <a href="{{ url_for('portals.student_dashboard') }}#fees" class="font-bold text-emerald-700 hover:underline">← Back to Student Portal</a>
+      {% endif %}
+      <a href="{{ url_for('public.home') }}" class="font-semibold text-gray-600 hover:text-[#0D3B26]">Home</a>
+    </div>
   </div>
 </div>
 {% endblock %}

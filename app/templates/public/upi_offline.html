@@ -1,0 +1,77 @@
+{% extends 'base_public.html' %}
+{% block title %}UPI Payment Currently Offline — {{ school.name }}{% endblock %}
+{% block content %}
+<style>
+  .vs-off-ring {
+    width: 82px;
+    height: 82px;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #FEF2F2, #FFFBEB);
+    border: 2px solid #FECACA;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 18px;
+    position: relative;
+    animation: vsOffPop .45s cubic-bezier(.22,1,.36,1);
+  }
+  .vs-off-ring::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+    border-radius: 9999px;
+    border: 2px dashed rgba(220, 38, 38, 0.25);
+    animation: vsOffSpin 18s linear infinite;
+  }
+  @keyframes vsOffPop { from { transform: scale(.75); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes vsOffSpin { to { transform: rotate(360deg); } }
+</style>
+
+<div class="max-w-md mx-auto px-4 py-12 sm:py-16">
+  <div class="vs-card p-6 sm:p-8 text-center space-y-5">
+    <div class="vs-off-ring">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 2l20 20"></path>
+        <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+        <path d="M5 12.859a10 10 0 0 1 5.17-2.69"></path>
+        <path d="M19 12.859a10 10 0 0 0-2.007-1.523"></path>
+        <path d="M2 8.82a15 15 0 0 1 4.177-2.643"></path>
+        <path d="M22 8.82a15 15 0 0 0-11.288-3.764"></path>
+        <line x1="12" y1="20" x2="12.01" y2="20"></line>
+      </svg>
+    </div>
+
+    <div>
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 mb-2">
+        <span class="w-2 h-2 rounded-full bg-red-600 animate-pulse"></span>
+        Currently Offline · Not Available
+      </span>
+      <h1 class="text-xl sm:text-2xl font-extrabold text-[#0D3B26]">Online UPI Payment Unavailable</h1>
+      <p class="text-xs text-gray-600 mt-2 leading-relaxed">
+        {{ reason or 'Our UPI payment verification server is currently offline or unreachable. To keep your payment 100% secure, checkout is paused until live verification is back online.' }}
+      </p>
+    </div>
+
+    <div class="bg-[#F7F6F2] border border-gray-200 rounded-2xl p-4 text-xs text-left space-y-2">
+      <div class="flex items-center gap-2 font-bold text-[#0D3B26]">
+        <span class="text-emerald-600">✓</span> No amount has been deducted from your account
+      </div>
+      <div class="flex items-center gap-2 text-gray-600">
+        <span class="text-emerald-600">✓</span> Your invoice remains safely pending — no duplicate charge
+      </div>
+      <div class="flex items-center gap-2 text-gray-600">
+        <span class="text-emerald-600">✓</span> Please retry in a minute or pay at the campus accounts counter
+      </div>
+    </div>
+
+    <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+      <a href="{{ retry_url or url_for('public.pay_fees') }}" class="flex-1 vs-btn-primary py-3 text-xs font-bold rounded-xl text-center">
+        ↻ Try Again
+      </a>
+      <a href="{{ back_url or url_for('public.home') }}" class="flex-1 py-3 text-xs font-bold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 rounded-xl text-center">
+        ← Go Back
+      </a>
+    </div>
+  </div>
+</div>
+{% endblock %}

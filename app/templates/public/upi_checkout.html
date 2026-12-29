@@ -15,86 +15,134 @@
     70% { box-shadow: 0 0 0 10px rgba(5, 150, 105, 0); }
     100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0); }
   }
+  .vs-live-tick-svg { width: 84px; height: 84px; margin: 0 auto 12px; display: block; }
+  .vs-live-tick-c {
+    fill: #ECFDF5; stroke: #059669; stroke-width: 3;
+    stroke-dasharray: 260; stroke-dashoffset: 260;
+    animation: vsLiveDraw .6s cubic-bezier(.22,1,.36,1) forwards;
+  }
+  .vs-live-tick-k {
+    fill: none; stroke: #059669; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round;
+    stroke-dasharray: 70; stroke-dashoffset: 70;
+    animation: vsLiveDraw .42s cubic-bezier(.22,1,.36,1) .35s forwards;
+  }
+  @keyframes vsLiveDraw { to { stroke-dashoffset: 0; } }
 </style>
 
 <div class="max-w-lg mx-auto px-4 py-8 sm:py-12">
   <div class="vs-card p-5 sm:p-8 space-y-5">
-    <div class="text-center">
-      <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 mb-2">
-        <span class="upi-pulse-dot"></span>
-        Automatic UPI Payment Detection Active
+    <!-- Verified Green Tick Card (shown dynamically once gateway confirms Paid) -->
+    <div id="upiVerifiedCard" class="hidden text-center py-4 space-y-3">
+      <svg class="vs-live-tick-svg" viewBox="0 0 88 88" aria-label="Payment Verified">
+        <circle class="vs-live-tick-c" cx="44" cy="44" r="40"></circle>
+        <polyline class="vs-live-tick-k" points="27 45 39 57 62 32"></polyline>
+      </svg>
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+        ✓ Payment Verified
       </span>
-      <h1 class="text-xl sm:text-2xl font-extrabold text-[#0D3B26]">Scan &amp; Pay via UPI</h1>
-      <p class="text-xs text-gray-500 mt-1">
-        {{ invoice.fee_label }} • Invoice <strong class="font-mono text-[#0D3B26]">{{ invoice.invoice_no }}</strong>
-      </p>
-    </div>
-
-    <!-- Amount & Timer Bar -->
-    <div class="flex items-center justify-between p-4 rounded-2xl bg-[#F7F6F2] border border-gray-200">
-      <div>
-        <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Amount Payable</div>
-        <div class="text-2xl font-extrabold text-[#0D3B26]">₹{{ "%.2f"|format(order.amount) }}</div>
-      </div>
-      <div class="text-right">
-        <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Expires In</div>
-        <div id="upiTimer" class="text-base font-extrabold font-mono text-amber-700">--:--</div>
-      </div>
-    </div>
-
-    <!-- Dynamic QR Code Card -->
-    <div class="text-center p-5 rounded-2xl bg-white border-2 border-emerald-200 shadow-sm">
-      <img src="{{ qr_data_uri }}" alt="Dynamic UPI QR Code" class="w-52 h-52 sm:w-56 sm:h-56 mx-auto rounded-xl border border-gray-100">
-      <div class="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-gray-600">
-        <span class="px-2.5 py-0.5 rounded-full bg-gray-100">GPay</span>
-        <span class="px-2.5 py-0.5 rounded-full bg-gray-100">PhonePe</span>
-        <span class="px-2.5 py-0.5 rounded-full bg-gray-100">Paytm</span>
-        <span class="px-2.5 py-0.5 rounded-full bg-gray-100">BHIM UPI</span>
-      </div>
-      <div class="mt-2 text-[11px] text-gray-500 font-mono">Order Ref: {{ order.order_ref }}</div>
-    </div>
-
-    <!-- One-Tap Mobile UPI Intent Button -->
-    <div class="space-y-2.5">
-      <a href="{{ order.upi_uri }}" class="w-full vs-btn-primary py-3.5 text-sm font-bold rounded-xl flex items-center justify-center gap-2 text-center">
-        Open UPI App &amp; Pay ₹{{ "%.2f"|format(order.amount) }} →
+      <h2 class="text-xl font-extrabold text-[#0D3B26]">Payment Confirmed!</h2>
+      <p id="upiVerifiedDetail" class="text-xs text-gray-600">Opening your verified fee receipt...</p>
+      <a id="upiVerifiedBtn" href="#" class="inline-block w-full vs-btn-primary py-3 text-xs font-bold rounded-xl">
+        View Verified Receipt &amp; Download PDF →
       </a>
-      {% if order.payment_url %}
-        <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="w-full py-2.5 text-xs font-semibold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 rounded-xl flex items-center justify-center gap-1.5 transition">
-          Open Hosted UPI Gateway Checkout ↗
-        </a>
-      {% endif %}
     </div>
 
-    <!-- Live Status Banner -->
-    <div id="upiStatusBanner" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-2.5">
-        <span class="upi-pulse-dot shrink-0"></span>
-        <span id="upiStatusText" class="font-semibold">Waiting for payment confirmation... Do not close this page.</span>
+    <!-- Failed / Expired Card -->
+    <div id="upiFailedCard" class="{% if order.status not in ('Failed', 'Expired') %}hidden{% endif %} text-center py-4 space-y-3">
+      <div class="w-16 h-16 mx-auto rounded-full bg-red-50 border-2 border-red-200 text-red-600 flex items-center justify-center text-2xl font-extrabold">✕</div>
+      <span id="upiFailedBadge" class="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-800">
+        {{ 'Order Expired' if order.status == 'Expired' else 'Payment Failed' }}
+      </span>
+      <h2 id="upiFailedTitle" class="text-lg font-extrabold text-[#0D3B26]">
+        {{ 'UPI Payment Order Expired' if order.status == 'Expired' else 'Payment Could Not Be Verified' }}
+      </h2>
+      <p id="upiFailedText" class="text-xs text-gray-600">
+        No receipt was issued. If money was not deducted, generate a fresh QR and try again.
+      </p>
+      <a href="{{ url_for('public.pay_fees') }}" class="inline-block w-full vs-btn-primary py-3 text-xs font-bold rounded-xl">
+        ↻ Try Again / Generate New QR
+      </a>
+    </div>
+
+    <!-- Active Checkout Container -->
+    <div id="upiActiveCheckout" class="{% if order.status in ('Failed', 'Expired') %}hidden{% endif %} space-y-5">
+      <div class="text-center">
+        <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 mb-2">
+          <span class="upi-pulse-dot"></span>
+          Live UPI Auto-Verify Protection
+        </span>
+        <h1 class="text-xl sm:text-2xl font-extrabold text-[#0D3B26]">Scan &amp; Pay via UPI</h1>
+        <p class="text-xs text-gray-500 mt-1">
+          {{ invoice.fee_label }} • Invoice <strong class="font-mono text-[#0D3B26]">{{ invoice.invoice_no }}</strong>
+        </p>
       </div>
-      <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white text-emerald-800 border border-emerald-200 shrink-0">{{ order.provider_mode }}</span>
-    </div>
 
-    <!-- Manual 12-Digit UTR Fallback -->
-    <details class="rounded-xl border border-gray-200 bg-[#F7F6F2] p-3.5 text-xs">
-      <summary class="font-bold text-[#0D3B26] cursor-pointer select-none">
-        Already paid? Submit 12-digit UPI UTR / Reference Number
-      </summary>
-      <form method="POST" class="mt-3 space-y-3">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="action" value="submit_utr">
+      <!-- Amount & Timer Bar -->
+      <div class="flex items-center justify-between p-4 rounded-2xl bg-[#F7F6F2] border border-gray-200">
         <div>
-          <label class="block text-[11px] font-semibold text-gray-700 mb-1">12-Digit UPI Reference / UTR Number</label>
-          <input type="text" name="utr_number" required minlength="10" maxlength="22" pattern="[A-Za-z0-9]{10,22}" placeholder="e.g. 436128945012" value="{{ order.utr_number or '' }}" class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Exact Amount Payable</div>
+          <div class="text-2xl font-extrabold text-[#0D3B26]">₹{{ "%.2f"|format(order.amount) }}</div>
         </div>
-        <button type="submit" class="w-full py-2.5 rounded-xl font-bold text-white bg-[#0D3B26] hover:bg-[#092B1C] transition">
-          Submit UTR for Verification
-        </button>
-      </form>
-    </details>
+        <div class="text-right">
+          <div class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Expires In</div>
+          <div id="upiTimer" class="text-base font-extrabold font-mono text-amber-700">--:--</div>
+        </div>
+      </div>
 
-    <div class="pt-2 border-t border-gray-200 text-center text-xs">
-      <a href="{{ url_for('public.pay_fees') }}" class="text-gray-500 hover:text-[#0D3B26] font-medium">← Back to Pending Invoices</a>
+      <!-- Dynamic QR Code Card -->
+      <div class="text-center p-5 rounded-2xl bg-white border-2 border-emerald-200 shadow-sm">
+        <img src="{{ qr_data_uri }}" alt="Dynamic UPI QR Code" class="w-52 h-52 sm:w-56 sm:h-56 mx-auto rounded-xl border border-gray-100">
+        <div class="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-gray-600">
+          <span class="px-2.5 py-0.5 rounded-full bg-gray-100">GPay</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-gray-100">PhonePe</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-gray-100">Paytm</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-gray-100">BHIM UPI</span>
+        </div>
+        <div class="mt-2 text-[11px] text-gray-500 font-mono">Order Ref: {{ order.order_ref }}</div>
+      </div>
+
+      <!-- One-Tap Mobile UPI Intent Button -->
+      <div class="space-y-2.5">
+        <a href="{{ order.upi_uri }}" class="w-full vs-btn-primary py-3.5 text-sm font-bold rounded-xl flex items-center justify-center gap-2 text-center">
+          Open UPI App &amp; Pay ₹{{ "%.2f"|format(order.amount) }} →
+        </a>
+        {% if order.payment_url %}
+          <a href="{{ order.payment_url }}" target="_blank" rel="noopener" class="w-full py-2.5 text-xs font-semibold text-[#0D3B26] bg-[#F7F6F2] hover:bg-emerald-50 border border-gray-200 rounded-xl flex items-center justify-center gap-1.5 transition">
+            Open Hosted UPI Gateway Checkout ↗
+          </a>
+        {% endif %}
+      </div>
+
+      <!-- Live Status Banner -->
+      <div id="upiStatusBanner" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="upi-pulse-dot shrink-0"></span>
+          <span id="upiStatusText" class="font-semibold">Waiting for payment verification... Do not close this page.</span>
+        </div>
+        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white text-emerald-800 border border-emerald-200 shrink-0">{{ order.provider_mode }}</span>
+      </div>
+
+      <!-- Manual 12-Digit UTR Fallback -->
+      <details class="rounded-xl border border-gray-200 bg-[#F7F6F2] p-3.5 text-xs">
+        <summary class="font-bold text-[#0D3B26] cursor-pointer select-none">
+          Already paid? Submit 12-digit UPI UTR / Reference Number
+        </summary>
+        <form method="POST" class="mt-3 space-y-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="submit_utr">
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-700 mb-1">12-Digit UPI Reference / UTR Number</label>
+            <input type="text" name="utr_number" required minlength="10" maxlength="22" pattern="[A-Za-z0-9]{10,22}" placeholder="e.g. 436128945012" value="{{ order.utr_number or '' }}" class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl font-bold text-white bg-[#0D3B26] hover:bg-[#092B1C] transition">
+            Submit UTR for Verification
+          </button>
+        </form>
+      </details>
+
+      <div class="pt-2 border-t border-gray-200 text-center text-xs">
+        <a href="{{ url_for('public.pay_fees') }}" class="text-gray-500 hover:text-[#0D3B26] font-medium">← Back to Pending Invoices</a>
+      </div>
     </div>
   </div>
 </div>
@@ -106,8 +154,16 @@
   const timerEl = document.getElementById("upiTimer");
   const bannerEl = document.getElementById("upiStatusBanner");
   const statusTextEl = document.getElementById("upiStatusText");
+  const activeBox = document.getElementById("upiActiveCheckout");
+  const verifiedCard = document.getElementById("upiVerifiedCard");
+  const verifiedDetail = document.getElementById("upiVerifiedDetail");
+  const verifiedBtn = document.getElementById("upiVerifiedBtn");
+  const failedCard = document.getElementById("upiFailedCard");
+  const failedBadge = document.getElementById("upiFailedBadge");
+  const failedTitle = document.getElementById("upiFailedTitle");
+  const failedText = document.getElementById("upiFailedText");
   let remaining = {{ expires_in_seconds }};
-  let stopped = false;
+  let stopped = {{ 'true' if order.status in ('Failed', 'Expired') else 'false' }};
 
   function renderTimer() {
     if (!timerEl) return;
@@ -139,20 +195,32 @@
       if (data.status === "Paid" && data.receipt_no) {
         stopped = true;
         clearInterval(countdown);
-        if (bannerEl) bannerEl.className = "p-3.5 rounded-xl bg-emerald-600 text-white text-xs font-bold text-center";
-        if (statusTextEl) statusTextEl.textContent = "✓ Payment Detected! Receipt " + data.receipt_no + " generated. Redirecting...";
-        setTimeout(() => {
-          window.location.href = successBase.replace("__RCPT__", encodeURIComponent(data.receipt_no));
-        }, 900);
-      } else if (data.status === "UnderReview") {
-        if (statusTextEl) statusTextEl.textContent = "UTR submitted (" + (data.utr_number || "pending") + "). Awaiting automatic or accounts verification...";
-      } else if (data.status === "Expired") {
+        const dest = successBase.replace("__RCPT__", encodeURIComponent(data.receipt_no));
+        if (activeBox) activeBox.classList.add("hidden");
+        if (verifiedCard) verifiedCard.classList.remove("hidden");
+        if (verifiedDetail) {
+          verifiedDetail.textContent = "Receipt " + data.receipt_no + (data.utr_number ? " · UTR " + data.utr_number : "") + " verified. Redirecting...";
+        }
+        if (verifiedBtn) verifiedBtn.href = dest;
+        setTimeout(() => { window.location.href = dest; }, 1600);
+      } else if (data.status === "Failed" || data.status === "Expired") {
         stopped = true;
-        if (bannerEl) bannerEl.className = "p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold text-center";
-        if (statusTextEl) statusTextEl.textContent = "This UPI payment order has expired. Please return and generate a new QR.";
+        clearInterval(countdown);
+        if (activeBox) activeBox.classList.add("hidden");
+        if (failedCard) failedCard.classList.remove("hidden");
+        if (failedBadge) failedBadge.textContent = data.status === "Expired" ? "Order Expired" : "Payment Failed";
+        if (failedTitle) failedTitle.textContent = data.status === "Expired" ? "UPI Payment Order Expired" : "Payment Failed or Rejected";
+        if (failedText) failedText.textContent = "No receipt was generated. Please try again with a fresh UPI QR.";
+      } else if (data.gateway_online === false) {
+        if (bannerEl) bannerEl.className = "p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-center justify-between gap-3";
+        if (statusTextEl) statusTextEl.textContent = "Payment verification server is currently offline — retrying automatically...";
+      } else if (data.status === "UnderReview") {
+        if (bannerEl) bannerEl.className = "p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center justify-between gap-3";
+        if (statusTextEl) statusTextEl.textContent = "UTR submitted (" + (data.utr_number || "pending") + "). Live verification in progress...";
       }
     } catch (e) {
-      // keep polling quietly
+      if (bannerEl) bannerEl.className = "p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-center justify-between gap-3";
+      if (statusTextEl) statusTextEl.textContent = "Connection interrupted — retrying payment status...";
     }
   }
 
