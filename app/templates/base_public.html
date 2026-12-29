@@ -233,8 +233,17 @@
         </ul>
       </div>
     </div>
-    <div class="border-t border-emerald-900 py-4 text-center text-xs text-emerald-200/70">
-      © {{ school.academic_year_label if school else '2026-27' }} {{ school.name if school else '' }} • Powered by <span class="text-white font-semibold">VidyaSetu</span>
+    <div class="border-t border-emerald-900 py-4 px-4 sm:px-6 lg:px-8">
+      <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-emerald-200/70">
+        <div>
+          © {{ school.academic_year_label if school else '2026-27' }} {{ school.name if school else '' }} • Powered by <span class="text-white font-semibold">VidyaSetu</span>
+        </div>
+        <div class="flex items-center gap-4">
+          <a href="{{ url_for('public.terms') }}" class="hover:text-white transition-colors">Terms &amp; Conditions</a>
+          <span class="text-emerald-700">•</span>
+          <a href="{{ url_for('public.privacy') }}" class="hover:text-white transition-colors">Privacy Policy</a>
+        </div>
+      </div>
     </div>
   </footer>
 

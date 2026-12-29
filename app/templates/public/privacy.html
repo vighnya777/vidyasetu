@@ -1,0 +1,285 @@
+{% extends 'base_public.html' %}
+{% block title %}Privacy Policy{% endblock %}
+{% block content %}
+<style>
+  .vs-legal-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3.5px;
+    width: 0%;
+    background: linear-gradient(90deg, #059669, #10B981, #F59E0B);
+    z-index: 60;
+    transition: width 0.12s linear;
+  }
+  .vs-legal-hero {
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(circle at 82% 22%, rgba(16, 185, 129, 0.3), transparent 48%),
+                radial-gradient(circle at 15% 78%, rgba(245, 158, 11, 0.22), transparent 46%),
+                linear-gradient(135deg, #082719 0%, #0D3B26 55%, #0F4C33 100%);
+  }
+  .vs-orb {
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(55px);
+    opacity: 0.38;
+    pointer-events: none;
+    animation: vsFloatOrb 9s ease-in-out infinite alternate;
+  }
+  .vs-orb-1 { width: 260px; height: 260px; background: #059669; top: -60px; right: -40px; }
+  .vs-orb-2 { width: 220px; height: 220px; background: #F59E0B; bottom: -70px; left: -40px; animation-delay: 2s; }
+  @keyframes vsFloatOrb {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(-20px, -18px) scale(1.12); }
+  }
+  .vs-legal-card {
+    background: #FFFFFF;
+    border: 1px solid rgba(13, 59, 38, 0.09);
+    border-radius: 1.25rem;
+    box-shadow: 0 8px 26px rgba(13, 59, 38, 0.05);
+    transition: transform 0.28s cubic-bezier(.22,1,.36,1), box-shadow 0.28s ease, border-color 0.28s ease;
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  .vs-legal-card.vs-revealed {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .vs-legal-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(5, 150, 105, 0.35);
+    box-shadow: 0 14px 34px rgba(13, 59, 38, 0.09);
+  }
+  .vs-toc-link {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.75rem;
+    font-size: 12px;
+    font-weight: 600;
+    color: #4B5563;
+    transition: all 0.2s ease;
+  }
+  .vs-toc-link:hover {
+    background: #ECFDF5;
+    color: #0D3B26;
+    transform: translateX(3px);
+  }
+  .vs-toc-link.is-active {
+    background: #0D3B26;
+    color: #FFFFFF;
+    box-shadow: 0 6px 14px rgba(13, 59, 38, 0.18);
+  }
+  .vs-clause-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 0.65rem;
+    background: #ECFDF5;
+    color: #059669;
+    font-weight: 800;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  @media print {
+    .vs-legal-progress, .vs-toc-col, .vs-no-print { display: none !important; }
+    .vs-legal-card { opacity: 1 !important; transform: none !important; box-shadow: none !important; break-inside: avoid; }
+  }
+</style>
+
+<div id="vsLegalProgress" class="vs-legal-progress"></div>
+
+<!-- Animated Hero -->
+<section class="vs-legal-hero text-white py-14 sm:py-20">
+  <div class="vs-orb vs-orb-1"></div>
+  <div class="vs-orb vs-orb-2"></div>
+  <div class="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold tracking-wide uppercase text-emerald-100 mb-5">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+      Privacy &amp; Data Protection · Updated {{ updated_label }}
+    </div>
+    <h1 class="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
+      Privacy Policy
+    </h1>
+    <p class="mt-3 max-w-2xl text-sm sm:text-base text-emerald-100/90 leading-relaxed">
+      How <strong class="text-white">{{ school.name if school else 'VidyaSetu' }}</strong> collects, protects, and uses student, parent, and staff information — with zero ad tracking and full transparency.
+    </p>
+    <!-- Trust Highlight Pills -->
+    <div class="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-3xl">
+      <div class="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+        <div class="text-xs font-extrabold text-amber-300">Zero UPI PIN / Card Storage</div>
+        <div class="text-[11px] text-emerald-100/80 mt-0.5">We only store order refs &amp; UTRs for receipts.</div>
+      </div>
+      <div class="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+        <div class="text-xs font-extrabold text-emerald-300">OTP-Verified Channels</div>
+        <div class="text-[11px] text-emerald-100/80 mt-0.5">Alerts go strictly to verified email &amp; WhatsApp.</div>
+      </div>
+      <div class="px-4 py-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+        <div class="text-xs font-extrabold text-white">Self-Service Data Export</div>
+        <div class="text-[11px] text-emerald-100/80 mt-0.5">Download your profile JSON anytime in My Profile.</div>
+      </div>
+    </div>
+    <div class="mt-6 flex flex-wrap items-center gap-3 vs-no-print">
+      <a href="{{ url_for('public.terms') }}" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold text-white transition">
+        Read Terms &amp; Conditions →
+      </a>
+      <button type="button" onclick="window.print()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-extrabold text-[#0D3B26] transition shadow-lg">
+        Print / Save PDF
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- Interactive Body -->
+<section class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+    <!-- Sticky ScrollSpy TOC -->
+    <aside class="lg:col-span-4 lg:sticky lg:top-24 space-y-4 vs-toc-col">
+      <div class="bg-white rounded-2xl border border-emerald-900/10 p-4 shadow-sm space-y-3">
+        <div class="text-xs font-extrabold uppercase tracking-wider text-[#0D3B26]">Quick Filter</div>
+        <input id="vsClauseSearch" type="search" placeholder="Search privacy topics (e.g. WhatsApp, export)..." class="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        <nav id="vsTocNav" class="space-y-1 pt-1">
+          <a href="#p-collect" class="vs-toc-link is-active"><span>01</span><span>Information We Collect</span></a>
+          <a href="#p-use" class="vs-toc-link"><span>02</span><span>How We Use Your Data</span></a>
+          <a href="#p-services" class="vs-toc-link"><span>03</span><span>Email, WhatsApp &amp; UPI Services</span></a>
+          <a href="#p-security" class="vs-toc-link"><span>04</span><span>Security &amp; Audit Controls</span></a>
+          <a href="#p-rights" class="vs-toc-link"><span>05</span><span>Your Rights &amp; Data Export</span></a>
+          <a href="#p-minors" class="vs-toc-link"><span>06</span><span>Student Privacy Safeguards</span></a>
+          <a href="#p-cookies" class="vs-toc-link"><span>07</span><span>Cookies &amp; Sessions</span></a>
+          <a href="#p-contact" class="vs-toc-link"><span>08</span><span>Privacy Contact</span></a>
+        </nav>
+      </div>
+    </aside>
+
+    <!-- Clause Cards -->
+    <div id="vsClauseList" class="lg:col-span-8 space-y-5">
+      <article id="p-collect" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">01</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">Information We Collect</h2>
+        </div>
+        <ul class="space-y-2 text-sm text-gray-600 leading-relaxed list-disc pl-5">
+          <li><strong>Account &amp; Profile Details:</strong> Full name, username, verified email address, OTP-verified mobile/WhatsApp number, optional profile photo, date of birth, blood group, address, and emergency contacts.</li>
+          <li><strong>Academic &amp; Campus Records:</strong> Admission records, class/section, attendance logs, quiz attempts, marks/report cards, and certificates.</li>
+          <li><strong>Payment Metadata:</strong> Invoice numbers, UPI order references, transaction UTRs, and fee receipts. We <strong>never</strong> collect or store UPI PINs, bank passwords, or card numbers.</li>
+        </ul>
+      </article>
+
+      <article id="p-use" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">02</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">How We Use Your Data</h2>
+        </div>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          Your information is used solely to operate campus services: managing admissions, recording attendance, publishing exam results, generating fee receipts, delivering security OTPs, and sending official institutional notices. We never sell or rent personal data to third-party advertisers.
+        </p>
+      </article>
+
+      <article id="p-services" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">03</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">Email, WhatsApp &amp; UPI Sub-Processors</h2>
+        </div>
+        <ul class="space-y-2 text-sm text-gray-600 leading-relaxed list-disc pl-5">
+          <li><strong>Transactional Email:</strong> Delivers 6-digit verification OTPs, fee receipts, admission decisions, and security alerts.</li>
+          <li><strong>WhatsApp Messaging Gateway:</strong> Sends verification OTPs and campus alerts strictly to numbers verified by the user via WhatsApp OTP.</li>
+          <li><strong>UPI Auto-Verify Gateway:</strong> Processes order references, unique-paise amounts, and signed HMAC webhooks to verify fee payments automatically.</li>
+        </ul>
+      </article>
+
+      <article id="p-security" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">04</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">Security &amp; Audit Controls</h2>
+        </div>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          We protect your data using salted password hashing, HTTPS/HSTS transport encryption, CSRF protection, role-based access control (RBAC), Admin 2FA elevation, OTP-gated password/email/phone updates, and redacted OTP logs so sensitive codes are never exposed in admin delivery tables.
+        </p>
+      </article>
+
+      <article id="p-rights" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">05</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">Your Rights &amp; Data Export</h2>
+        </div>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          Signed-in users can view their profile audit timeline, update personal details, and download a structured JSON copy of their profile anytime from <strong>My Profile</strong>. Requests for institutional record corrections or deletion after graduation can be submitted to the college office in accordance with Indian DPDP Act principles.
+        </p>
+      </article>
+
+      <article id="p-minors" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">06</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">Student Privacy Safeguards</h2>
+        </div>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          Student records are restricted to authenticated students, linked parents/guardians, and authorized campus staff with module-level permissions. Public certificate and result verification pages expose only the minimum institutional fields required for authenticity checks.
+        </p>
+      </article>
+
+      <article id="p-cookies" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">07</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">Cookies &amp; Essential Sessions</h2>
+        </div>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          VidyaSetu uses only strictly necessary first-party session and CSRF cookies to keep you securely signed in and protect form submissions. No third-party advertising cookies or cross-site trackers are used.
+        </p>
+      </article>
+
+      <article id="p-contact" data-reveal class="vs-legal-card p-6 sm:p-7 space-y-3 bg-[#F7F6F2]">
+        <div class="flex items-center gap-3">
+          <span class="vs-clause-badge">08</span>
+          <h2 class="text-lg font-extrabold text-[#0D3B26]">Privacy &amp; Data Protection Contact</h2>
+        </div>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          To exercise your data rights or report a privacy concern, reach out to <strong>{{ school.name if school else 'VidyaSetu Campus Office' }}</strong>:
+        </p>
+        <div class="flex flex-wrap gap-3 pt-1 text-xs font-semibold text-[#0D3B26]">
+          {% if school and school.email %}<span class="px-3 py-1.5 rounded-xl bg-white border border-emerald-200">Email: {{ school.email }}</span>{% endif %}
+          {% if school and school.phone %}<span class="px-3 py-1.5 rounded-xl bg-white border border-emerald-200">Phone: {{ school.phone }}</span>{% endif %}
+          <a href="{{ url_for('public.contact') }}" class="px-3.5 py-1.5 rounded-xl bg-[#0D3B26] text-white hover:bg-emerald-950 transition">Contact Campus Office →</a>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<script>
+(function () {
+  var bar = document.getElementById('vsLegalProgress');
+  var links = Array.prototype.slice.call(document.querySelectorAll('#vsTocNav a'));
+  var sections = links.map(function (a) { return document.querySelector(a.getAttribute('href')); }).filter(Boolean);
+  var search = document.getElementById('vsClauseSearch');
+
+  function onScroll() {
+    var docH = document.documentElement.scrollHeight - window.innerHeight;
+    var pct = docH > 0 ? Math.min(100, Math.max(0, (window.scrollY / docH) * 100)) : 0;
+    if (bar) bar.style.width = pct.toFixed(1) + '%';
+    var activeId = sections.length ? sections[0].id : '';
+    sections.forEach(function (sec) {
+      if (sec.getBoundingClientRect().top <= 160) activeId = sec.id;
+    });
+    links.forEach(function (a) {
+      a.classList.toggle('is-active', a.getAttribute('href') === '#' + activeId);
+    });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  if (search) {
+    search.addEventListener('input', function () {
+      var q = (search.value || '').trim().toLowerCase();
+      sections.forEach(function (sec) {
+        var match = !q || sec.textContent.toLowerCase().indexOf(q) !== -1;
+        sec.style.display = match ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>
+{% endblock %}

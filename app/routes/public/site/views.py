@@ -131,6 +131,18 @@ def cms_page(slug):
     return render_template("public/page.html", page=page, slug=slug, faculty=faculty, events=events)
 
 
+@public_bp.route("/terms-and-conditions")
+@public_bp.route("/terms")
+def terms():
+    return render_template("public/terms.html", updated_label="December 2026")
+
+
+@public_bp.route("/privacy-policy")
+@public_bp.route("/privacy")
+def privacy():
+    return render_template("public/privacy.html", updated_label="December 2026")
+
+
 @public_bp.route("/forgot-password")
 @public_bp.route("/forgot-password/")
 def forgot_password_redirect():
