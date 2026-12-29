@@ -323,7 +323,17 @@
 
     <!-- Read-only View -->
     <div id="pfView-contact" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 {{ 'hidden' if contact_open }}">
-      <div class="vs-pf-kv"><div class="vs-pf-kv-label">Mobile / WhatsApp</div><div class="vs-pf-kv-val">{{ sp.phone or 'Not set' }}</div></div>
+      <div class="vs-pf-kv">
+        <div class="vs-pf-kv-label flex items-center justify-between gap-1">
+          <span>Mobile / WhatsApp</span>
+          {% if sp.phone and u.phone_verified %}
+            <span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-bold normal-case">Verified</span>
+          {% elif sp.phone %}
+            <span class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9.5px] font-bold normal-case">Unverified</span>
+          {% endif %}
+        </div>
+        <div class="vs-pf-kv-val">{{ sp.phone or 'Not set' }}</div>
+      </div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">Alternate Mobile</div><div class="vs-pf-kv-val">{{ sp.alternate_mobile or 'Not set' }}</div></div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">City</div><div class="vs-pf-kv-val">{{ sp.city or 'Not set' }}</div></div>
       <div class="vs-pf-kv"><div class="vs-pf-kv-label">PIN Code</div><div class="vs-pf-kv-val">{{ sp.pincode or 'Not set' }}</div></div>
@@ -337,9 +347,9 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block font-semibold text-[#0D3B26] mb-1">Mobile / WhatsApp Number</label>
-          <input type="tel" name="phone" value="{{ profile.phone }}" data-saved-value="{{ sp.phone }}" placeholder="10-digit mobile (e.g. 9876543210)" maxlength="15" class="w-full px-3 py-2.5 border rounded-xl bg-white">
-          {% if contact_errors.get('phone') %}<div class="vs-pf-err">{{ contact_errors.get('phone') }}</div>{% endif %}
+          <label class="block font-semibold text-gray-600 mb-1">Mobile / WhatsApp Number (OTP Protected)</label>
+          <input type="tel" value="{{ sp.phone or 'Not verified yet' }}" readonly disabled class="w-full px-3 py-2.5 border rounded-xl vs-pf-locked">
+          <div class="text-[10.5px] text-gray-500 mt-1">Verify or change your WhatsApp number using 6-digit OTP below.</div>
         </div>
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Alternate Mobile Number</label>
@@ -451,13 +461,141 @@
       </form>
     </div>
 
-    <!-- Change Password Form with Strength Meter + Show/Hide -->
+    <!-- Mobile / WhatsApp Verification with OTP -->
     <div class="vs-card p-5 sm:p-6 space-y-4 text-xs">
       <div>
-        <h3 class="text-sm font-bold text-[#0D3B26]">Change Password</h3>
-        <p class="text-[11px] text-gray-500 mt-0.5">Minimum 8 characters with letters and numbers. All other active sessions will be signed out.</p>
+        <h3 class="text-sm font-bold text-[#0D3B26]">Mobile / WhatsApp Verification</h3>
+        <p class="text-[11px] text-gray-500 mt-0.5">Adding or changing your number requires a 6-digit OTP sent directly to that WhatsApp number.</p>
       </div>
-      <form method="POST" action="{{ url_for('profile.update_password') }}" class="space-y-3" data-pf-form>
+
+      <div class="p-3.5 rounded-xl bg-[#F7F6F2] border border-gray-200 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-gray-500">Current Mobile / WhatsApp</span>
+          <span class="font-bold text-[#0D3B26]">{{ '+91 ' + u.phone if u.phone else 'Not set' }}</span>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-gray-500">Verification Status</span>
+          {% if u.phone and u.phone_verified %}
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">{{ ui_icon('check_circle', 11) }} Verified on WhatsApp</span>
+          {% else %}
+            <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">Unverified</span>
+          {% endif %}
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-gray-500">Alerts &amp; OTP Delivery</span>
+          <span class="font-semibold text-gray-700">{{ 'Active (Verified Number)' if (u.phone and u.phone_verified) else 'Verify to enable' }}</span>
+        </div>
+      </div>
+
+      {% if u.pending_phone %}
+        <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-amber-900">Pending WhatsApp OTP</span>
+            <span class="text-[11px] font-mono font-bold text-amber-800">+91 {{ u.pending_phone }}</span>
+          </div>
+          <form method="POST" action="{{ url_for('profile.update_phone') }}" class="flex flex-wrap gap-2" data-pf-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="verify_otp">
+            <input type="text" name="otp_code" maxlength="6" inputmode="numeric" required placeholder="Enter 6-digit WhatsApp OTP" class="flex-1 min-w-[140px] px-3 py-2 border rounded-xl bg-white">
+            <button type="submit" class="vs-btn-primary px-4 py-2 font-bold" data-save-btn>Verify OTP</button>
+          </form>
+          <div class="flex items-center justify-between gap-2">
+            <form method="POST" action="{{ url_for('profile.update_phone') }}" class="inline" data-pf-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="request_otp">
+              <input type="hidden" name="resend" value="1">
+              <input type="hidden" name="new_phone" value="{{ u.pending_phone }}">
+              <button type="submit" class="text-[11px] font-semibold text-[#0D3B26] hover:underline" data-save-btn>Resend WhatsApp OTP</button>
+            </form>
+            <form method="POST" action="{{ url_for('profile.update_phone') }}" class="inline" data-pf-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="cancel">
+              <button type="submit" class="text-[11px] font-semibold text-red-600 hover:underline whitespace-nowrap" data-save-btn>Cancel</button>
+            </form>
+          </div>
+        </div>
+      {% endif %}
+
+      <form method="POST" action="{{ url_for('profile.update_phone') }}" class="space-y-2.5" data-pf-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="request_otp">
+        <div>
+          <label class="block font-semibold text-[#0D3B26] mb-1">{{ 'Verify or Change WhatsApp Number' if u.phone else 'Add & Verify WhatsApp Number' }}</label>
+          <input type="tel" name="new_phone" value="{{ '' if (u.phone and u.phone_verified) else (u.phone or '') }}" required maxlength="15" placeholder="10-digit WhatsApp mobile (e.g. 9876543210)" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+          {% if phone_error %}<div class="vs-pf-err">{{ phone_error }}</div>{% endif %}
+        </div>
+        <button type="submit" class="px-4 py-2 rounded-xl border border-[#0D3B26] text-[#0D3B26] font-bold hover:bg-emerald-50" data-save-btn>Send WhatsApp OTP</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Section (e): Change Password (OTP Verified First) -->
+  <div>
+    <div class="vs-card p-5 sm:p-6 space-y-4 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-bold text-[#0D3B26]">Change Password</h3>
+          <p class="text-[11px] text-gray-500 mt-0.5">Minimum 8 characters with letters and numbers. All other active sessions will be signed out.</p>
+        </div>
+        {% if pwd_otp_unlocked %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">{{ ui_icon('check_circle', 12) }} OTP Verified — Unlocked</span>
+        {% else %}
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">{{ ui_icon('lock', 12) }} OTP Required First</span>
+        {% endif %}
+      </div>
+
+      {% if not pwd_otp_unlocked %}
+        <div class="p-4 rounded-xl bg-[#F7F6F2] border border-gray-200 space-y-3">
+          <div class="text-xs font-semibold text-[#0D3B26]">Step 1: Verify your identity with a 6-digit security OTP to reveal the password fields.</div>
+          {% if pwd_otp_pending %}
+            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-amber-900">Enter 6-Digit Security OTP</span>
+                <span class="text-[11px] font-mono text-amber-800">{{ pwd_otp_target }}</span>
+              </div>
+              <form method="POST" action="{{ url_for('profile.password_change_otp') }}" class="flex flex-wrap gap-2" data-pf-form>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="verify_otp">
+                <input type="text" name="otp_code" maxlength="6" inputmode="numeric" required placeholder="Enter 6-digit OTP" class="flex-1 min-w-[160px] px-3 py-2 border rounded-xl bg-white">
+                <button type="submit" class="vs-btn-primary px-4 py-2 font-bold" data-save-btn>Verify &amp; Unlock</button>
+              </form>
+              {% if password_errors.get('otp') %}<div class="vs-pf-err">{{ password_errors.get('otp') }}</div>{% endif %}
+              <div class="flex items-center justify-between gap-2">
+                <form method="POST" action="{{ url_for('profile.password_change_otp') }}" class="inline" data-pf-form>
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="request_otp">
+                  <input type="hidden" name="resend" value="1">
+                  <button type="submit" class="text-[11px] font-semibold text-[#0D3B26] hover:underline" data-save-btn>Resend OTP</button>
+                </form>
+                <form method="POST" action="{{ url_for('profile.password_change_otp') }}" class="inline" data-pf-form>
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="cancel">
+                  <button type="submit" class="text-[11px] font-semibold text-red-600 hover:underline whitespace-nowrap" data-save-btn>Cancel</button>
+                </form>
+              </div>
+            </div>
+          {% else %}
+            <div class="flex flex-wrap gap-2">
+              <form method="POST" action="{{ url_for('profile.password_change_otp') }}" class="inline" data-pf-form>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="request_otp">
+                <input type="hidden" name="channel" value="email">
+                <button type="submit" class="vs-btn-primary px-4 py-2 font-bold" data-save-btn data-loading-text="Sending OTP...">Send OTP to Email</button>
+              </form>
+              {% if u.verified_phone %}
+              <form method="POST" action="{{ url_for('profile.password_change_otp') }}" class="inline" data-pf-form>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="request_otp">
+                <input type="hidden" name="channel" value="whatsapp">
+                <button type="submit" class="px-4 py-2 rounded-xl border border-[#0D3B26] text-[#0D3B26] font-bold hover:bg-emerald-50" data-save-btn data-loading-text="Sending OTP...">Send OTP to Verified WhatsApp</button>
+              </form>
+              {% endif %}
+            </div>
+            {% if password_errors.get('otp') %}<div class="vs-pf-err">{{ password_errors.get('otp') }}</div>{% endif %}
+          {% endif %}
+        </div>
+      {% else %}
+      <form method="POST" action="{{ url_for('profile.update_password') }}" class="space-y-3 max-w-xl" data-pf-form>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div>
           <label class="block font-semibold text-[#0D3B26] mb-1">Current Password *</label>
@@ -491,6 +629,7 @@
           <button type="submit" class="vs-btn-primary px-5 py-2.5 font-bold" data-save-btn data-loading-text="Updating...">Update Password</button>
         </div>
       </form>
+      {% endif %}
     </div>
   </div>
 
