@@ -88,6 +88,8 @@ class User(UserMixin, TimestampMixin, db.Model):
     emergency_contact_number = db.Column(db.String(20), default="")
     guardian_name = db.Column(db.String(150), default="")
     pending_email = db.Column(db.String(150), default="")
+    pending_phone = db.Column(db.String(20), default="")
+    phone_verified = db.Column(db.Boolean, default=False, nullable=False)
     profile_updated_at = db.Column(db.DateTime, nullable=True)
     profile_updated_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
     session_version = db.Column(db.Integer, default=1, nullable=False)
@@ -107,6 +109,13 @@ class User(UserMixin, TimestampMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+    @property
+    def verified_phone(self) -> str:
+        """Return phone number only if verified via WhatsApp OTP; otherwise empty string."""
+        if getattr(self, "phone_verified", False) and (self.phone or "").strip():
+            return (self.phone or "").strip()
+        return ""
 
     @property
     def role_slug(self):

@@ -55,6 +55,8 @@ def _apply_safe_migrations():
         ("users", "emergency_contact_number", "VARCHAR(20) DEFAULT ''"),
         ("users", "guardian_name", "VARCHAR(150) DEFAULT ''"),
         ("users", "pending_email", "VARCHAR(150) DEFAULT ''"),
+        ("users", "pending_phone", "VARCHAR(20) DEFAULT ''"),
+        ("users", "phone_verified", "BOOLEAN NOT NULL DEFAULT FALSE" if is_pg else "BOOLEAN NOT NULL DEFAULT 0"),
         ("users", "last_login_at", dt_type),
         ("users", "profile_updated_at", dt_type),
         ("users", "profile_updated_by_id", "INTEGER"),
@@ -1066,7 +1068,7 @@ def _ensure_perf_indexes():
             db.session.rollback()
 
 
-_SCHEMA_BOOTSTRAP_STAMP = "2026-12-29-upi-ops"
+_SCHEMA_BOOTSTRAP_STAMP = "2026-12-29-phone-otp"
 
 
 def ensure_database_ready(app):
