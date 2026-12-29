@@ -325,6 +325,33 @@ def send_whatsapp(
         if existing:
             return existing, False
 
+    # Block WhatsApp messages/OTPs to any user account whose mobile number is not yet OTP-verified
+    # (allow otp_phone_change so users can verify their existing/new number via WhatsApp OTP)
+    if not str(template_code or "").startswith("otp_phone_"):
+        try:
+            from app.models import User as _WaUser
+            _d10 = normalized[-10:] if len(normalized) >= 10 else normalized
+            _matched_users = _WaUser.query.filter(
+                _WaUser.phone.in_([normalized, _d10, f"+91{_d10}", f"91{_d10}"])
+            ).all()
+            if _matched_users and not any(bool(getattr(_mu, "phone_verified", False)) for _mu in _matched_users):
+                _skip_log = MessageLog(
+                    school_id=school_id,
+                    channel="WhatsApp",
+                    recipient_name=recipient_name or "",
+                    to_address=normalized,
+                    template_code=template_code,
+                    body="Skipped: recipient WhatsApp number not verified via OTP",
+                    status="Skipped",
+                    provider_id="UNVERIFIED-PHONE",
+                    dedupe_key=dedupe_key or "",
+                )
+                db.session.add(_skip_log)
+                db.session.commit()
+                return _skip_log, False
+        except Exception:
+            pass
+
     if school_id and not get_feature_toggles(school_id).get("auto_whatsapp_notifications", True):
         log = MessageLog(
             school_id=school_id,

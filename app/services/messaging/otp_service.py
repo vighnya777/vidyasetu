@@ -250,12 +250,12 @@ def request_privilege_otp(school_id: int, user, force_new: bool = False):
         .first()
     )
     if active_existing and not force_new:
-        return active_existing, _mask_contact(user.phone, user.email, email_sent=bool(user.email)), None
+        return active_existing, _mask_contact(user.verified_phone, user.email, email_sent=bool(user.email)), None
     if active_existing and force_new:
         elapsed = (now - (active_existing.created_at or now)).total_seconds()
         if elapsed < 45:
             wait_s = max(1, int(45 - elapsed))
-            return None, _mask_contact(user.phone, user.email), f"Please wait {wait_s} seconds before requesting a new OTP."
+            return None, _mask_contact(user.verified_phone, user.email), f"Please wait {wait_s} seconds before requesting a new OTP."
         OtpCode.query.filter_by(phone=key, purpose="privilege_elevation", used=False).update({"used": True})
 
     since = now - timedelta(minutes=15)
@@ -265,9 +265,9 @@ def request_privilege_otp(school_id: int, user, force_new: bool = False):
         OtpCode.created_at >= since,
     ).count()
     if recent_count >= 5:
-        return None, _mask_contact(user.phone, user.email), "Too many OTP requests. Please wait 15 minutes."
+        return None, _mask_contact(user.verified_phone, user.email), "Too many OTP requests. Please wait 15 minutes."
 
-    norm = normalize_indian_mobile(user.phone)
+    norm = normalize_indian_mobile(user.verified_phone)
     has_email = bool(user.email and "@" in user.email)
     if not norm and not has_email:
         return None, "No contact configured", "No mobile number or email is linked to your account. Contact Super Admin."
@@ -305,7 +305,7 @@ def request_privilege_otp(school_id: int, user, force_new: bool = False):
             recipient_name=user.full_name,
         )
         email_sent = True
-    return otp, _mask_contact(user.phone, user.email, whatsapp_sent=wa_sent, email_sent=email_sent), None
+    return otp, _mask_contact(user.verified_phone, user.email, whatsapp_sent=wa_sent, email_sent=email_sent), None
 
 
 def verify_privilege_otp(user, code: str) -> tuple[bool, str]:
@@ -325,6 +325,113 @@ def verify_privilege_otp(user, code: str) -> tuple[bool, str]:
         otp.attempts += 1
         db.session.commit()
         return False, "Incorrect OTP. Please try again."
+
+    otp.used = True
+    db.session.commit()
+    return True, "Verified"
+
+
+def request_whatsapp_phone_otp(
+    school_id: int,
+    phone: str,
+    purpose: str = "phone_change",
+    recipient_name: str = "User",
+    force_new: bool = False,
+):
+    """
+    Strictly deliver a 6-digit OTP via WhatsApp ONLY (no email fallback) so fake or
+    non-WhatsApp mobile numbers can never be verified.
+    """
+    normalized = normalize_indian_mobile(phone)
+    if not normalized:
+        return None, "Please enter a valid 10-digit Indian mobile number (starting with 6-9)."
+
+    if not Config.whatsapp_live():
+        return None, "WhatsApp verification gateway is currently offline. Please try again later."
+
+    key = f"wa:{normalized}"
+    now = datetime.utcnow()
+    active_existing = (
+        OtpCode.query.filter(
+            OtpCode.phone == key,
+            OtpCode.purpose == purpose,
+            OtpCode.used.is_(False),
+            OtpCode.expires_at > now,
+            OtpCode.attempts < 5,
+        )
+        .order_by(OtpCode.id.desc())
+        .first()
+    )
+    if active_existing and force_new:
+        elapsed = (now - (active_existing.created_at or now)).total_seconds()
+        if elapsed < 45:
+            wait_s = max(1, int(45 - elapsed))
+            return None, f"Please wait {wait_s} seconds before requesting a new WhatsApp OTP."
+        OtpCode.query.filter_by(phone=key, purpose=purpose, used=False).update({"used": True})
+    elif active_existing and not force_new:
+        OtpCode.query.filter_by(phone=key, purpose=purpose, used=False).update({"used": True})
+
+    since = now - timedelta(minutes=15)
+    recent_count = OtpCode.query.filter(
+        OtpCode.phone == key,
+        OtpCode.purpose == purpose,
+        OtpCode.created_at >= since,
+    ).count()
+    if recent_count >= 5:
+        return None, "Too many WhatsApp OTP requests. Please wait 15 minutes before trying again."
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    otp = OtpCode(
+        school_id=school_id,
+        phone=key,
+        purpose=purpose,
+        code=code,
+        expires_at=datetime.utcnow() + timedelta(minutes=10),
+    )
+    db.session.add(otp)
+    db.session.commit()
+
+    body = (
+        f"VidyaSetu Security OTP: *{code}*\n\n"
+        f"Use this 6-digit code to verify your WhatsApp number on VidyaSetu. "
+        f"Valid for 10 minutes. Do not share this code with anyone."
+    )
+    msg_log, ok = send_whatsapp(
+        school_id=school_id,
+        to_phone=normalized,
+        body=body,
+        template_code=f"otp_{purpose}",
+        recipient_name=recipient_name or normalized,
+        async_send=False,
+    )
+    if not ok or (msg_log and getattr(msg_log, "status", "") == "Failed"):
+        otp.used = True
+        db.session.commit()
+        return None, "Could not deliver WhatsApp OTP to this number. Please check that it is an active WhatsApp number and try again."
+
+    return otp, None
+
+
+def verify_whatsapp_phone_otp(phone: str, purpose: str, code: str) -> tuple[bool, str]:
+    normalized = normalize_indian_mobile(phone)
+    if not normalized:
+        return False, "Invalid mobile number."
+    key = f"wa:{normalized}"
+    otp = (
+        OtpCode.query.filter_by(phone=key, purpose=purpose, used=False)
+        .order_by(OtpCode.id.desc())
+        .first()
+    )
+    if not otp:
+        return False, "No active WhatsApp OTP found. Please request a new OTP."
+    if otp.expires_at < datetime.utcnow():
+        return False, "WhatsApp OTP has expired. Please request a new OTP."
+    if otp.attempts >= 5:
+        return False, "Maximum OTP attempts exceeded. Please request a new OTP."
+    if otp.code != str(code or "").strip():
+        otp.attempts += 1
+        db.session.commit()
+        return False, "Incorrect WhatsApp OTP. Please try again."
 
     otp.used = True
     db.session.commit()
