@@ -62,12 +62,32 @@ class Config:
     MAILSETU_SMTP_ID = os.environ.get("MAILSETU_SMTP_ID", "").strip()
     MAILSETU_FROM_EMAIL = os.environ.get("MAILSETU_FROM_EMAIL", "").strip()
 
-    # Self-Hosted UPI Payment Gateway (mynkdev-21/upi-gateway) + Direct UPI Fallback
-    UPI_GATEWAY_BASE_URL = os.environ.get("UPI_GATEWAY_BASE_URL", "").strip().rstrip("/")
-    UPI_GATEWAY_API_KEY = os.environ.get("UPI_GATEWAY_API_KEY", "").strip()
+    # Self-Hosted UPI Payment Gateway (UPI Auto-Verify) + Direct UPI Fallback
+    _raw_upi_url = (
+        os.environ.get("UPI_GATEWAY_BASE_URL")
+        or os.environ.get("UPI_GATEWAY_URL")
+        or ""
+    ).strip().rstrip("/")
+    for _sfx in ("/docs", "/openapi.json", "/api"):
+        if _raw_upi_url.lower().endswith(_sfx):
+            _raw_upi_url = _raw_upi_url[: -len(_sfx)].rstrip("/")
+    UPI_GATEWAY_BASE_URL = _raw_upi_url
+    UPI_GATEWAY_API_KEY = (
+        os.environ.get("UPI_GATEWAY_API_KEY")
+        or os.environ.get("UPI_API_KEY")
+        or ""
+    ).strip()
     UPI_GATEWAY_API_SECRET = os.environ.get("UPI_GATEWAY_API_SECRET", "").strip()
-    UPI_GATEWAY_WEBHOOK_SECRET = os.environ.get("UPI_GATEWAY_WEBHOOK_SECRET", "").strip()
-    UPI_MERCHANT_VPA = os.environ.get("UPI_MERCHANT_VPA", "").strip()
+    UPI_GATEWAY_WEBHOOK_SECRET = (
+        os.environ.get("UPI_GATEWAY_WEBHOOK_SECRET")
+        or os.environ.get("UPI_WEBHOOK_SECRET")
+        or ""
+    ).strip()
+    UPI_MERCHANT_VPA = (
+        os.environ.get("UPI_MERCHANT_VPA")
+        or os.environ.get("UPI_VPA")
+        or ""
+    ).strip()
     UPI_MERCHANT_NAME = os.environ.get("UPI_MERCHANT_NAME", "").strip()
     UPI_ORDER_EXPIRY_MINUTES = int(os.environ.get("UPI_ORDER_EXPIRY_MINUTES", "15") or 15)
 

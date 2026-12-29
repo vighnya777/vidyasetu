@@ -31,7 +31,25 @@ import qrcode
 
 from app.core.config.settings import Config
 from app.core.runtime.extensions import db
-from app.models import Invoice, UPIPaymentOrder, UPIWebhookLog
+from flask import current_app
+from app.models import Invoice, Payment, UPIPaymentOrder, UPIWebhookLog
+
+
+def find_duplicate_utr(utr: str, exclude_order_id=None, exclude_invoice_id=None):
+    """Return an existing UPIPaymentOrder or Payment if this UTR was already used on another order/invoice."""
+    clean = (utr or "").strip().upper()
+    if not clean:
+        return None
+    q_ord = UPIPaymentOrder.query.filter(db.func.upper(UPIPaymentOrder.utr_number) == clean)
+    if exclude_order_id is not None:
+        q_ord = q_ord.filter(UPIPaymentOrder.id != exclude_order_id)
+    dup_ord = q_ord.first()
+    if dup_ord:
+        return dup_ord
+    q_pay = Payment.query.filter(db.func.upper(Payment.gateway_payment_id) == clean)
+    if exclude_invoice_id is not None:
+        q_pay = q_pay.filter(Payment.invoice_id != exclude_invoice_id)
+    return q_pay.first()
 from app.services.billing.payments import record_payment_and_receipt
 
 
@@ -140,7 +158,7 @@ def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_am
                 headers=_gateway_headers(idempotency_key=order_ref),
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 body = json.loads(resp.read().decode("utf-8") or "{}")
             data = body.get("data") if isinstance(body.get("data"), dict) else body
             gateway_order_id = str(
@@ -197,8 +215,16 @@ def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_am
                 except Exception:
                     provider_mode = "DirectUPI"
             else:
+                try:
+                    current_app.logger.warning("UPI Auto-Verify HTTP %s on /api/orders for %s", http_exc.code, order_ref)
+                except Exception:
+                    pass
                 provider_mode = "DirectUPI"
-        except Exception:
+        except Exception as exc:
+            try:
+                current_app.logger.warning("UPI Auto-Verify /api/orders failed for %s: %s", order_ref, str(exc)[:180])
+            except Exception:
+                pass
             provider_mode = "DirectUPI"
 
     if not upi_uri:
@@ -286,7 +312,10 @@ def verify_upi_webhook_signature(
     """
     secret = Config.UPI_GATEWAY_WEBHOOK_SECRET
     if not secret:
-        return True  # Allow local/dev testing if signing secret not configured yet
+        # Fail-closed when live UPI gateway is configured so forged webhooks cannot settle fees
+        if Config.upi_gateway_live():
+            return False
+        return True
     if not sig_header:
         return False
 
@@ -355,10 +384,22 @@ def settle_upi_order(
     if not invoice:
         return order, None, False
 
-    pay_ref = (utr or gateway_payment_id or order.gateway_order_id or order.order_ref).strip()
+    clean_utr = (utr or "").strip().upper()
+    if clean_utr and find_duplicate_utr(clean_utr, exclude_order_id=order.id, exclude_invoice_id=invoice.id):
+        return order, None, False
+
+    pay_ref = (clean_utr or gateway_payment_id or order.gateway_order_id or order.order_ref).strip()
+    settle_amount = min(order.amount, invoice.balance_due) if invoice.balance_due > 0 else order.amount
+    # Account for UPI Auto-Verify unique-paise offset (e.g. ₹999.97 for a ₹1000 invoice)
+    if (
+        order.provider_mode == "UPIAutoVerify"
+        and invoice.balance_due > settle_amount
+        and round(invoice.balance_due - settle_amount, 2) <= 1.0
+    ):
+        settle_amount = round(float(invoice.balance_due), 2)
     _, receipt, created = record_payment_and_receipt(
         invoice,
-        amount=min(order.amount, invoice.balance_due) if invoice.balance_due > 0 else order.amount,
+        amount=settle_amount,
         mode="UPI",
         gateway=order.provider_mode or "UPIAutoVerify",
         gateway_order_id=order.gateway_order_id or order.order_ref,

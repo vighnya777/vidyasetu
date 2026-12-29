@@ -30,7 +30,10 @@ def record_payment_and_receipt(
     generates receipt number, and triggers WhatsApp + Email confirmation.
     """
     if gateway_payment_id:
-        existing = Payment.query.filter_by(gateway_payment_id=gateway_payment_id).first()
+        existing = Payment.query.filter_by(
+            gateway_payment_id=gateway_payment_id,
+            invoice_id=invoice.id,
+        ).first()
         if existing and existing.receipt:
             return existing, existing.receipt, False
 
