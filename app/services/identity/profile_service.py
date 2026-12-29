@@ -20,7 +20,12 @@ from app.models import (
     User,
 )
 from app.services.messaging.channels import send_email
-from app.services.messaging.otp_service import request_email_otp, verify_email_otp
+from app.services.messaging.otp_service import (
+    request_email_otp,
+    request_whatsapp_phone_otp,
+    verify_email_otp,
+    verify_whatsapp_phone_otp,
+)
 from app.services.system.audit_service import log_audit
 
 MAX_PHOTO_BYTES = 2 * 1024 * 1024  # 2 MB
@@ -42,7 +47,6 @@ USER_SELF_PERSONAL_FIELDS = {
 }
 
 USER_SELF_CONTACT_FIELDS = {
-    "phone",
     "alternate_mobile",
     "address",
     "city",
@@ -888,6 +892,13 @@ def change_user_password(
     if new_password == current_password:
         errors["new_password"] = "New password must be different from your current password."
 
+    pwd_l = (new_password or "").lower()
+    u_l = (getattr(user, "username", "") or "").strip().lower()
+    e_val = (getattr(user, "email", "") or "").strip().lower()
+    e_local = e_val.split("@", 1)[0] if "@" in e_val else ""
+    if "new_password" not in errors and ((len(u_l) >= 3 and u_l in pwd_l) or (len(e_local) >= 3 and e_local in pwd_l)):
+        errors["new_password"] = "Password cannot be the same as or contain your username or email."
+
     if errors:
         return False, errors, ""
 
@@ -931,3 +942,83 @@ def change_user_password(
             pass
 
     return True, {}, "Password updated successfully. All other active sessions have been signed out."
+
+
+def request_profile_phone_change(user: User, new_phone: str, force_new: bool = False) -> tuple[bool, str]:
+    digits = _normalize_mobile_10(new_phone)
+    if not _is_valid_indian_mobile(digits):
+        return False, "Please enter a valid 10-digit Indian mobile number (starting with 6-9)."
+    current_digits = _normalize_mobile_10(user.phone or "")
+    if digits == current_digits and bool(getattr(user, "phone_verified", False)):
+        return False, "This mobile number is already verified on your account."
+
+    # Check uniqueness across other users
+    other = User.query.filter(User.id != user.id, User.phone.isnot(None), User.phone != "").all()
+    for candidate in other:
+        if _normalize_mobile_10(candidate.phone or "") == digits:
+            return False, "This mobile number is already registered to another account."
+
+    sid = user.school_id or 1
+    otp, err = request_whatsapp_phone_otp(
+        sid,
+        digits,
+        purpose="phone_change",
+        recipient_name=user.full_name,
+        force_new=force_new,
+    )
+    if err:
+        return False, err
+
+    try:
+        user.pending_phone = digits
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return False, "Could not initiate WhatsApp number verification. Please try again."
+    return True, f"A 6-digit OTP has been sent to +91 {digits} on WhatsApp. Your number updates only after verification."
+
+
+def verify_profile_phone_change(user: User, otp_code: str) -> tuple[bool, str]:
+    pending = _normalize_mobile_10(getattr(user, "pending_phone", "") or "")
+    if not pending:
+        return False, "No pending WhatsApp number verification found. Please request a new OTP."
+
+    other = User.query.filter(User.id != user.id, User.phone.isnot(None), User.phone != "").all()
+    for candidate in other:
+        if _normalize_mobile_10(candidate.phone or "") == pending:
+            user.pending_phone = ""
+            db.session.commit()
+            return False, "This mobile number is no longer available."
+
+    ok, msg = verify_whatsapp_phone_otp(pending, "phone_change", otp_code)
+    if not ok:
+        return False, msg
+
+    old_phone = (user.phone or "").strip() or "(empty)"
+    student, parent, staff = _get_linked_records(user)
+    try:
+        user.phone = pending
+        user.pending_phone = ""
+        user.phone_verified = True
+        user.profile_updated_at = datetime.utcnow()
+        user.profile_updated_by_id = user.id
+        if parent:
+            parent.whatsapp_number = pending
+            parent.primary_mobile = pending
+        if staff:
+            staff.phone = pending
+        db.session.add(
+            ProfileAuditLog(
+                user_id=user.id,
+                changed_by_user_id=user.id,
+                field_name="Mobile / WhatsApp Number (OTP Verified)",
+                old_value=old_phone,
+                new_value=pending,
+            )
+        )
+        db.session.commit()
+        log_audit("PROFILE_PHONE_CHANGED", "User", user.id, f"{old_phone} -> {pending} (WhatsApp OTP)", school_id=user.school_id)
+    except Exception:
+        db.session.rollback()
+        return False, "Could not update mobile number. Please try again."
+    return True, f"WhatsApp number +91 {pending} verified and updated successfully."

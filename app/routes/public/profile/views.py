@@ -12,11 +12,13 @@ from app.services.identity.profile_service import (
     get_user_profile_data,
     remove_profile_photo,
     request_profile_email_change,
+    request_profile_phone_change,
     save_profile_fields,
     save_profile_photo,
     validate_contact_form,
     validate_personal_form,
     verify_profile_email_change,
+    verify_profile_phone_change,
 )
 
 profile_bp = Blueprint("profile", __name__)
@@ -60,7 +62,7 @@ def _compute_profile_completion(ctx: dict) -> dict:
         ("Date of Birth", bool(ctx["dob"])),
         ("Gender", bool(ctx["gender"])),
         ("Blood Group", bool(ctx["blood_group"])),
-        ("Mobile Number", bool(ctx["phone"])),
+        ("Verified Mobile / WhatsApp", bool(ctx["phone"]) and bool(getattr(u, "phone_verified", False))),
         ("Address", bool(ctx["address"])),
         ("City", bool(ctx["city"])),
         ("PIN Code", bool(ctx["pincode"])),
@@ -78,6 +80,7 @@ def _render_profile(
     contact_errors=None,
     password_errors=None,
     email_error="",
+    phone_error="",
     form_overrides=None,
     edit_section="",
     status_code=200,
@@ -120,6 +123,10 @@ def _render_profile(
         contact_errors=contact_errors or {},
         password_errors=password_errors or {},
         email_error=email_error or "",
+        phone_error=phone_error or "",
+        pwd_otp_unlocked=(float(session.get("pwd_change_verified_until", 0) or 0) > _t.time()),
+        pwd_otp_pending=bool(session.get("pwd_change_otp_sent")),
+        pwd_otp_target=session.get("pwd_change_otp_target", ""),
         dashboard_url=_dashboard_url_for_user(),
     )
     _t2 = _t.perf_counter()
@@ -263,7 +270,6 @@ def update_contact():
         flash("Locked institutional fields cannot be modified here. Contact college office to change.", "warning")
 
     submitted = {
-        "phone": request.form.get("phone", ""),
         "alternate_mobile": request.form.get("alternate_mobile", ""),
         "address": request.form.get("address", ""),
         "city": request.form.get("city", ""),
@@ -315,9 +321,124 @@ def update_email():
     return redirect(url_for("profile.index"))
 
 
+@profile_bp.route("/profile/phone", methods=["POST"])
+@login_required
+def update_phone():
+    action = (request.form.get("action") or "request_otp").strip()
+    if action == "cancel":
+        from app.core.runtime.extensions import db
+        current_user.pending_phone = ""
+        db.session.commit()
+        flash("Pending WhatsApp number verification cancelled.", "info")
+        return redirect(url_for("profile.index"))
+
+    if action == "verify_otp":
+        otp_code = (request.form.get("otp_code") or "").strip()
+        ok, msg = verify_profile_phone_change(current_user, otp_code)
+        if not ok:
+            flash(msg, "danger")
+            return _render_profile(phone_error=msg, status_code=400)
+        flash(msg, "success")
+        return redirect(url_for("profile.index"))
+
+    new_phone = (request.form.get("new_phone") or "").strip()
+    force_new = request.form.get("resend") == "1"
+    ok, msg = request_profile_phone_change(current_user, new_phone, force_new=force_new)
+    if not ok:
+        flash(msg, "danger")
+        return _render_profile(phone_error=msg, status_code=400)
+    flash(msg, "info")
+    return redirect(url_for("profile.index"))
+
+
+@profile_bp.route("/profile/password/otp", methods=["POST"])
+@login_required
+def password_change_otp():
+    import time as _t
+    from app.services.messaging.otp_service import request_email_otp, verify_email_otp, request_whatsapp_phone_otp, verify_whatsapp_phone_otp
+
+    action = (request.form.get("action") or "request_otp").strip()
+    sid = current_user.school_id or 1
+
+    if action == "cancel":
+        session.pop("pwd_change_otp_sent", None)
+        session.pop("pwd_change_otp_target", None)
+        session.pop("pwd_change_otp_channel", None)
+        session.pop("pwd_change_verified_until", None)
+        flash("Password change verification cancelled.", "info")
+        return redirect(url_for("profile.index"))
+
+    if action == "verify_otp":
+        code = (request.form.get("otp_code") or "").strip()
+        channel = session.get("pwd_change_otp_channel", "email")
+        target = session.get("pwd_change_otp_target", "")
+        if not target:
+            flash("Please request a security OTP first.", "warning")
+            return redirect(url_for("profile.index"))
+        if channel == "whatsapp":
+            ok, msg = verify_whatsapp_phone_otp(target, "password_change", code)
+        else:
+            ok, msg = verify_email_otp(target, "password_change", code)
+        if not ok:
+            flash(msg, "danger")
+            return _render_profile(password_errors={"otp": msg}, status_code=400)
+        session["pwd_change_verified_until"] = _t.time() + 600  # 10 minutes
+        session.pop("pwd_change_otp_sent", None)
+        flash("Security OTP verified! You can now set your new password below (valid for 10 minutes).", "success")
+        return redirect(url_for("profile.index"))
+
+    # action == "request_otp"
+    force_new = request.form.get("resend") == "1"
+    # Prefer verified WhatsApp if available and requested, else verified email
+    preferred = (request.form.get("channel") or "auto").strip().lower()
+    verified_wa = getattr(current_user, "verified_phone", "") or ""
+    user_email = (current_user.email or "").strip().lower()
+
+    if preferred == "whatsapp" and verified_wa:
+        otp, err = request_whatsapp_phone_otp(sid, verified_wa, purpose="password_change", recipient_name=current_user.full_name, force_new=force_new)
+        if err:
+            flash(err, "danger")
+            return _render_profile(password_errors={"otp": err}, status_code=400)
+        session["pwd_change_otp_sent"] = True
+        session["pwd_change_otp_channel"] = "whatsapp"
+        session["pwd_change_otp_target"] = verified_wa
+        flash(f"A 6-digit security OTP has been sent to your verified WhatsApp (+91 {verified_wa}).", "info")
+        return redirect(url_for("profile.index"))
+
+    if user_email and "@" in user_email:
+        otp, err = request_email_otp(sid, user_email, purpose="password_change", recipient_name=current_user.full_name, force_new=force_new)
+        if err:
+            flash(err, "danger")
+            return _render_profile(password_errors={"otp": err}, status_code=400)
+        session["pwd_change_otp_sent"] = True
+        session["pwd_change_otp_channel"] = "email"
+        session["pwd_change_otp_target"] = user_email
+        flash(f"A 6-digit security OTP has been sent to {user_email}. Verify it to unlock password change.", "info")
+        return redirect(url_for("profile.index"))
+
+    if verified_wa:
+        otp, err = request_whatsapp_phone_otp(sid, verified_wa, purpose="password_change", recipient_name=current_user.full_name, force_new=force_new)
+        if err:
+            flash(err, "danger")
+            return _render_profile(password_errors={"otp": err}, status_code=400)
+        session["pwd_change_otp_sent"] = True
+        session["pwd_change_otp_channel"] = "whatsapp"
+        session["pwd_change_otp_target"] = verified_wa
+        flash(f"A 6-digit security OTP has been sent to your verified WhatsApp (+91 {verified_wa}).", "info")
+        return redirect(url_for("profile.index"))
+
+    flash("No verified email or WhatsApp number found on your account to send a security OTP.", "danger")
+    return redirect(url_for("profile.index"))
+
+
 @profile_bp.route("/profile/password", methods=["POST"])
 @login_required
 def update_password():
+    import time as _t
+    if float(session.get("pwd_change_verified_until", 0) or 0) <= _t.time():
+        flash("Please verify your 6-digit security OTP first before changing your password.", "warning")
+        return _render_profile(password_errors={"otp": "OTP verification required before changing password."}, status_code=403)
+
     cur_pwd = request.form.get("current_password") or ""
     new_pwd = request.form.get("new_password") or ""
     cfm_pwd = request.form.get("confirm_password") or ""
@@ -327,6 +448,10 @@ def update_password():
         flash(msg or "Please check the password fields and try again.", "danger")
         return _render_profile(password_errors=field_errors, status_code=400)
 
+    session.pop("pwd_change_verified_until", None)
+    session.pop("pwd_change_otp_sent", None)
+    session.pop("pwd_change_otp_target", None)
+    session.pop("pwd_change_otp_channel", None)
     session["sv"] = int(current_user.session_version or 1)
     flash(msg, "success")
     return redirect(url_for("profile.index"))
