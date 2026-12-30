@@ -1,5 +1,5 @@
 {% extends 'base_admin.html' %}
-{% block title %}{{ student.full_name }}{% endblock %}
+{% block title %}Student Profile — {{ student.full_name }}{% endblock %}
 {% block page_title %}Student Profile — {{ student.full_name }}{% endblock %}
 {% block breadcrumbs %}
 <nav class="vs-breadcrumbs" aria-label="Breadcrumb">
@@ -10,12 +10,14 @@
   <span class="vs-bc-cur">{{ student.full_name }}</span>
 </nav>
 {% endblock %}
+
 {% block content %}
-<div class="space-y-6">
-  <div class="vs-card p-6 flex flex-wrap items-center justify-between gap-4">
+<div class="space-y-6 text-xs">
+  {# Header Card #}
+  <div class="vs-card p-6 bg-white flex flex-wrap items-center justify-between gap-4">
     <div>
       <h2 class="text-2xl font-extrabold text-[#0D3B26]">{{ student.full_name }}</h2>
-      <p class="text-xs text-gray-500 mt-1">{{ student.class_section }} • Roll {{ student.roll_number }} • Adm {{ student.admission_no }} • Blood Group: {{ student.blood_group or 'N/A' }}</p>
+      <p class="text-xs text-gray-500 mt-1">{{ student.class_section }} &bull; Roll {{ student.roll_number }} &bull; Adm {{ student.admission_no }} &bull; Blood Group: {{ student.blood_group or 'N/A' }}</p>
       {% if student.primary_parent %}
         <p class="text-xs text-gray-600 mt-1">Contact: {{ student.phone or (student.primary_parent.whatsapp_number if student.primary_parent else "-") }}</p>
       {% endif %}
@@ -27,35 +29,139 @@
     </div>
   </div>
 
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-    <div class="vs-card p-5 text-xs space-y-2">
-      <div class="font-bold text-sm text-[#0D3B26]">Attendance ({{ att_pct }}%)</div>
+  {# Student Fee Profile Summary Cards #}
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="vs-card p-4 bg-white">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Billed Fees</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ "{:,.0f}".format(total_billed or 0) }}</div>
+    </div>
+    <div class="vs-card p-4 bg-white">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Paid</div>
+      <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ "{:,.0f}".format(total_paid or 0) }}</div>
+    </div>
+    <div class="vs-card p-4 bg-white">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Balance Due</div>
+      <div class="text-2xl font-extrabold mt-1 {{ 'text-red-600' if (total_due or 0) > 0 else 'text-emerald-700' }}">₹{{ "{:,.0f}".format(total_due or 0) }}</div>
+    </div>
+  </div>
+
+  {# Fee Structure, Invoices, Payment History & Quick Manual Payment #}
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div class="lg:col-span-7 space-y-6">
+      <div class="vs-card p-5 bg-white space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="font-extrabold text-sm text-[#0D3B26]">Student Fee Ledger &amp; Invoices</h3>
+          <a href="{{ url_for('finance.custom_payment', student_id=student.id) }}" class="text-xs font-bold text-emerald-700 hover:underline">+ Custom Payment &rarr;</a>
+        </div>
+        {% for inv in invoices %}
+          <div class="flex flex-wrap items-center justify-between gap-2 py-2.5 border-b last:border-b-0">
+            <div>
+              <div class="font-bold text-[#0D3B26]">{{ inv.fee_label }}</div>
+              <div class="text-[11px] text-gray-500 font-mono">{{ inv.invoice_no }} &bull; Due {{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '—' }} &bull; Paid ₹{{ "{:,.0f}".format(inv.paid_amount or 0) }}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full font-bold text-[11px] {% if inv.balance_due > 0 %}bg-red-100 text-red-700{% else %}bg-emerald-100 text-emerald-800{% endif %}">
+              {% if inv.balance_due > 0 %}Due ₹{{ "{:,.0f}".format(inv.balance_due) }}{% else %}Paid ✓{% endif %}
+            </span>
+          </div>
+        {% else %}
+          <p class="text-gray-400">No invoices created for this student yet.</p>
+        {% endfor %}
+      </div>
+
+      <div class="vs-card p-5 bg-white space-y-3">
+        <h3 class="font-extrabold text-sm text-[#0D3B26]">Payment History &amp; Receipts</h3>
+        {% if payments %}
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b bg-[#F7F6F2] text-[10px] uppercase text-gray-500">
+                  <th class="py-2 px-2.5">Date</th>
+                  <th class="py-2 px-2.5">Mode</th>
+                  <th class="py-2 px-2.5 text-right">Amount</th>
+                  <th class="py-2 px-2.5 text-center">Status</th>
+                  <th class="py-2 px-2.5 text-right">Receipt</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y">
+                {% for p in payments %}
+                  <tr>
+                    <td class="py-2 px-2.5 text-gray-600 whitespace-nowrap">{{ p.created_at.strftime('%d %b %Y') if p.created_at else '—' }}</td>
+                    <td class="py-2 px-2.5 font-semibold">{{ p.mode }}</td>
+                    <td class="py-2 px-2.5 text-right font-bold text-[#0D3B26]">₹{{ "{:,.2f}".format(p.amount or 0) }}</td>
+                    <td class="py-2 px-2.5 text-center">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ 'bg-red-100 text-red-700' if p.status == 'Refunded' else 'bg-emerald-100 text-emerald-800' }}">{{ p.status }}</span>
+                    </td>
+                    <td class="py-2 px-2.5 text-right">
+                      {% if p.receipt and p.status == 'Success' %}
+                        <a href="{{ url_for('finance.receipt_pdf', receipt_id=p.receipt.id) }}" class="text-emerald-700 font-bold hover:underline">PDF &darr;</a>
+                      {% else %}—{% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="text-gray-400">No payments recorded yet.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="lg:col-span-5 space-y-6">
+      {# Quick Add Manual / UPI Custom Payment directly from Student Profile #}
+      <div class="vs-card p-5 bg-white space-y-3 border border-emerald-200">
+        <h3 class="font-extrabold text-sm text-[#0D3B26]">Add Manual / UPI Payment</h3>
+        <p class="text-[11px] text-gray-500">Collect an instant payment from {{ student.full_name }} (works even if all regular fees are Paid).</p>
+        <form method="POST" action="{{ url_for('finance.custom_payment') }}" class="space-y-2.5">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="student_id" value="{{ student.id }}">
+          <input type="text" name="fee_label" required placeholder="Purpose (e.g. Tuition, Exam Fee, Fine)" class="w-full px-3 py-2 border rounded-xl bg-white">
+          <div class="grid grid-cols-2 gap-2">
+            <input type="number" name="amount" min="1" step="0.01" required placeholder="Amount (₹)" class="w-full px-3 py-2 border rounded-xl bg-white font-bold">
+            <select name="mode" class="w-full px-3 py-2 border rounded-xl bg-white font-semibold text-[#0D3B26]">
+              <option value="UPI" selected>UPI (QR Verify)</option>
+              <option value="Cash">Cash</option>
+              <option value="Cheque">Cheque</option>
+            </select>
+          </div>
+          <input type="text" name="cheque_no" placeholder="Cheque No (only if Cheque)" class="w-full px-3 py-2 border rounded-xl bg-white">
+          <button type="submit" class="w-full vs-btn-primary py-2.5 font-bold rounded-xl">Collect Payment &rarr;</button>
+        </form>
+      </div>
+
+      {# Applicable Class Fee Structure #}
+      <div class="vs-card p-5 bg-white space-y-2">
+        <div class="font-extrabold text-sm text-[#0D3B26]">Class Fee Structure</div>
+        {% for fs in fee_structures %}
+          <div class="flex justify-between py-1.5 border-b last:border-b-0">
+            <span>{{ fs.name }} <span class="text-gray-400">({{ fs.frequency }})</span></span>
+            <span class="font-bold text-[#0D3B26]">₹{{ "{:,.0f}".format(fs.amount or 0) }}</span>
+          </div>
+        {% else %}
+          <p class="text-gray-400">No class fee structure configured.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  {# Attendance & Certificates #}
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="vs-card p-5 bg-white space-y-2">
+      <div class="font-extrabold text-sm text-[#0D3B26]">Attendance ({{ att_pct }}%)</div>
       {% for a in att[:8] %}
-        <div class="flex justify-between py-1 border-b"><span>{{ a.attendance_date.strftime('%d %b %Y') }}</span><span class="font-semibold">{{ a.status }}</span></div>
+        <div class="flex justify-between py-1 border-b last:border-b-0"><span>{{ a.attendance_date.strftime('%d %b %Y') }}</span><span class="font-semibold">{{ a.status }}</span></div>
       {% else %}<p class="text-gray-400">No records.</p>{% endfor %}
     </div>
 
-    <div class="vs-card p-5 text-xs space-y-2">
-      <div class="font-bold text-sm text-[#0D3B26]">Fee Ledger</div>
-      {% for inv in invoices %}
-        <div class="flex justify-between py-1.5 border-b">
-          <span>{{ inv.fee_label }} ({{ inv.invoice_no }})</span>
-          <span class="font-bold {% if inv.balance_due > 0 %}text-red-700{% else %}text-emerald-700{% endif %}">
-            {% if inv.balance_due > 0 %}Due ₹{{ "%.0f"|format(inv.balance_due) }}{% else %}Paid{% endif %}
-          </span>
-        </div>
-      {% endfor %}
-    </div>
-
-    <div class="vs-card p-5 text-xs space-y-3">
-      <div class="font-bold text-sm text-[#0D3B26]">Issue Official Certificate (PDF)</div>
+    <div class="vs-card p-5 bg-white space-y-3">
+      <div class="font-extrabold text-sm text-[#0D3B26]">Issue Official Certificate (PDF)</div>
       <form method="POST" action="{{ url_for('students.issue_certificate', student_id=student.id) }}" data-download-form="1" class="space-y-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <select name="cert_type" class="w-full px-3 py-2 border rounded-xl bg-white">
           <option>Bonafide</option><option>Transfer Certificate</option><option>Character</option><option>Sports</option>
         </select>
         <input name="remarks" placeholder="Optional remarks" class="w-full px-3 py-2 border rounded-xl">
-        <button class="w-full vs-btn-primary py-2">Generate & Download PDF</button>
+        <button class="w-full vs-btn-primary py-2 font-bold">Generate &amp; Download PDF</button>
       </form>
     </div>
   </div>

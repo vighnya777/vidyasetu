@@ -139,7 +139,13 @@ def add_student():
 def profile(student_id):
     sid = current_school_id()
     st = Student.query.filter_by(id=student_id, school_id=sid).first_or_404()
-    invoices = Invoice.query.filter_by(school_id=sid, student_id=st.id).all()
+    from app.models import FeeStructure, Payment
+    invoices = Invoice.query.filter_by(school_id=sid, student_id=st.id).order_by(Invoice.due_date.asc()).all()
+    fee_structures = FeeStructure.query.filter_by(school_id=sid, class_id=st.class_id).all() if st.class_id else []
+    payments = Payment.query.filter_by(school_id=sid, student_id=st.id).order_by(Payment.created_at.desc()).all()
+    total_billed = round(sum(float(i.total_amount or 0) - float(i.discount_amount or 0) + float(i.late_fee or 0) for i in invoices), 2)
+    total_paid = round(sum(float(i.paid_amount or 0) for i in invoices), 2)
+    total_due = round(max(0.0, total_billed - total_paid), 2)
     att = AttendanceStudent.query.filter_by(school_id=sid, student_id=st.id).order_by(AttendanceStudent.attendance_date.desc()).all()
     att_pct = round(sum(1 for a in att if a.status in ("Present", "Late")) / len(att) * 100, 1) if att else 0.0
     marks = Mark.query.filter_by(school_id=sid, student_id=st.id).all()
@@ -152,6 +158,11 @@ def profile(student_id):
         "admin/student_profile.html",
         student=st,
         invoices=invoices,
+        fee_structures=fee_structures,
+        payments=payments,
+        total_billed=total_billed,
+        total_paid=total_paid,
+        total_due=total_due,
         att=att[:20],
         att_pct=att_pct,
         marks=marks,
