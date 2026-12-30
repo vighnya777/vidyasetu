@@ -96,8 +96,42 @@ def _gateway_headers(idempotency_key: str = "") -> dict:
     return headers
 
 
-def get_upi_gateway_health(timeout: int = 5) -> dict:
+
+def is_campus_upi_enabled(school_id) -> bool:
+    """Check whether the campus Payment Gateway Toggle is ON (defaults to ON)."""
+    if not school_id:
+        return True
+    try:
+        from app.models import Setting
+        row = Setting.query.filter_by(school_id=school_id, key="upi_gateway_enabled").first()
+        if row and str(row.value or "").strip().lower() in ("0", "false", "off", "no"):
+            return False
+    except Exception:
+        pass
+    return True
+
+
+def get_campus_upi_vpa(school_id) -> str:
+    """Return campus-configured UPI ID from Admin Payment Settings, falling back to Config."""
+    if school_id:
+        try:
+            from app.models import Setting
+            row = Setting.query.filter_by(school_id=school_id, key="upi_merchant_vpa").first()
+            if row and (row.value or "").strip():
+                return row.value.strip()
+        except Exception:
+            pass
+    return (Config.UPI_MERCHANT_VPA or "").strip()
+
+
+def get_upi_gateway_health(school=None, timeout: int = 5) -> dict:
     """Check public GET /api/health on the configured UPI Auto-Verify gateway."""
+    if isinstance(school, int):
+        timeout = school
+        school = None
+    sid = getattr(school, "id", None)
+    if sid and not is_campus_upi_enabled(sid):
+        return {"configured": True, "online": False, "mode": "Disabled", "error": "Turned OFF in Campus Payment Settings"}
     if not Config.upi_gateway_live():
         return {"configured": False, "online": False, "mode": "Direct UPI"}
     endpoint = f"{Config.UPI_GATEWAY_BASE_URL}/api/health"
@@ -117,6 +151,9 @@ def get_upi_gateway_health(timeout: int = 5) -> dict:
 
 def create_upi_order(school, invoice: Invoice, redirect_url: str = "", custom_amount: float = None, require_live: bool = True) -> UPIPaymentOrder:
     """Create a fresh UPI payment order via UPI Auto-Verify (POST /api/orders) with legacy & Direct UPI fallbacks."""
+    sid = getattr(school, "id", None) or getattr(invoice, "school_id", None)
+    if sid and not is_campus_upi_enabled(sid):
+        raise UPIGatewayOfflineError("Online UPI Payment Gateway is currently turned OFF in Admin Payment Settings.")
     balance = round(float(invoice.balance_due), 2)
     if custom_amount is not None and float(custom_amount) > 0:
         amount = round(min(float(custom_amount), balance), 2) if balance > 0 else round(float(custom_amount), 2)

@@ -1,5 +1,5 @@
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import current_user
 from app.core.runtime.extensions import csrf, db
@@ -12,6 +12,7 @@ from app.models import (
     Payroll,
     Receipt,
     SchoolClass,
+    Setting,
     Staff,
     Student,
 )
@@ -54,9 +55,48 @@ def index():
     students = Student.query.filter_by(school_id=sid, status="Active").order_by(Student.roll_number).all()
     staff_list = Staff.query.filter_by(school_id=sid, status="Active").all()
 
-    total_collected = sum(r.amount for r in Receipt.query.filter_by(school_id=sid).all())
-    total_due = sum(i.balance_due for i in invoices if i.status in ("Due", "Partial"))
-    total_expenses = sum(e.amount for e in Expense.query.filter_by(school_id=sid).all())
+    today_dt = date.today()
+    all_payments = (
+        Payment.query.filter_by(school_id=sid)
+        .order_by(Payment.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    valid_payments = [p for p in Payment.query.filter_by(school_id=sid).all() if (p.status or "") == "Success"]
+    today_collected = round(
+        sum(float(p.amount or 0) for p in valid_payments if p.created_at and p.created_at.date() == today_dt),
+        2,
+    )
+    total_collected = round(sum(float(p.amount or 0) for p in valid_payments), 2)
+    total_due = round(sum(float(i.balance_due or 0) for i in invoices if float(i.balance_due or 0) > 0), 2)
+    overdue_invoices = [i for i in invoices if float(i.balance_due or 0) > 0 and i.due_date and i.due_date < today_dt]
+    total_overdue = round(sum(float(i.balance_due or 0) for i in overdue_invoices), 2)
+    overdue_count = len(overdue_invoices)
+    total_expenses = round(sum(float(e.amount or 0) for e in Expense.query.filter_by(school_id=sid).all()), 2)
+
+    # 7-day collection trend for dashboard chart
+    daily_chart = []
+    for offset in range(6, -1, -1):
+        d = today_dt - timedelta(days=offset)
+        amt = round(
+            sum(float(p.amount or 0) for p in valid_payments if p.created_at and p.created_at.date() == d),
+            2,
+        )
+        daily_chart.append({"label": d.strftime("%d %b"), "amount": amt})
+    chart_max = max([c["amount"] for c in daily_chart] + [1.0])
+
+    # Campus payment settings
+    def _get_set(key, default=""):
+        row = Setting.query.filter_by(school_id=sid, key=key).first()
+        return row.value if (row and row.value is not None) else default
+
+    from app.core.config.settings import Config as _Cfg
+    pay_settings = {
+        "upi_vpa": _get_set("upi_merchant_vpa", _Cfg.UPI_MERCHANT_VPA or ""),
+        "upi_gateway_enabled": str(_get_set("upi_gateway_enabled", "1")).strip().lower() not in ("0", "false", "off", "no"),
+        "receipt_template": _get_set("receipt_template", "modern_emerald"),
+        "receipt_footer": _get_set("receipt_footer", "This is a computer-generated verified fee receipt."),
+    }
 
     if request.args.get("export") == "csv":
         import csv as _csv
@@ -96,9 +136,16 @@ def index():
         classes=classes,
         students=students,
         staff_list=staff_list,
+        today_collected=today_collected,
         total_collected=total_collected,
         total_due=total_due,
+        total_overdue=total_overdue,
+        overdue_count=overdue_count,
         total_expenses=total_expenses,
+        daily_chart=daily_chart,
+        chart_max=chart_max,
+        all_payments=all_payments,
+        pay_settings=pay_settings,
     )
 
 
@@ -263,6 +310,22 @@ def collect_offline(inv_id):
 
     if mode == "Cheque" and not cheque_no:
         flash("Please enter a Cheque Number to record a Cheque payment.", "danger")
+        return redirect(url_for("finance.index"))
+
+    # Duplicate payment protection: block accidental double-submit within 15 seconds
+    recent_dup = (
+        Payment.query.filter(
+            Payment.school_id == sid,
+            Payment.invoice_id == inv.id,
+            Payment.mode == mode,
+            Payment.status == "Success",
+            Payment.created_at >= datetime.utcnow() - timedelta(seconds=15),
+        )
+        .order_by(Payment.id.desc())
+        .first()
+    )
+    if recent_dup and abs(float(recent_dup.amount or 0) - round(amount, 2)) < 0.01:
+        flash("Duplicate submission blocked — this exact payment was just recorded moments ago.", "warning")
         return redirect(url_for("finance.index"))
 
     _, receipt, _ = record_payment_and_receipt(
@@ -537,6 +600,51 @@ def _build_collection_report(sid: int, period: str = "monthly", selected_date: s
     total_pending = round(sum(r["pending_due"] for r in class_rows), 2)
     pending_invoices = [i for i in invoices if float(i.balance_due or 0.0) > 0]
 
+    # Month-wise collection (last 6 months)
+    all_success_payments = [p for p in Payment.query.filter_by(school_id=sid).all() if (p.status or "") == "Success"]
+    month_map = {}
+    today_m = date.today()
+    for i_m in range(5, -1, -1):
+        y = today_m.year
+        m = today_m.month - i_m
+        while m <= 0:
+            m += 12
+            y -= 1
+        key = f"{y:04d}-{m:02d}"
+        month_map[key] = {"month_key": key, "label": date(y, m, 1).strftime("%b %Y"), "count": 0, "amount": 0.0}
+    for p in all_success_payments:
+        if p.created_at:
+            mk = p.created_at.strftime("%Y-%m")
+            if mk in month_map:
+                month_map[mk]["count"] += 1
+                month_map[mk]["amount"] = round(month_map[mk]["amount"] + float(p.amount or 0.0), 2)
+    month_rows = list(month_map.values())
+
+    # Student-grouped Defaulter List (overdue & pending balances)
+    def_map = {}
+    for inv in pending_invoices:
+        st = inv.student
+        if not st:
+            continue
+        is_od = bool(inv.due_date and inv.due_date < today_m)
+        rec_d = def_map.setdefault(st.id, {
+            "student_id": st.id,
+            "student_name": st.full_name,
+            "roll_number": st.roll_number or "-",
+            "class_name": st.school_class.name if st.school_class else "Unassigned",
+            "invoice_count": 0,
+            "overdue_count": 0,
+            "earliest_due": inv.due_date,
+            "total_due": 0.0,
+        })
+        rec_d["invoice_count"] += 1
+        if is_od:
+            rec_d["overdue_count"] += 1
+        if inv.due_date and (rec_d["earliest_due"] is None or inv.due_date < rec_d["earliest_due"]):
+            rec_d["earliest_due"] = inv.due_date
+        rec_d["total_due"] = round(rec_d["total_due"] + float(inv.balance_due or 0.0), 2)
+    defaulters = sorted(def_map.values(), key=lambda x: (-x["overdue_count"], -x["total_due"]))
+
     return {
         "period": period,
         "selected_date": sel_date,
@@ -546,6 +654,8 @@ def _build_collection_report(sid: int, period: str = "monthly", selected_date: s
         "total_pending": total_pending,
         "mode_rows": mode_rows,
         "class_rows": class_rows,
+        "month_rows": month_rows,
+        "defaulters": defaulters[:100],
         "pending_invoices": pending_invoices[:100],
         "payments": filtered_payments[:100],
     }
@@ -1077,3 +1187,107 @@ def custom_payment():
         paid_receipt=paid_receipt,
         gateway_online=gateway_online,
     )
+
+
+@finance_bp.route("/structure/<int:fs_id>/edit", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def edit_structure(fs_id):
+    sid = current_school_id()
+    fs = FeeStructure.query.filter_by(id=fs_id, school_id=sid).first_or_404()
+    name = (request.form.get("name") or fs.name or "").strip()
+    amount = request.form.get("amount", type=float)
+    if not name or amount is None or amount <= 0:
+        flash("Please provide a valid fee name and positive amount.", "danger")
+        return redirect(url_for("finance.index"))
+    fs.class_id = request.form.get("class_id", type=int) or fs.class_id
+    fs.name = name
+    fs.category = (request.form.get("category") or fs.category or "Tuition").strip()
+    fs.amount = round(amount, 2)
+    fs.frequency = (request.form.get("frequency") or fs.frequency or "Monthly").strip()
+    fs.late_fee_per_day = max(0.0, request.form.get("late_fee_per_day", fs.late_fee_per_day or 0.0, type=float))
+    db.session.commit()
+    log_audit("UPDATE", "FeeStructure", fs.id, f"Updated {fs.name} INR {fs.amount:.2f}")
+    flash(f"Fee structure '{fs.name}' updated.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/structure/<int:fs_id>/delete", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def delete_structure(fs_id):
+    sid = current_school_id()
+    fs = FeeStructure.query.filter_by(id=fs_id, school_id=sid).first_or_404()
+    label = fs.name
+    db.session.delete(fs)
+    db.session.commit()
+    log_audit("DELETE", "FeeStructure", fs_id, f"Deleted fee structure {label}")
+    flash(f"Fee structure '{label}' deleted.", "info")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/payment/<int:payment_id>/refund", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def refund_payment(payment_id):
+    sid = current_school_id()
+    pay = Payment.query.filter_by(id=payment_id, school_id=sid).first_or_404()
+    if (pay.status or "") == "Refunded":
+        flash("This payment has already been refunded.", "warning")
+        return redirect(url_for("finance.index"))
+    if (pay.status or "") != "Success":
+        flash("Only successful payments can be refunded.", "warning")
+        return redirect(url_for("finance.index"))
+
+    reason = (request.form.get("reason") or "Admin initiated refund").strip()[:180]
+    pay.status = "Refunded"
+    pay.remarks = f"{pay.remarks} | REFUNDED: {reason}".strip(" |")
+
+    inv = pay.invoice
+    if inv:
+        inv.paid_amount = max(0.0, round(float(inv.paid_amount or 0.0) - float(pay.amount or 0.0), 2))
+        if inv.balance_due <= 0:
+            inv.status = "Paid"
+        elif inv.paid_amount > 0:
+            inv.status = "Partial"
+        else:
+            inv.status = "Due"
+
+    db.session.commit()
+    log_audit(
+        "REFUND_PAYMENT",
+        "Payment",
+        pay.id,
+        f"Refunded INR {pay.amount:.2f} ({pay.mode}) for Invoice {inv.invoice_no if inv else pay.invoice_id} — {reason}",
+    )
+    flash(f"Payment of ₹{pay.amount:,.2f} refunded and invoice balance updated.", "success")
+    return redirect(url_for("finance.index"))
+
+
+@finance_bp.route("/payment-settings", methods=["POST"])
+@roles_required("school_admin", "accountant")
+def save_payment_settings():
+    sid = current_school_id()
+    upi_vpa = (request.form.get("upi_merchant_vpa") or "").strip()
+    gw_enabled = "1" if request.form.get("upi_gateway_enabled") == "1" else "0"
+    receipt_template = (request.form.get("receipt_template") or "modern_emerald").strip()
+    receipt_footer = (request.form.get("receipt_footer") or "").strip()[:240]
+
+    updates = {
+        "upi_merchant_vpa": upi_vpa,
+        "upi_gateway_enabled": gw_enabled,
+        "receipt_template": receipt_template,
+        "receipt_footer": receipt_footer,
+    }
+    for k, v in updates.items():
+        row = Setting.query.filter_by(school_id=sid, key=k).first()
+        if row:
+            row.value = v
+        else:
+            db.session.add(Setting(school_id=sid, key=k, value=v))
+    db.session.commit()
+    log_audit(
+        "UPDATE_PAYMENT_SETTINGS",
+        "Setting",
+        sid,
+        f"upi_vpa={upi_vpa or '(env)'} gateway_enabled={gw_enabled} template={receipt_template}",
+    )
+    flash("Payment & UPI gateway settings saved!", "success")
+    return redirect(url_for("finance.index"))

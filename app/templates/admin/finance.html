@@ -9,67 +9,117 @@
   <span class="vs-bc-cur">Fees &amp; Finance</span>
 </nav>
 {% endblock %}
+
 {% block content %}
 <div class="space-y-6 text-xs">
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div class="vs-card p-5">
-      <div class="text-xs font-semibold text-gray-500">Total Collected</div>
-      <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ "{:,.0f}".format(total_collected) }}</div>
+
+  {# 4 Clean Dashboard Stat Cards #}
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="vs-card p-5 bg-white">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Today Collected</div>
+      <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ "{:,.0f}".format(today_collected) }}</div>
+      <div class="text-[11px] text-emerald-600 font-semibold mt-0.5">Verified today</div>
     </div>
-    <div class="vs-card p-5">
-      <div class="text-xs font-semibold text-gray-500">Total Dues</div>
-      <div class="text-2xl font-extrabold text-red-700 mt-1">₹{{ "{:,.0f}".format(total_due) }}</div>
+    <div class="vs-card p-5 bg-white">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Total Collected</div>
+      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ "{:,.0f}".format(total_collected) }}</div>
+      <div class="text-[11px] text-gray-400 mt-0.5">All verified payments</div>
     </div>
-    <div class="vs-card p-5">
-      <div class="text-xs font-semibold text-gray-500">Total Expenses</div>
-      <div class="text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ "{:,.0f}".format(total_expenses) }}</div>
+    <div class="vs-card p-5 bg-white">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Pending Dues</div>
+      <div class="text-2xl font-extrabold text-amber-600 mt-1">₹{{ "{:,.0f}".format(total_due) }}</div>
+      <div class="text-[11px] text-gray-400 mt-0.5">Outstanding balance</div>
+    </div>
+    <div class="vs-card p-5 bg-white">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Overdue</div>
+      <div class="text-2xl font-extrabold text-red-600 mt-1">₹{{ "{:,.0f}".format(total_overdue) }}</div>
+      <div class="text-[11px] text-red-500 font-semibold mt-0.5">{{ overdue_count }} overdue invoice(s)</div>
     </div>
   </div>
 
-  <div class="flex flex-wrap gap-2">
-    <form method="POST" action="{{ url_for('finance.trigger_reminders') }}" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 text-white font-bold hover:bg-amber-600">Send Due Fee Reminders</button>
-    </form>
-    <form method="POST" action="{{ url_for('finance.generate_payroll') }}" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="vs-btn-primary px-4 py-2 font-bold">Generate Monthly Payroll</button>
-    </form>
-    <a href="{{ url_for('finance.index', export='csv') }}" class="px-3.5 py-2 border border-emerald-300 bg-emerald-50 text-[#0D3B26] rounded-xl font-bold hover:bg-emerald-100 inline-flex items-center vs-tap-target">Export CSV</a>
-    <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export Excel</a>
-    <a href="{{ url_for('finance.export_fees', fmt='pdf') }}" class="px-3.5 py-2 border border-gray-200 rounded-xl font-semibold bg-white text-gray-700 hover:bg-gray-50 inline-flex items-center vs-tap-target">Export PDF</a>
-    <a href="{{ url_for('finance.custom_payment') }}" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold hover:bg-emerald-700 inline-flex items-center gap-1.5 shadow-sm vs-tap-target">+ Custom Payment (UPI / Cash)</a>
-    <a href="{{ url_for('finance.upi_orders') }}" class="px-3.5 py-2 border border-emerald-600 bg-[#0D3B26] text-white rounded-xl font-bold hover:bg-emerald-950 inline-flex items-center vs-tap-target">Live UPI Orders &amp; Webhooks</a>
-    <a href="{{ url_for('finance.collection_reports') }}" class="px-3.5 py-2 border border-emerald-400 bg-white text-[#0D3B26] rounded-xl font-bold hover:bg-emerald-50 inline-flex items-center vs-tap-target">Daily / Monthly Reports</a>
+  {# 7-Day Collection Trend Chart + Quick Actions #}
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div class="lg:col-span-8 vs-card p-5 bg-white flex flex-col justify-between">
+      <div class="flex items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="font-extrabold text-sm text-[#0D3B26]">7-Day Fee Collection Trend</h2>
+          <p class="text-[11px] text-gray-500">Verified UPI, Cash &amp; Cheque inflows</p>
+        </div>
+        <a href="{{ url_for('finance.collection_reports') }}" class="text-xs font-bold text-emerald-700 hover:underline">Full Reports &rarr;</a>
+      </div>
+      <div class="grid grid-cols-7 gap-2 items-end h-36 pt-4">
+        {% for day in daily_chart %}
+          {% set pct = ((day.amount / chart_max) * 100)|round(0)|int if chart_max > 0 else 0 %}
+          <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+            <div class="text-[10px] font-bold text-[#0D3B26] truncate max-w-full" title="₹{{ '{:,.2f}'.format(day.amount) }}">
+              {% if day.amount > 0 %}₹{{ "{:,.0f}".format(day.amount) }}{% else %}—{% endif %}
+            </div>
+            <div class="w-full max-w-[36px] bg-emerald-100 rounded-t-lg overflow-hidden flex items-end" style="height: 84px;">
+              <div class="w-full bg-gradient-to-t from-[#0D3B26] to-emerald-500 rounded-t-lg transition-all" style="height: {{ [pct, 6 if day.amount > 0 else 0]|max }}%;"></div>
+            </div>
+            <div class="text-[10px] font-semibold text-gray-500 whitespace-nowrap">{{ day.label }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="lg:col-span-4 vs-card p-5 bg-white flex flex-col justify-between gap-3">
+      <div>
+        <h2 class="font-extrabold text-sm text-[#0D3B26]">Quick Counter Actions</h2>
+        <p class="text-[11px] text-gray-500 mt-0.5">Collect payments, send due reminders, or export</p>
+      </div>
+      <div class="space-y-2">
+        <a href="{{ url_for('finance.custom_payment') }}" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex items-center justify-center gap-1.5 shadow-sm">
+          + Custom Payment (UPI / Cash)
+        </a>
+        <div class="grid grid-cols-2 gap-2">
+          <a href="{{ url_for('finance.upi_orders') }}" class="py-2 px-3 rounded-xl bg-[#0D3B26] hover:bg-emerald-950 text-white font-bold text-center">Live UPI Orders</a>
+          <a href="{{ url_for('finance.collection_reports') }}" class="py-2 px-3 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0D3B26] font-bold text-center hover:bg-emerald-100">Reports &amp; Defaulters</a>
+        </div>
+        <form method="POST" action="{{ url_for('finance.trigger_reminders') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold">Send Due Fee Reminders (Email / Notify)</button>
+        </form>
+        <div class="grid grid-cols-3 gap-1.5 pt-1">
+          <a href="{{ url_for('finance.index', export='csv') }}" class="py-1.5 text-center rounded-lg border border-gray-200 bg-[#F7F6F2] text-[#0D3B26] font-bold hover:bg-emerald-50">CSV</a>
+          <a href="{{ url_for('finance.export_fees', fmt='xlsx') }}" class="py-1.5 text-center rounded-lg border border-gray-200 bg-[#F7F6F2] text-[#0D3B26] font-bold hover:bg-emerald-50">Excel</a>
+          <a href="{{ url_for('finance.export_fees', fmt='pdf') }}" class="py-1.5 text-center rounded-lg border border-gray-200 bg-[#F7F6F2] text-[#0D3B26] font-bold hover:bg-emerald-50">PDF</a>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- Tabbed Finance Workspace (Invoices First) -->
-  <div class="vs-card p-4 sm:p-6" data-vs-tab-group="finance">
+  {# Clean Tabbed Workspace #}
+  <div class="vs-card p-4 sm:p-6 bg-white" data-vs-tab-group="finance">
     <div class="vs-tabs" role="tablist">
       <button type="button" role="tab" class="vs-tab-btn is-active" data-vs-tab="invoices" aria-selected="true">
         Invoices ({{ invoices|length }})
       </button>
-      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="generate" aria-selected="false">
-        Generate Invoice
+      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="payments" aria-selected="false">
+        Payments &amp; Refunds ({{ all_payments|length }})
       </button>
-      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="expenses" aria-selected="false">
-        Record Payment &amp; Expense ({{ expenses|length }})
+      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="structures" aria-selected="false">
+        Fee Structures ({{ fee_structures|length }})
+      </button>
+      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="generate" aria-selected="false">
+        New Invoice &amp; Expenses
+      </button>
+      <button type="button" role="tab" class="vs-tab-btn" data-vs-tab="settings" aria-selected="false">
+        Payment Settings
       </button>
     </div>
 
-    <!-- Tab 1: Invoices (Default) -->
-    <div class="vs-tab-panel is-active space-y-5" data-vs-panel="invoices">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="font-bold text-sm text-[#0D3B26]">Student Invoices &amp; Counter Collection</h2>
-          <p class="text-[11px] text-gray-500">Showing {{ [invoices|length, 50]|min }} of {{ invoices|length }} invoice(s)</p>
-        </div>
-        <a href="{{ url_for('finance.index', export='csv') }}" class="text-xs font-bold text-emerald-700 hover:underline">Download Invoices CSV &darr;</a>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2 bg-[#F7F6F2] p-2.5 rounded-xl border border-gray-200/80">
-        <input type="search" id="vsInvSearch" placeholder="Filter by student, invoice no, or fee label..."
-          class="flex-1 min-w-[200px] px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
+    {# TAB 1: Invoices & Counter Collection #}
+    <div class="vs-tab-panel is-active space-y-4" data-vs-panel="invoices">
+      <div class="flex flex-wrap items-center gap-2 bg-[#F7F6F2] p-3 rounded-xl border border-gray-200/80">
+        <input type="search" id="vsInvSearch" placeholder="Search student, roll no, invoice no, or fee..."
+          class="flex-1 min-w-[180px] px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        <select id="vsInvClassFilter" class="px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg font-semibold text-[#0D3B26]">
+          <option value="">All Classes</option>
+          {% for c in classes %}
+            <option value="{{ c.name|lower }}">{{ c.name }}</option>
+          {% endfor %}
+        </select>
         <div class="flex flex-wrap gap-1" id="vsInvStatusPills">
           <button type="button" data-status="all" class="vs-inv-pill px-3 py-1.5 rounded-lg font-bold bg-[#0D3B26] text-white text-[11px]">All</button>
           <button type="button" data-status="due" class="vs-inv-pill px-3 py-1.5 rounded-lg font-bold bg-white text-gray-700 border border-gray-200 text-[11px]">Due</button>
@@ -92,19 +142,19 @@
             </tr>
           </thead>
           <tbody>
-            {% for inv in invoices[:50] %}
-              <tr>
+            {% for inv in invoices[:80] %}
+              {% set st_cls = inv.student.school_class.name if (inv.student and inv.student.school_class) else '' %}
+              <tr data-class="{{ st_cls|lower }}">
                 <td data-label="Invoice" class="py-3 pr-3 font-mono font-bold text-[#0D3B26] whitespace-nowrap">{{ inv.invoice_no }}</td>
-                <td data-label="Student" class="py-3 pr-3 font-semibold text-[#0D3B26]">
-                  <span class="vs-truncate" title="{{ inv.student.full_name if inv.student else '' }}">{{ inv.student.full_name if inv.student else '-' }}</span>
+                <td data-label="Student" class="py-3 pr-3">
+                  {% if inv.student %}
+                    <a href="{{ url_for('students.profile', student_id=inv.student.id) }}" class="font-bold text-[#0D3B26] hover:text-emerald-700 hover:underline">{{ inv.student.full_name }}</a>
+                    <div class="text-[10px] text-gray-400">{{ st_cls }} &bull; Roll {{ inv.student.roll_number }}</div>
+                  {% else %}-{% endif %}
                 </td>
-                <td data-label="Fee" class="py-3 pr-3">
-                  <span class="vs-truncate" title="{{ inv.fee_label }}">{{ inv.fee_label }}</span>
-                </td>
-                <td data-label="Due Date" class="py-3 pr-3 whitespace-nowrap text-gray-500 hide-mobile">
-                  {{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '—' }}
-                </td>
-                <td data-label="Balance Due" class="py-3 pr-3 font-bold text-[#0D3B26] whitespace-nowrap">₹{{ "%.0f"|format(inv.balance_due) }}</td>
+                <td data-label="Fee" class="py-3 pr-3"><span class="vs-truncate" title="{{ inv.fee_label }}">{{ inv.fee_label }}</span></td>
+                <td data-label="Due Date" class="py-3 pr-3 whitespace-nowrap text-gray-500 hide-mobile">{{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '—' }}</td>
+                <td data-label="Balance Due" class="py-3 pr-3 font-extrabold text-[#0D3B26] whitespace-nowrap">₹{{ "{:,.0f}".format(inv.balance_due) }}</td>
                 <td data-label="Status" class="py-3 pr-3">
                   <span class="px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap {% if inv.status == 'Paid' %}bg-emerald-100 text-emerald-800{% elif inv.status == 'Partial' %}bg-blue-100 text-blue-800{% else %}bg-amber-100 text-amber-800{% endif %}">
                     {{ inv.status }}
@@ -116,7 +166,7 @@
                       <form method="POST" action="{{ url_for('finance.collect_offline', inv_id=inv.id) }}" class="inline-flex items-center gap-1.5 flex-wrap" onsubmit="return vsConfirmOfflineCollect(this, '{{ inv.invoice_no }}', {{ '%.2f'|format(inv.balance_due) }});">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="cheque_no" value="">
-                        <input type="number" name="amount" step="0.01" min="1" max="{{ '%.2f'|format(inv.balance_due) }}" value="{{ '%.2f'|format(inv.balance_due) }}" aria-label="Collection amount" title="Edit collection amount (INR)" class="w-24 border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs font-semibold text-[#0D3B26]">
+                        <input type="number" name="amount" step="0.01" min="1" max="{{ '%.2f'|format(inv.balance_due) }}" value="{{ '%.2f'|format(inv.balance_due) }}" aria-label="Collection amount" class="w-24 border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs font-semibold text-[#0D3B26]">
                         <select name="mode" aria-label="Payment mode" class="border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-xs font-semibold text-[#0D3B26]">
                           <option value="UPI" selected>UPI (QR Verify)</option>
                           <option value="Cash">Cash</option>
@@ -124,13 +174,8 @@
                         </select>
                         <button type="submit" class="vs-btn-primary px-3 py-1.5 font-bold">Collect</button>
                       </form>
-                      <form method="POST" action="{{ url_for('finance.generate_admin_upi_qr') }}" class="inline">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="invoice_id" value="{{ inv.id }}">
-                        <button type="submit" class="px-2.5 py-1.5 rounded-lg border border-emerald-600 bg-emerald-50 text-[#0D3B26] font-bold hover:bg-emerald-100 whitespace-nowrap" title="Generate Counter UPI QR">UPI QR</button>
-                      </form>
                     {% else %}
-                      <span class="text-emerald-700 font-bold">Paid</span>
+                      <span class="text-emerald-700 font-bold">Paid ✓</span>
                     {% endif %}
                     <button type="button"
                       onclick="vsOpenEditInvoice(this)"
@@ -143,104 +188,179 @@
                       data-late="{{ '%.2f'|format(inv.late_fee or 0) }}"
                       data-paid="{{ '%.2f'|format(inv.paid_amount or 0) }}"
                       data-due-date="{{ inv.due_date.isoformat() if inv.due_date else '' }}"
-                      class="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 font-bold hover:border-[#0D3B26] hover:text-[#0D3B26] whitespace-nowrap"
-                      title="Edit Invoice Amount">Edit</button>
+                      class="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 font-bold hover:border-[#0D3B26] hover:text-[#0D3B26] whitespace-nowrap">Edit</button>
                   </div>
                 </td>
               </tr>
             {% else %}
-              <tr><td colspan="7" class="py-6 text-center text-gray-400 vs-cell-empty">No fee invoices created yet.</td></tr>
+              <tr><td colspan="7" class="py-6 text-center text-gray-400">No fee invoices created yet.</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     </div>
 
-    <!-- Tab 2: Generate Invoice -->
-    <div class="vs-tab-panel space-y-4" data-vs-panel="generate">
-      <div class="max-w-xl">
-        <h2 class="font-bold text-sm text-[#0D3B26] mb-1">Create Fee Invoice</h2>
-        <p class="text-[11px] text-gray-500 mb-4">Generate a new tuition, transport, or activity fee invoice for an active student.</p>
-        <form method="POST" action="{{ url_for('finance.create_invoice') }}" class="space-y-3">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div>
-            <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Student *</label>
-            <select name="student_id" required class="w-full px-3 py-2.5 border rounded-xl bg-white">
-              <option value="">Select Student</option>
-              {% for s in students %}
-                <option value="{{ s.id }}">{{ s.roll_number }} — {{ s.full_name }} ({{ s.class_section }})</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Fee Label *</label>
-            <input name="fee_label" required placeholder="e.g. January Tuition Fee" class="w-full px-3 py-2.5 border rounded-xl">
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Amount (INR) *</label>
-              <input type="number" name="total_amount" min="1" required placeholder="Amount" class="w-full px-3 py-2.5 border rounded-xl">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Due Date *</label>
-              <input type="date" name="due_date" required class="w-full px-3 py-2.5 border rounded-xl">
-            </div>
-          </div>
-          <div class="pt-1">
-            <button type="submit" class="vs-btn-primary px-6 py-2.5 font-bold w-full sm:w-auto">Create Invoice</button>
-          </div>
-        </form>
+    {# TAB 2: Payments & Refunds Table (Search, Class, Status, Date) #}
+    <div class="vs-tab-panel space-y-4" data-vs-panel="payments">
+      <div class="flex flex-wrap items-center gap-2 bg-[#F7F6F2] p-3 rounded-xl border border-gray-200/80">
+        <input type="search" id="vsPaySearch" placeholder="Search student, receipt no, UTR, or mode..."
+          class="flex-1 min-w-[180px] px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        <select id="vsPayClassFilter" class="px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg font-semibold text-[#0D3B26]">
+          <option value="">All Classes</option>
+          {% for c in classes %}
+            <option value="{{ c.name|lower }}">{{ c.name }}</option>
+          {% endfor %}
+        </select>
+        <select id="vsPayStatusFilter" class="px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg font-semibold text-[#0D3B26]">
+          <option value="">All Status</option>
+          <option value="success">Success</option>
+          <option value="refunded">Refunded</option>
+          <option value="failed">Failed</option>
+        </select>
+        <input type="date" id="vsPayDateFilter" class="px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg">
+      </div>
+
+      <div class="table-wrap">
+        <table id="vsPaymentsTable" class="w-full text-xs text-left vs-card-table">
+          <thead>
+            <tr>
+              <th class="pr-3">Date</th>
+              <th class="pr-3">Student</th>
+              <th class="pr-3">Invoice / Purpose</th>
+              <th class="pr-3">Mode</th>
+              <th class="pr-3">Amount</th>
+              <th class="pr-3">Status</th>
+              <th class="text-right">Receipt / Refund</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in all_payments %}
+              {% set p_cls = p.student.school_class.name if (p.student and p.student.school_class) else '' %}
+              {% set p_date = p.created_at.strftime('%Y-%m-%d') if p.created_at else '' %}
+              <tr data-class="{{ p_cls|lower }}" data-status="{{ (p.status or '')|lower }}" data-date="{{ p_date }}">
+                <td data-label="Date" class="py-3 pr-3 text-gray-500 whitespace-nowrap">{{ p.created_at.strftime('%d %b %Y, %I:%M %p') if p.created_at else '—' }}</td>
+                <td data-label="Student" class="py-3 pr-3">
+                  {% if p.student %}
+                    <a href="{{ url_for('students.profile', student_id=p.student.id) }}" class="font-bold text-[#0D3B26] hover:underline">{{ p.student.full_name }}</a>
+                    <div class="text-[10px] text-gray-400">{{ p_cls }}</div>
+                  {% else %}-{% endif %}
+                </td>
+                <td data-label="Invoice" class="py-3 pr-3">
+                  <div class="font-semibold text-[#0D3B26]">{{ p.invoice.fee_label if p.invoice else 'Fee' }}</div>
+                  <div class="text-[10px] font-mono text-gray-400">{{ p.receipt.receipt_no if p.receipt else (p.gateway_payment_id or '') }}</div>
+                </td>
+                <td data-label="Mode" class="py-3 pr-3 font-semibold">{{ p.mode }}</td>
+                <td data-label="Amount" class="py-3 pr-3 font-extrabold text-[#0D3B26] whitespace-nowrap">₹{{ "{:,.2f}".format(p.amount or 0) }}</td>
+                <td data-label="Status" class="py-3 pr-3">
+                  <span class="px-2.5 py-0.5 rounded-full font-bold text-[10px] {% if p.status == 'Success' %}bg-emerald-100 text-emerald-800{% elif p.status == 'Refunded' %}bg-red-100 text-red-700{% else %}bg-amber-100 text-amber-800{% endif %}">
+                    {{ p.status }}
+                  </span>
+                </td>
+                <td data-label="Action" class="py-3 text-right whitespace-nowrap">
+                  <div class="inline-flex items-center gap-1.5">
+                    {% if p.receipt and p.status == 'Success' %}
+                      <a href="{{ url_for('finance.receipt_pdf', receipt_id=p.receipt.id) }}" class="px-2.5 py-1 rounded-lg bg-[#0D3B26] text-white font-bold text-[11px] hover:bg-emerald-900">PDF &darr;</a>
+                    {% endif %}
+                    {% if p.status == 'Success' %}
+                      <form method="POST" action="{{ url_for('finance.refund_payment', payment_id=p.id) }}" class="inline" onsubmit="var r=prompt('Reason for refunding ₹{{ '%.2f'|format(p.amount or 0) }}?'); if(r===null) return false; this.querySelector('input[name=reason]').value=r; return confirm('Confirm refund? Invoice balance will be reopened.');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="reason" value="">
+                        <button type="submit" class="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-700 font-bold text-[11px] hover:bg-red-100">Refund</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="7" class="py-6 text-center text-gray-400">No payments recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
     </div>
 
-    <!-- Tab 3: Record Payment & Expense -->
-    <div class="vs-tab-panel space-y-6" data-vs-panel="expenses">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div>
-          <h2 class="font-bold text-sm text-[#0D3B26] mb-1">Record School Expense</h2>
-          <p class="text-[11px] text-gray-500 mb-4">Log vendor payments, maintenance, supplies, or utility expenses.</p>
-          <form method="POST" action="{{ url_for('finance.add_expense') }}" class="space-y-3">
+    {# TAB 3: Fee Structure Management (Class-wise Add / Edit / Delete) #}
+    <div class="vs-tab-panel space-y-5" data-vs-panel="structures">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-4 p-4 rounded-2xl bg-[#F7F6F2] border border-gray-200/80 space-y-3">
+          <h3 class="font-extrabold text-sm text-[#0D3B26]">Add Class-Wise Fee Structure</h3>
+          <form method="POST" action="{{ url_for('finance.add_structure') }}" class="space-y-2.5">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div>
-              <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Expense Title *</label>
-              <input name="title" required placeholder="e.g. Electricity Bill / Lab Supplies" class="w-full px-3 py-2.5 border rounded-xl">
+              <label class="block font-semibold text-[#0D3B26] mb-1">Class / Program *</label>
+              <select name="class_id" required class="w-full px-3 py-2 border rounded-xl bg-white">
+                {% for c in classes %}
+                  <option value="{{ c.id }}">{{ c.name }}</option>
+                {% endfor %}
+              </select>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-[#0D3B26] mb-1">Fee Name *</label>
+              <input name="name" required placeholder="e.g. Semester Tuition Fee" class="w-full px-3 py-2 border rounded-xl bg-white">
+            </div>
+            <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Amount (INR) *</label>
-                <input type="number" name="amount" min="1" required placeholder="Amount" class="w-full px-3 py-2.5 border rounded-xl">
+                <label class="block font-semibold text-[#0D3B26] mb-1">Category</label>
+                <select name="category" class="w-full px-3 py-2 border rounded-xl bg-white">
+                  <option>Tuition</option><option>Exam</option><option>Lab</option><option>Library</option><option>Transport</option><option>Hostel</option><option>Misc</option>
+                </select>
               </div>
               <div>
-                <label class="block text-xs font-semibold text-[#0D3B26] mb-1">Vendor</label>
-                <input name="vendor_name" placeholder="Vendor Name" class="w-full px-3 py-2.5 border rounded-xl">
+                <label class="block font-semibold text-[#0D3B26] mb-1">Frequency</label>
+                <select name="frequency" class="w-full px-3 py-2 border rounded-xl bg-white">
+                  <option>Annual</option><option>Semester</option><option>Quarterly</option><option>Monthly</option><option>One-Time</option>
+                </select>
               </div>
             </div>
-            <button type="submit" class="vs-btn-primary px-6 py-2.5 font-bold w-full sm:w-auto">Save Expense</button>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Amount (₹) *</label>
+                <input type="number" name="amount" min="1" step="0.01" required class="w-full px-3 py-2 border rounded-xl bg-white font-bold">
+              </div>
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Late Fee / Day (₹)</label>
+                <input type="number" name="late_fee_per_day" min="0" step="0.01" value="0" class="w-full px-3 py-2 border rounded-xl bg-white">
+              </div>
+            </div>
+            <button type="submit" class="w-full vs-btn-primary py-2.5 font-bold rounded-xl">+ Save Fee Structure</button>
           </form>
         </div>
 
-        <div>
-          <h3 class="font-bold text-sm text-[#0D3B26] mb-3">Recent Expenses ({{ expenses|length }})</h3>
+        <div class="lg:col-span-8">
+          <h3 class="font-extrabold text-sm text-[#0D3B26] mb-3">Existing Class-Wise Fee Structures</h3>
           <div class="table-wrap">
             <table class="w-full text-xs text-left vs-card-table">
               <thead>
                 <tr>
-                  <th class="pr-3">Title</th>
-                  <th class="pr-3">Vendor</th>
-                  <th class="pr-3">Date</th>
-                  <th class="text-right">Amount</th>
+                  <th class="pr-3">Class</th>
+                  <th class="pr-3">Fee Name</th>
+                  <th class="pr-3">Category / Freq</th>
+                  <th class="pr-3">Amount</th>
+                  <th class="text-right">Edit / Delete</th>
                 </tr>
               </thead>
               <tbody>
-                {% for ex in expenses[:15] %}
+                {% for fs in fee_structures %}
                   <tr>
-                    <td data-label="Title" class="py-2.5 pr-3 font-semibold text-[#0D3B26]">{{ ex.title }}</td>
-                    <td data-label="Vendor" class="py-2.5 pr-3 text-gray-600">{{ ex.vendor_name or '—' }}</td>
-                    <td data-label="Date" class="py-2.5 pr-3 text-gray-500 whitespace-nowrap">{{ ex.expense_date.strftime('%d %b %Y') if ex.expense_date else '—' }}</td>
-                    <td data-label="Amount" class="py-2.5 text-right font-bold text-red-700 whitespace-nowrap">₹{{ "%.0f"|format(ex.amount) }}</td>
+                    <td data-label="Class" class="py-3 pr-3 font-bold text-[#0D3B26]">{{ fs.school_class.name if fs.school_class else 'All' }}</td>
+                    <td data-label="Fee Name" class="py-3 pr-3 font-semibold">{{ fs.name }}</td>
+                    <td data-label="Category" class="py-3 pr-3 text-gray-500">{{ fs.category }} &bull; {{ fs.frequency }}</td>
+                    <td data-label="Amount" class="py-3 pr-3 font-extrabold text-emerald-700">₹{{ "{:,.2f}".format(fs.amount or 0) }}</td>
+                    <td data-label="Action" class="py-3 text-right whitespace-nowrap">
+                      <form method="POST" action="{{ url_for('finance.edit_structure', fs_id=fs.id) }}" class="inline-flex items-center gap-1">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="name" value="{{ fs.name }}">
+                        <input type="number" name="amount" step="0.01" min="1" value="{{ '%.2f'|format(fs.amount or 0) }}" class="w-24 px-2 py-1 border rounded-lg text-xs font-bold">
+                        <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-[#0D3B26] font-bold hover:bg-emerald-100">Update</button>
+                      </form>
+                      <form method="POST" action="{{ url_for('finance.delete_structure', fs_id=fs.id) }}" class="inline ml-1" onsubmit="return confirm('Delete fee structure {{ fs.name }}? Existing invoices will not be deleted.');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-700 font-bold hover:bg-red-100">Delete</button>
+                      </form>
+                    </td>
                   </tr>
                 {% else %}
-                  <tr><td colspan="4" class="py-5 text-center text-gray-400 vs-cell-empty">No expenses recorded yet.</td></tr>
+                  <tr><td colspan="5" class="py-6 text-center text-gray-400">No fee structures added yet.</td></tr>
                 {% endfor %}
               </tbody>
             </table>
@@ -248,41 +368,125 @@
         </div>
       </div>
     </div>
-  </div>
 
-  <!-- Receipts & Payroll Summary -->
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-    <div class="vs-card p-5 sm:p-6">
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="font-bold text-sm text-[#0D3B26]">Recent Fee Receipts</h3>
-        <span class="text-[11px] text-gray-500">Showing {{ [receipts|length, 10]|min }} of {{ receipts|length }}</span>
-      </div>
-      {% for r in receipts[:10] %}
-        <div class="py-2.5 border-b last:border-b-0 flex flex-wrap items-center justify-between gap-2">
-          <span class="min-w-0"><strong>{{ r.receipt_no }}</strong> — {{ r.student.full_name if r.student else '' }} (₹{{ "%.0f"|format(r.amount) }})</span>
-          <a href="{{ url_for('finance.receipt_pdf', receipt_id=r.id) }}" class="text-emerald-700 font-bold hover:underline shrink-0">PDF &darr;</a>
+    {# TAB 4: New Invoice, Expenses & Payroll #}
+    <div class="vs-tab-panel space-y-6" data-vs-panel="generate">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="p-5 rounded-2xl bg-[#F7F6F2] border border-gray-200/80 space-y-3">
+          <h3 class="font-extrabold text-sm text-[#0D3B26]">Create Fee Invoice</h3>
+          <form method="POST" action="{{ url_for('finance.create_invoice') }}" class="space-y-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+              <label class="block font-semibold text-[#0D3B26] mb-1">Student *</label>
+              <select name="student_id" required class="w-full px-3 py-2.5 border rounded-xl bg-white">
+                <option value="">Select Student</option>
+                {% for s in students %}
+                  <option value="{{ s.id }}">{{ s.roll_number }} — {{ s.full_name }} ({{ s.class_section }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-[#0D3B26] mb-1">Fee Label *</label>
+              <input name="fee_label" required placeholder="e.g. Semester Tuition Fee" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Amount (INR) *</label>
+                <input type="number" name="total_amount" min="1" required class="w-full px-3 py-2.5 border rounded-xl bg-white">
+              </div>
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Due Date *</label>
+                <input type="date" name="due_date" required class="w-full px-3 py-2.5 border rounded-xl bg-white">
+              </div>
+            </div>
+            <button type="submit" class="vs-btn-primary px-6 py-2.5 font-bold w-full">Create Invoice</button>
+          </form>
         </div>
-      {% else %}
-        <p class="text-gray-400">No fee receipts recorded yet.</p>
-      {% endfor %}
+
+        <div class="p-5 rounded-2xl bg-[#F7F6F2] border border-gray-200/80 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-extrabold text-sm text-[#0D3B26]">Record Campus Expense</h3>
+            <span class="text-[11px] font-bold text-red-700">Total: ₹{{ "{:,.0f}".format(total_expenses) }}</span>
+          </div>
+          <form method="POST" action="{{ url_for('finance.add_expense') }}" class="space-y-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+              <label class="block font-semibold text-[#0D3B26] mb-1">Expense Title *</label>
+              <input name="title" required placeholder="e.g. Electricity Bill / Lab Supplies" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Amount (INR) *</label>
+                <input type="number" name="amount" min="1" required class="w-full px-3 py-2.5 border rounded-xl bg-white">
+              </div>
+              <div>
+                <label class="block font-semibold text-[#0D3B26] mb-1">Vendor</label>
+                <input name="vendor_name" placeholder="Vendor Name" class="w-full px-3 py-2.5 border rounded-xl bg-white">
+              </div>
+            </div>
+            <button type="submit" class="vs-btn-primary px-6 py-2.5 font-bold w-full">Save Expense</button>
+          </form>
+          <form method="POST" action="{{ url_for('finance.generate_payroll') }}" class="pt-2 border-t border-gray-200">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="w-full py-2 rounded-xl border border-emerald-300 bg-white text-[#0D3B26] font-bold hover:bg-emerald-50">Generate Monthly Staff Payroll</button>
+          </form>
+        </div>
+      </div>
     </div>
-    <div class="vs-card p-5 sm:p-6">
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="font-bold text-sm text-[#0D3B26]">Staff Payroll &amp; Payslips</h3>
-        <span class="text-[11px] text-gray-500">Showing {{ [payrolls|length, 10]|min }} of {{ payrolls|length }}</span>
-      </div>
-      {% for p in payrolls[:10] %}
-        <div class="py-2.5 border-b last:border-b-0 flex flex-wrap items-center justify-between gap-2">
-          <span class="min-w-0"><strong>{{ p.staff.full_name if p.staff else '' }}</strong> ({{ p.month_label }}) — Net ₹{{ "{:,.0f}".format(p.net_salary) }}</span>
-          <a href="{{ url_for('finance.payslip_pdf', payroll_id=p.id) }}" class="text-emerald-700 font-bold hover:underline shrink-0">Payslip PDF &darr;</a>
+
+    {# TAB 5: Payment & UPI Gateway Settings #}
+    <div class="vs-tab-panel space-y-4" data-vs-panel="settings">
+      <div class="max-w-2xl space-y-4">
+        <div>
+          <h3 class="font-extrabold text-sm text-[#0D3B26]">UPI Payment Gateway &amp; Receipt Settings</h3>
+          <p class="text-[11px] text-gray-500">Configure your campus UPI ID, toggle online UPI checkout ON/OFF, and customize official receipt templates.</p>
         </div>
-      {% else %}
-        <p class="text-gray-400">Click &ldquo;Generate Monthly Payroll&rdquo; above to generate payslips.</p>
-      {% endfor %}
+        <form method="POST" action="{{ url_for('finance.save_payment_settings') }}" class="space-y-4 p-5 rounded-2xl bg-[#F7F6F2] border border-gray-200/80">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-white border border-gray-200">
+            <div>
+              <div class="font-extrabold text-sm text-[#0D3B26]">Online UPI Payment Gateway</div>
+              <div class="text-[11px] text-gray-500">When OFF, students see a safe "Currently Offline" message and no unverified payment can proceed.</div>
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer shrink-0">
+              <input type="checkbox" name="upi_gateway_enabled" value="1" {% if pay_settings.upi_gateway_enabled %}checked{% endif %} class="w-5 h-5 accent-emerald-600 rounded">
+              <span class="font-extrabold text-xs {{ 'text-emerald-700' if pay_settings.upi_gateway_enabled else 'text-red-600' }}">
+                {{ 'ON' if pay_settings.upi_gateway_enabled else 'OFF' }}
+              </span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block font-bold text-[#0D3B26] mb-1">Campus Merchant UPI ID (VPA)</label>
+              <input type="text" name="upi_merchant_vpa" value="{{ pay_settings.upi_vpa }}" placeholder="e.g. collegefees@okicici"
+                class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white font-mono text-xs font-bold text-[#0D3B26]">
+            </div>
+            <div>
+              <label class="block font-bold text-[#0D3B26] mb-1">Receipt PDF Template</label>
+              <select name="receipt_template" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white font-semibold text-[#0D3B26]">
+                <option value="modern_emerald" {% if pay_settings.receipt_template == 'modern_emerald' %}selected{% endif %}>Modern Emerald (Default)</option>
+                <option value="classic_formal" {% if pay_settings.receipt_template == 'classic_formal' %}selected{% endif %}>Classic Formal Ledger</option>
+                <option value="compact_slip" {% if pay_settings.receipt_template == 'compact_slip' %}selected{% endif %}>Compact Counter Slip</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block font-bold text-[#0D3B26] mb-1">Receipt Footer Note</label>
+            <input type="text" name="receipt_footer" value="{{ pay_settings.receipt_footer }}" maxlength="240"
+              class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white text-xs">
+          </div>
+
+          <button type="submit" class="vs-btn-primary px-6 py-2.5 font-extrabold rounded-xl">Save Payment Settings</button>
+        </form>
+      </div>
     </div>
   </div>
 </div>
-<!-- Edit Invoice Amount Modal -->
+
+{# Edit Invoice Amount Modal #}
 <div id="vsEditInvoiceModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
   <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden">
     <div class="px-5 py-4 bg-[#0D3B26] text-white flex items-center justify-between">
@@ -338,26 +542,18 @@
 
 <script>
 function vsConfirmOfflineCollect(form, invNo, maxDue) {
-  var mode = (form.querySelector('select[name="mode"]')?.value || 'Cash').trim();
+  var mode = (form.querySelector('select[name="mode"]')?.value || 'UPI').trim();
   var amtInput = form.querySelector('input[name="amount"]');
   var amt = amtInput ? parseFloat(amtInput.value) : maxDue;
-  if (!amt || amt <= 0) {
-    window.alert('Please enter a valid payment amount greater than zero.');
-    return false;
-  }
-  if (amt > maxDue + 0.001) {
-    window.alert('Amount (₹' + amt.toFixed(2) + ') cannot exceed balance due (₹' + maxDue.toFixed(2) + ').');
-    return false;
-  }
-  if (mode === 'UPI') {
-    return true;
-  }
+  if (!amt || amt <= 0) { window.alert('Please enter a valid payment amount greater than zero.'); return false; }
+  if (amt > maxDue + 0.001) { window.alert('Amount (₹' + amt.toFixed(2) + ') cannot exceed balance due (₹' + maxDue.toFixed(2) + ').'); return false; }
+  if (mode === 'UPI') return true;
   if (mode === 'Cheque') {
     var chq = window.prompt('Enter Cheque Number for ' + invNo + ' (₹' + amt.toFixed(2) + '):');
     if (!chq || !chq.trim()) return false;
     form.querySelector('input[name="cheque_no"]').value = chq.trim();
   }
-  return window.confirm('Confirm offline ' + mode + ' payment of ₹' + amt.toFixed(2) + ' received in hand for ' + invNo + '?');
+  return window.confirm('Confirm offline ' + mode + ' payment of ₹' + amt.toFixed(2) + ' received for ' + invNo + '?');
 }
 
 var _vsEditPaid = 0;
@@ -372,7 +568,7 @@ function vsRecalcEditInvoice() {
   var err = document.getElementById('vsEditInvError');
   var saveBtn = document.getElementById('vsEditSaveBtn');
   if (net < _vsEditPaid) {
-    err.textContent = 'Net payable (₹' + net.toFixed(2) + ') cannot be less than already paid (₹' + _vsEditPaid.toFixed(2) + ').';
+    err.textContent = 'Net payable cannot be less than already paid (₹' + _vsEditPaid.toFixed(2) + ').';
     err.classList.remove('hidden');
     saveBtn.disabled = true;
     saveBtn.style.opacity = '0.6';
@@ -383,7 +579,6 @@ function vsRecalcEditInvoice() {
     saveBtn.style.opacity = '1';
   }
 }
-
 function vsOpenEditInvoice(btn) {
   var modal = document.getElementById('vsEditInvoiceModal');
   document.getElementById('vsEditInvForm').action = btn.dataset.action;
@@ -400,38 +595,40 @@ function vsOpenEditInvoice(btn) {
   modal.classList.remove('hidden');
   modal.classList.add('flex');
 }
-
 function vsCloseEditInvoice() {
   var modal = document.getElementById('vsEditInvoiceModal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
 }
-
 ['vsEditTotal', 'vsEditDiscount', 'vsEditLate'].forEach(function (id) {
   var el = document.getElementById(id);
   if (el) el.addEventListener('input', vsRecalcEditInvoice);
 });
-</script>
 
-<script>
 (function(){
-  const searchEl = document.getElementById('vsInvSearch');
-  const table = document.getElementById('vsInvoicesTable');
+  // Invoices Search + Class + Status Filter
+  const invSearch = document.getElementById('vsInvSearch');
+  const invClass = document.getElementById('vsInvClassFilter');
+  const invTable = document.getElementById('vsInvoicesTable');
   const pills = document.querySelectorAll('.vs-inv-pill');
-  if (!searchEl || !table) return;
   let activeStatus = 'all';
-  function applyFilter() {
-    const q = (searchEl.value || '').trim().toLowerCase();
-    table.querySelectorAll('tbody tr').forEach(tr => {
+  function filterInvoices() {
+    if (!invTable) return;
+    const q = (invSearch?.value || '').trim().toLowerCase();
+    const cls = (invClass?.value || '').trim().toLowerCase();
+    invTable.querySelectorAll('tbody tr').forEach(tr => {
       const txt = (tr.textContent || '').toLowerCase();
-      const statusCell = tr.querySelector('td[data-label="Status"]');
-      const st = statusCell ? statusCell.textContent.trim().toLowerCase() : '';
+      const rowCls = (tr.dataset.class || '').toLowerCase();
+      const stCell = tr.querySelector('td[data-label="Status"]');
+      const st = stCell ? stCell.textContent.trim().toLowerCase() : '';
       const okQ = !q || txt.includes(q);
+      const okC = !cls || rowCls === cls;
       const okS = activeStatus === 'all' || st === activeStatus || (activeStatus === 'due' && (st === 'due' || st === 'pending' || st === 'unpaid'));
-      tr.classList.toggle('hidden', !(okQ && okS));
+      tr.classList.toggle('hidden', !(okQ && okC && okS));
     });
   }
-  searchEl.addEventListener('input', applyFilter);
+  if (invSearch) invSearch.addEventListener('input', filterInvoices);
+  if (invClass) invClass.addEventListener('change', filterInvoices);
   pills.forEach(btn => {
     btn.addEventListener('click', function() {
       activeStatus = btn.dataset.status || 'all';
@@ -441,8 +638,33 @@ function vsCloseEditInvoice() {
       });
       btn.classList.add('bg-[#0D3B26]', 'text-white');
       btn.classList.remove('bg-white', 'text-gray-700', 'border', 'border-gray-200');
-      applyFilter();
+      filterInvoices();
     });
+  });
+
+  // Payments Table Search + Class + Status + Date Filter
+  const pSearch = document.getElementById('vsPaySearch');
+  const pClass = document.getElementById('vsPayClassFilter');
+  const pStatus = document.getElementById('vsPayStatusFilter');
+  const pDate = document.getElementById('vsPayDateFilter');
+  const pTable = document.getElementById('vsPaymentsTable');
+  function filterPayments() {
+    if (!pTable) return;
+    const q = (pSearch?.value || '').trim().toLowerCase();
+    const cls = (pClass?.value || '').trim().toLowerCase();
+    const st = (pStatus?.value || '').trim().toLowerCase();
+    const dt = (pDate?.value || '').trim();
+    pTable.querySelectorAll('tbody tr').forEach(tr => {
+      const txt = (tr.textContent || '').toLowerCase();
+      const okQ = !q || txt.includes(q);
+      const okC = !cls || (tr.dataset.class || '') === cls;
+      const okS = !st || (tr.dataset.status || '') === st;
+      const okD = !dt || (tr.dataset.date || '') === dt;
+      tr.classList.toggle('hidden', !(okQ && okC && okS && okD));
+    });
+  }
+  [pSearch, pClass, pStatus, pDate].forEach(el => {
+    if (el) el.addEventListener(el.tagName === 'INPUT' && el.type === 'search' ? 'input' : 'change', filterPayments);
   });
 })();
 </script>
