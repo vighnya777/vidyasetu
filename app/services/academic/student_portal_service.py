@@ -155,9 +155,15 @@ def build_student_fees(school_id, student_id):
         .order_by(Payment.created_at.desc())
         .all()
     )
+    today = date.today()
     total_fee = round(sum(float(i.total_amount or 0) - float(i.discount_amount or 0) + float(i.late_fee or 0) for i in invoices), 2)
     total_paid = round(sum(float(i.paid_amount or 0) for i in invoices), 2)
     total_due = round(max(0.0, total_fee - total_paid), 2)
+    unpaid_invoices = [i for i in invoices if float(i.balance_due or 0) > 0]
+    due_dates = [i.due_date for i in unpaid_invoices if i.due_date]
+    next_due_date = min(due_dates) if due_dates else None
+    overdue_count = sum(1 for i in unpaid_invoices if i.due_date and i.due_date < today)
+    next_payable_invoice = unpaid_invoices[0] if unpaid_invoices else None
     return {
         "invoices": invoices,
         "receipts": receipts,
@@ -165,6 +171,10 @@ def build_student_fees(school_id, student_id):
         "total_fee": total_fee,
         "total_paid": total_paid,
         "total_due": total_due,
+        "next_due_date": next_due_date,
+        "overdue_count": overdue_count,
+        "next_payable_invoice": next_payable_invoice,
+        "today": today,
     }
 
 

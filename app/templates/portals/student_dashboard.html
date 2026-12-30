@@ -789,59 +789,182 @@ function filterMaterials() {
 </div>
 
 <!-- TAB 10: FEES & ONLINE UPI PAYMENT -->
-<div data-st-panel="fees" class="hidden space-y-5 text-xs">
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Total Fees</div><div class="text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ '%.0f'|format(fee_summary.total_fee if fee_summary else 0) }}</div></div>
-    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Total Paid</div><div class="text-2xl font-extrabold text-emerald-700 mt-1">₹{{ '%.0f'|format(fee_summary.total_paid if fee_summary else 0) }}</div></div>
-    <div class="vs-card p-5"><div class="text-[10px] font-bold uppercase text-gray-500">Balance Due</div><div class="text-2xl font-extrabold mt-1 {{ 'text-red-600' if fee_summary and fee_summary.total_due > 0 else 'text-emerald-700' }}">₹{{ '%.0f'|format(fee_summary.total_due if fee_summary else 0) }}</div></div>
+<div data-st-panel="fees" class="hidden space-y-6 text-xs">
+  {# 4 Big Clear Summary Cards #}
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <div class="vs-card p-4 sm:p-5 bg-white">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Fees</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-[#0D3B26] mt-1">₹{{ "{:,.0f}".format(fee_summary.total_fee if fee_summary else 0) }}</div>
+      <div class="text-[11px] text-gray-400 mt-0.5">Academic total</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5 bg-white">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Paid</div>
+      <div class="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">₹{{ "{:,.0f}".format(fee_summary.total_paid if fee_summary else 0) }}</div>
+      <div class="text-[11px] text-emerald-600 font-semibold mt-0.5">Verified receipts</div>
+    </div>
+    <div class="vs-card p-4 sm:p-5 bg-white">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Balance Due</div>
+      <div class="text-xl sm:text-2xl font-extrabold mt-1 {{ 'text-red-600' if fee_summary and fee_summary.total_due > 0 else 'text-emerald-700' }}">₹{{ "{:,.0f}".format(fee_summary.total_due if fee_summary else 0) }}</div>
+      <div class="text-[11px] mt-0.5 {{ 'text-red-600 font-semibold' if fee_summary and fee_summary.overdue_count > 0 else 'text-gray-400' }}">
+        {% if fee_summary and fee_summary.overdue_count > 0 %}{{ fee_summary.overdue_count }} overdue invoice(s){% elif fee_summary and fee_summary.total_due > 0 %}Payable online{% else %}All clear ✓{% endif %}
+      </div>
+    </div>
+    <div class="vs-card p-4 sm:p-5 bg-white">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Next Due Date</div>
+      <div class="text-lg sm:text-xl font-extrabold mt-1 {{ 'text-red-600' if fee_summary and fee_summary.overdue_count > 0 else 'text-[#0D3B26]' }}">
+        {% if fee_summary and fee_summary.next_due_date %}
+          {{ fee_summary.next_due_date.strftime('%d %b %Y') }}
+        {% else %}
+          No Dues
+        {% endif %}
+      </div>
+      <div class="text-[11px] text-gray-400 mt-0.5">
+        {% if fee_summary and fee_summary.overdue_count > 0 %}Action needed{% elif fee_summary and fee_summary.next_due_date %}Upcoming deadline{% else %}All paid up{% endif %}
+      </div>
+    </div>
   </div>
 
-  <div class="vs-card p-5 space-y-3">
-    <h3 class="font-extrabold text-sm text-[#0D3B26]">Fee Invoices (Pay Directly via UPI — No OTP Required)</h3>
-    <div class="space-y-2.5">
+  {# Prominent One-Click Pay Now Hero Bar #}
+  {% if fee_summary and fee_summary.next_payable_invoice %}
+    {% set hero_inv = fee_summary.next_payable_invoice %}
+    <div class="vs-card p-5 bg-gradient-to-r from-[#0D3B26] to-[#145337] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 text-[10px] font-bold uppercase tracking-wider">
+          One-Click UPI Auto-Verify
+        </div>
+        <h3 class="text-base sm:text-lg font-extrabold mt-1">{{ hero_inv.fee_label }}</h3>
+        <p class="text-xs text-emerald-100/80 mt-0.5">
+          Invoice <span class="font-mono font-bold text-white">{{ hero_inv.invoice_no }}</span>
+          {% if hero_inv.due_date %} &middot; Due {{ hero_inv.due_date.strftime('%d %b %Y') }}{% endif %}
+          &middot; Balance <strong class="text-amber-300">₹{{ "{:,.2f}".format(hero_inv.balance_due) }}</strong>
+        </p>
+      </div>
+      <form method="POST" action="{{ url_for('portals.student_pay_fee_upi', invoice_id=hero_inv.id) }}" class="shrink-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#062417] font-extrabold text-sm shadow-lg transition">
+          Pay Now ₹{{ "{:,.0f}".format(hero_inv.balance_due) }} &rarr;
+        </button>
+      </form>
+    </div>
+  {% endif %}
+
+  {# Fee Invoices with Installment & Partial Payment Support #}
+  <div class="vs-card p-5 sm:p-6 space-y-4 bg-white">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="font-extrabold text-sm sm:text-base text-[#0D3B26]">Fee Invoices &amp; Installment Payment</h3>
+        <p class="text-[11px] text-gray-500">Pay full balance or choose an installment / partial amount via UPI (GPay, PhonePe, Paytm).</p>
+      </div>
+    </div>
+
+    <div class="space-y-3">
       {% if fee_summary and fee_summary.invoices %}
         {% for inv in fee_summary.invoices %}
-          {% set inv_due = (inv.total_amount or 0) - (inv.discount_amount or 0) + (inv.late_fee or 0) - (inv.paid_amount or 0) %}
-          <div class="p-4 rounded-xl bg-[#F7F6F2] border flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div class="font-bold text-sm text-[#0D3B26]">{{ inv.fee_label }}</div>
-              <div class="text-gray-500 mt-0.5">Invoice: <span class="font-mono">{{ inv.invoice_no }}</span> &middot; Due: {{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '-' }}</div>
+          {% set inv_due = inv.balance_due %}
+          {% set is_overdue = inv_due > 0 and inv.due_date and fee_summary.today and inv.due_date < fee_summary.today %}
+          <div class="p-4 sm:p-5 rounded-2xl bg-[#F7F6F2] border {{ 'border-red-200' if is_overdue else 'border-gray-200/80' }} space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-extrabold text-sm text-[#0D3B26]">{{ inv.fee_label }}</span>
+                  {% if inv_due <= 0 %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Paid</span>
+                  {% elif is_overdue %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-bold text-[10px]">Overdue</span>
+                  {% elif inv.paid_amount and inv.paid_amount > 0 %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold text-[10px]">Partial</span>
+                  {% else %}
+                    <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">Pending</span>
+                  {% endif %}
+                </div>
+                <div class="text-[11px] text-gray-500 mt-1">
+                  Invoice <span class="font-mono font-semibold text-gray-700">{{ inv.invoice_no }}</span>
+                  &middot; Due: <strong>{{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '-' }}</strong>
+                  &middot; Paid: ₹{{ "{:,.0f}".format(inv.paid_amount or 0) }}
+                </div>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] uppercase font-bold text-gray-400">{{ 'Status' if inv_due <= 0 else 'Balance Due' }}</div>
+                <div class="text-lg font-extrabold {{ 'text-emerald-700' if inv_due <= 0 else 'text-[#0D3B26]' }}">
+                  {{ 'Settled ✓' if inv_due <= 0 else ('₹' ~ "{:,.2f}".format(inv_due)) }}
+                </div>
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="px-2.5 py-1 rounded-full font-bold {{ 'bg-emerald-100 text-emerald-800' if inv_due <= 0 else 'bg-amber-100 text-amber-900' }}">
-                {{ 'Paid' if inv_due <= 0 else ('Due ₹' ~ ('%.0f'|format(inv_due))) }}
-              </span>
-              {% if inv_due > 0 %}
-                <form method="POST" action="{{ url_for('portals.student_pay_fee_upi', invoice_id=inv.id) }}" class="inline">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit" class="vs-btn-primary px-4 py-2 text-xs font-bold">Pay ₹{{ '%.0f'|format(inv_due) }} via UPI &rarr;</button>
-                </form>
-              {% endif %}
-            </div>
+
+            {% if inv_due > 0 %}
+              <form method="POST" action="{{ url_for('portals.student_pay_fee_upi', invoice_id=inv.id) }}" class="pt-3 border-t border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-bold text-gray-600">Amount (₹):</span>
+                  <input type="number" name="custom_amount" id="stPayAmt{{ inv.id }}" step="0.01" min="1" max="{{ '%.2f'|format(inv_due) }}" value="{{ '%.2f'|format(inv_due) }}"
+                    class="w-28 px-3 py-2 rounded-xl border border-gray-300 bg-white font-extrabold text-[#0D3B26] text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  {% if inv_due >= 200 %}
+                    <button type="button" onclick="document.getElementById('stPayAmt{{ inv.id }}').value='{{ '%.2f'|format(inv_due) }}'" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-emerald-400 font-bold text-[11px] text-[#0D3B26]">Full</button>
+                    <button type="button" onclick="document.getElementById('stPayAmt{{ inv.id }}').value='{{ '%.2f'|format((inv_due / 2)|round(2)) }}'" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-emerald-400 font-bold text-[11px] text-emerald-700">50% Inst.</button>
+                    <button type="button" onclick="document.getElementById('stPayAmt{{ inv.id }}').value='{{ '%.2f'|format((inv_due / 4)|round(2)) }}'" class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-emerald-400 font-bold text-[11px] text-gray-600">25% Inst.</button>
+                  {% endif %}
+                </div>
+                <button type="submit" class="w-full sm:w-auto vs-btn-primary px-5 py-2.5 text-xs font-extrabold rounded-xl">
+                  Pay Now via UPI &rarr;
+                </button>
+              </form>
+            {% endif %}
           </div>
         {% endfor %}
       {% else %}
-        <p class="text-gray-500 py-4 text-center">No fee invoices generated for your account yet.</p>
+        <p class="text-gray-500 py-6 text-center">No fee invoices generated for your account yet.</p>
       {% endif %}
     </div>
   </div>
 
-  <div class="vs-card p-5 space-y-3">
-    <h3 class="font-extrabold text-sm text-[#0D3B26]">Payment History &amp; Official Receipts</h3>
+  {# Clean Payment History Table #}
+  <div class="vs-card p-5 sm:p-6 space-y-3 bg-white">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-extrabold text-sm sm:text-base text-[#0D3B26]">Payment History &amp; Official Receipts</h3>
+      <span class="text-[11px] text-gray-500">{{ (fee_summary.receipts|length) if fee_summary else 0 }} receipt(s)</span>
+    </div>
     {% if fee_summary and fee_summary.receipts %}
-      <div class="space-y-2">
-        {% for rec in fee_summary.receipts %}
-          <div class="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="font-bold text-[#0D3B26]">Receipt {{ rec.receipt_no }} &middot; ₹{{ '%.0f'|format(rec.amount) }}</div>
-              <div class="text-gray-500">{{ rec.mode }} &middot; {{ rec.created_at.strftime('%d %b %Y, %I:%M %p') if rec.created_at else '' }}</div>
-            </div>
-            <a href="{{ url_for('portals.student_fee_receipt_pdf', receipt_id=rec.id) }}" class="px-3.5 py-1.5 rounded-xl bg-[#0D3B26] text-white font-bold hover:bg-emerald-900">Download Receipt PDF &darr;</a>
-          </div>
-        {% endfor %}
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse min-w-[540px]">
+          <thead>
+            <tr class="border-b bg-[#F7F6F2] text-[10px] uppercase tracking-wider text-gray-500">
+              <th class="py-2.5 px-3">Date</th>
+              <th class="py-2.5 px-3">Receipt No</th>
+              <th class="py-2.5 px-3">Mode</th>
+              <th class="py-2.5 px-3 text-right">Amount</th>
+              <th class="py-2.5 px-3 text-center">Status</th>
+              <th class="py-2.5 px-3 text-right">Receipt PDF</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100">
+            {% for rec in fee_summary.receipts %}
+              {% set p_status = rec.payment.status if rec.payment else 'Success' %}
+              <tr class="hover:bg-emerald-50/40 transition">
+                <td class="py-3 px-3 text-gray-600 whitespace-nowrap">{{ rec.created_at.strftime('%d %b %Y, %I:%M %p') if rec.created_at else '—' }}</td>
+                <td class="py-3 px-3 font-mono font-bold text-[#0D3B26] whitespace-nowrap">{{ rec.receipt_no }}</td>
+                <td class="py-3 px-3 font-semibold text-gray-700">{{ rec.mode }}</td>
+                <td class="py-3 px-3 text-right font-extrabold text-[#0D3B26] whitespace-nowrap">₹{{ "{:,.2f}".format(rec.amount) }}</td>
+                <td class="py-3 px-3 text-center">
+                  <span class="px-2.5 py-0.5 rounded-full font-bold text-[10px] {{ 'bg-red-100 text-red-700' if p_status == 'Refunded' else 'bg-emerald-100 text-emerald-800' }}">
+                    {{ 'Refunded' if p_status == 'Refunded' else 'Verified ✓' }}
+                  </span>
+                </td>
+                <td class="py-3 px-3 text-right">
+                  {% if p_status != 'Refunded' %}
+                    <a href="{{ url_for('portals.student_fee_receipt_pdf', receipt_id=rec.id) }}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0D3B26] text-white font-bold text-[11px] hover:bg-emerald-900">
+                      &darr; PDF
+                    </a>
+                  {% else %}
+                    <span class="text-gray-400 text-[11px]">Void</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
     {% else %}
-      <p class="text-gray-500 py-3 text-center">No fee receipts yet. Paid invoices will appear here for PDF download.</p>
+      <p class="text-gray-500 py-5 text-center">No fee receipts yet. Verified payments will appear here with instant PDF download.</p>
     {% endif %}
   </div>
 </div>

@@ -1594,6 +1594,7 @@ def student_download_homework(hw_id):
 @portals_bp.route("/student/fees/<int:invoice_id>/pay", methods=["POST"])
 @login_required
 def student_pay_fee_upi(invoice_id):
+    from app.models import UPIPaymentOrder
     from app.services.billing.upi_gateway import UPIGatewayOfflineError, create_upi_order
     sid = current_school_id()
     st = _resolve_portal_student(sid)
@@ -1603,11 +1604,38 @@ def student_pay_fee_upi(invoice_id):
     if inv.balance_due <= 0:
         flash("This invoice is already paid.", "info")
         return redirect(url_for("portals.student_dashboard") + "#fees")
+
+    raw_amt = request.form.get("custom_amount", type=float)
+    pay_amount = round(inv.balance_due, 2)
+    if raw_amt is not None:
+        if raw_amt < 1 or round(raw_amt, 2) > round(inv.balance_due, 2):
+            flash(f"Please enter a valid installment/partial amount between ₹1 and ₹{inv.balance_due:,.2f}.", "danger")
+            return redirect(url_for("portals.student_dashboard") + "#fees")
+        pay_amount = round(raw_amt, 2)
+
+    # Duplicate-order protection: reuse active Pending UPI order created within last 60s for same invoice & amount
+    now_utc = datetime.utcnow()
+    recent_order = (
+        UPIPaymentOrder.query.filter(
+            UPIPaymentOrder.school_id == sid,
+            UPIPaymentOrder.invoice_id == inv.id,
+            UPIPaymentOrder.status == "Pending",
+            UPIPaymentOrder.created_at >= now_utc - timedelta(seconds=60),
+        )
+        .order_by(UPIPaymentOrder.id.desc())
+        .first()
+    )
+    if recent_order and (not recent_order.expires_at or recent_order.expires_at > now_utc) and abs(float(recent_order.amount or 0) - pay_amount) <= 1.0:
+        session["active_upi_order_ref"] = recent_order.order_ref
+        session["verified_fee_student_id"] = st.id
+        return redirect(url_for("public.upi_checkout", order_ref=recent_order.order_ref))
+
     try:
         order = create_upi_order(
             g.school,
             inv,
             redirect_url=url_for("portals.student_dashboard", _external=True) + "#fees",
+            custom_amount=pay_amount if pay_amount < round(inv.balance_due, 2) else None,
         )
     except UPIGatewayOfflineError as exc:
         return render_template(
