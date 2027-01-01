@@ -337,7 +337,7 @@ Contributions, bug reports, and feature ideas are welcome! Fork the repository, 
 
 Released under the **[MIT License](LICENSE)** &nbsp;&bull;&nbsp; Built with care for modern Indian campuses.
 
-**&copy; <!-- COPYRIGHT_YEAR_START -->2026<!-- COPYRIGHT_YEAR_END --> VidyaSetu. All Rights Reserved.**<br />
+**&copy; <!-- COPYRIGHT_YEAR_START -->2027<!-- COPYRIGHT_YEAR_END --> VidyaSetu. All Rights Reserved.**<br />
 <br />
 
 </div>
